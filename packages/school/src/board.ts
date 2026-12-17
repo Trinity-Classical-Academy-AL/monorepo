@@ -192,9 +192,11 @@ export async function deliverOutbox(id: string, options: BoardSendOptions = {}):
 		}
 		let result: Awaited<ReturnType<Send>>;
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		// Aborted on timeout so a send still waiting for its Resend turn is dropped, not sent after 'failed' is recorded.
+		const abort = new AbortController();
 		try {
-			const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('send timed out; may or may not have been delivered')), options.timeoutMs ?? SEND_TIMEOUT_MS); });
-			result = await Promise.race([(options.send ?? sendEmail)({ to, subject: String(row.subject), text: String(row.body_text), template: TEMPLATES[String(row.kind)] ?? 'board.oncall-interview' }), timeout]);
+			const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => { abort.abort(); reject(new Error('send timed out; may or may not have been delivered')); }, options.timeoutMs ?? SEND_TIMEOUT_MS); });
+			result = await Promise.race([(options.send ?? sendEmail)({ to, subject: String(row.subject), text: String(row.body_text), template: TEMPLATES[String(row.kind)] ?? 'board.oncall-interview', signal: abort.signal }), timeout]);
 		} catch (error) {
 			console.error('[board] send failed; recorded.', id, error);
 			return await finish(id, 'failed', { error: error instanceof Error ? error.message : String(error) });

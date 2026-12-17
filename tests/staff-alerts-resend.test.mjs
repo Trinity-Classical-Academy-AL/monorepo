@@ -133,3 +133,98 @@ test('Resend sends are paced; short circuits are not', { skip: !process.env.DATA
 	for (let i = 0; i < 3; i++) assert.equal((await sendEmail({ to: `none${i}-${stamp}@example.com`, subject: 'x', text: 'x', template: 'account.setup' })).reason, 'resend-not-configured');
 	assert.ok(Date.now() - before < 160, `short circuits are not paced (${Date.now() - before} ms)`);
 });
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const idempotencyKey = (options) => options.headers['Idempotency-Key'];
+
+test('every retry of one send carries the same Idempotency-Key; different sends get different keys', { skip: !process.env.DATABASE_URL }, async (t) => {
+	live(t);
+	const { db, dbReady, sendEmail } = await import('@tca/school');
+	await dbReady();
+	t.mock.method(console, 'warn', () => {});
+	t.mock.method(console, 'error', () => {});
+	const stamp = Date.now();
+	t.after(async () => { await db()`delete from email_log where recipient like ${`%-${stamp}@example.com`}`; });
+	const keys = [];
+	let tries = 0;
+	t.mock.method(globalThis, 'fetch', async (url, options) => {
+		keys.push(idempotencyKey(options));
+		return ++tries <= 2 ? new Response('busy', { status: tries === 1 ? 503 : 500 }) : new Response(JSON.stringify({ id: `re_${tries}` }));
+	});
+	assert.equal((await sendEmail({ to: `idem-a-${stamp}@example.com`, subject: 'Idem', text: 'A', template: 'account.setup' })).delivered, true);
+	assert.equal(keys.length, 3, 'two 5xx retries then success');
+	assert.match(keys[0], /^[0-9a-f-]{36}$/);
+	assert.ok(keys.every((key) => key === keys[0]), 'one key across every attempt of the send');
+	await sendEmail({ to: `idem-b-${stamp}@example.com`, subject: 'Idem', text: 'B', template: 'account.setup' });
+	assert.equal(keys.length, 4);
+	assert.notEqual(keys[3], keys[0], 'a different send gets a different key');
+});
+
+test('a send whose pacing slot is past the pacing deadline goes at once instead of queueing', { skip: !process.env.DATABASE_URL }, async (t) => {
+	await pause(400); // let any slot from an earlier test pass
+	live(t, { RESEND_MIN_INTERVAL_MS: '400', RESEND_PACING_MAX_WAIT_MS: '100' });
+	t.mock.method(console, 'error', () => {});
+	const { db, dbReady, sendEmail } = await import('@tca/school');
+	await dbReady();
+	const stamp = Date.now();
+	t.after(async () => { await db()`delete from email_log where recipient like ${`%-${stamp}@example.com`}`; });
+	const starts = [];
+	t.mock.method(globalThis, 'fetch', async () => { starts.push(Date.now()); return new Response('{}'); });
+	await sendEmail({ to: `deadline-a-${stamp}@example.com`, subject: 'Deadline', text: 'A', template: 'account.setup' });
+	// The next slot is ~400 ms out, beyond the 100 ms pacing deadline: B sends now and does not take the slot.
+	let began = Date.now();
+	await sendEmail({ to: `deadline-b-${stamp}@example.com`, subject: 'Deadline', text: 'B', template: 'account.setup' });
+	assert.ok(starts[1] - began < 100, `waited ${starts[1] - began} ms past the pacing deadline`);
+	// With a deadline beyond the slot, C still waits its turn (the slot B left alone).
+	process.env.RESEND_PACING_MAX_WAIT_MS = '1000';
+	began = Date.now();
+	await sendEmail({ to: `deadline-c-${stamp}@example.com`, subject: 'Deadline', text: 'C', template: 'account.setup' });
+	assert.ok(starts[2] - starts[0] >= 390, `C waited for its turn (${starts[2] - starts[0]} ms after A)`);
+	assert.equal(starts.length, 3);
+});
+
+test('a board send that times out while waiting for its pacing turn is never sent afterwards', { skip: !process.env.DATABASE_URL }, async (t) => {
+	await pause(400);
+	live(t, { RESEND_MIN_INTERVAL_MS: '300', CONTEXT: 'production', BOARD_EMAILS: undefined });
+	t.mock.method(console, 'warn', () => {});
+	t.mock.method(console, 'error', () => {});
+	const { db, dbReady, sendEmail, deliverOutbox } = await import('@tca/school');
+	await dbReady();
+	const stamp = Date.now();
+	const member = `board-pace-${stamp}@example.com`, memberId = randomUUID(), id = randomUUID(), key = `test-pace-abort:${stamp}`;
+	t.after(async () => {
+		await db()`delete from board_outbox where id = ${id}`;
+		await db()`delete from board_members where id = ${memberId}`;
+		await db()`delete from email_log where recipient like ${`%-${stamp}@example.com`}`;
+	});
+	await db()`insert into board_members (id, email, name) values (${memberId}, ${member}, 'Pace Board')`;
+	await db()`insert into board_outbox (id, kind, dedupe_key, to_email, subject, body_text, related_id) values (${id}, 'oncall-interview', ${key}, ${member}, 'Paced board', 'Body', ${key})`;
+	const sent = [];
+	t.mock.method(globalThis, 'fetch', async (url, options) => { sent.push(JSON.parse(options.body).to.join(',')); return new Response(JSON.stringify({ id: `re_${sent.length}` })); });
+	// Take the current slot so the board send has to queue ~300 ms, past its 50 ms timeout.
+	await sendEmail({ to: `pace-first-${stamp}@example.com`, subject: 'First', text: 'Body', template: 'account.setup' });
+	assert.equal(await deliverOutbox(id, { env: { RESEND_API_KEY: 'fake-test-key', CONTEXT: 'production' }, timeoutMs: 50 }), 'failed');
+	assert.match((await db()`select error from board_outbox where id = ${id}`)[0].error, /timed out/);
+	await pause(500); // well past the slot it was waiting for
+	assert.deepEqual(sent, [`pace-first-${stamp}@example.com`], 'the timed-out board email never reached Resend');
+	const rows = await db()`select delivered, reason from email_log where recipient = ${member}`;
+	assert.deepEqual(rows.map((row) => ({ ...row })), [{ delivered: false, reason: 'aborted' }]);
+});
+
+test('no retry starts after the retry deadline', { skip: !process.env.DATABASE_URL }, async (t) => {
+	live(t, { RESEND_RETRY_BASE_MS: '60', RESEND_RETRY_DEADLINE_MS: '100' });
+	const { db, dbReady, sendEmail } = await import('@tca/school');
+	await dbReady();
+	t.mock.method(console, 'warn', () => {});
+	t.mock.method(console, 'error', () => {});
+	const stamp = Date.now();
+	const to = `retry-deadline-${stamp}@example.com`;
+	t.after(async () => { await db()`delete from email_log where recipient = ${to}`; });
+	const starts = [];
+	t.mock.method(globalThis, 'fetch', async () => { starts.push(Date.now()); return new Response('slow down', { status: 429 }); });
+	const began = Date.now();
+	assert.deepEqual(await sendEmail({ to, subject: 'Deadline', text: 'Body', template: 'account.setup' }), { delivered: false, reason: 'resend-rejected' });
+	// Waits of 60 then 120 ms: the second retry would start ~180 ms in, past the 100 ms deadline.
+	assert.equal(starts.length, 2);
+	assert.ok(starts.every((start) => start - began <= 100), JSON.stringify(starts.map((start) => start - began)));
+});
