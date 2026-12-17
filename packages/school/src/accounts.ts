@@ -3,6 +3,7 @@ import { sendTemplate } from './email-catalog.ts';
 import { createHash, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { db, dbReady } from './db.ts';
 import { sendEmail } from './email.ts';
+import { notifyAddresses } from './notify-address.ts';
 import { hashPassword, verifyPassword } from './passwords.ts';
 
 export const SCHOOL_DOMAIN = 'trinityclassical.academy';
@@ -99,9 +100,12 @@ export async function listSignInEmails(familyId: string): Promise<SignInEmail[]>
 	return rows.map((row) => mapEmail(row));
 }
 
-/** Who gets a kind of message by default: every verified email on the profile. */
-function defaultRecipients(emails: SignInEmail[], _category: NotificationCategory): string[] {
-	return emails.filter((item) => item.verified).map((item) => item.email);
+/**
+ * Who gets a kind of message by default: every guardian, once, at the verified email they chose
+ * for notifications (notify-address.ts). A person with two verified emails gets one copy.
+ */
+async function defaultRecipients(emails: SignInEmail[], _category: NotificationCategory): Promise<string[]> {
+	return notifyAddresses(emails.filter((item) => item.verified).map((item) => item.email));
 }
 
 export type NotificationRoute = { custom: boolean; emails: string[]; defaults: string[] };
@@ -114,18 +118,22 @@ export async function notificationChoices(familyId: string, signInEmails?: SignI
 	const out = {} as Record<NotificationCategory, NotificationRoute>;
 	for (const category of NOTIFICATION_CATEGORIES) {
 		const chosen = rows.filter((row) => row.category === category).map((row) => String(row.email));
-		const defaults = defaultRecipients(emails, category);
+		const defaults = await defaultRecipients(emails, category);
 		out[category] = { custom: chosen.length > 0, emails: chosen.length ? chosen : defaults, defaults };
 	}
 	return out;
 }
 
-/** Everyone who should get a message, comma separated for sendEmail; `fallback` when there is no one. */
+/**
+ * Everyone who should get a message, comma separated for sendEmail; `fallback` when there is no one.
+ * The family's explicit choices (notification_routes) win and are used exactly as saved; otherwise
+ * one address per guardian.
+ */
 export async function routeEmail(familyId: string, category: NotificationCategory, fallback: string): Promise<string> {
 	await dbReady();
 	const chosen = await db()`select email from notification_routes where family_id = ${familyId} and category = ${category} and not is_default`;
 	if (chosen.length) return chosen.map((row) => String(row.email)).join(', ');
-	const recipients = defaultRecipients(await listSignInEmails(familyId), category);
+	const recipients = await defaultRecipients(await listSignInEmails(familyId), category);
 	return recipients.length ? recipients.join(', ') : fallback;
 }
 

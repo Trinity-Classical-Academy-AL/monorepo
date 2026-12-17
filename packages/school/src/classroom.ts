@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { db, dbReady } from './db.ts';
 import { schoolYearOf } from './applications.ts';
 import { routeEmail } from './accounts.ts';
+import { notifyAddresses } from './notify-address.ts';
 import { portalOrigin, staffNotifyEmail } from './email.ts';
 import { sendTemplate } from './email-catalog.ts';
 import type { Result } from './result.ts';
@@ -411,7 +412,7 @@ export async function reportAbsence(input: { familyId: string; childId: string; 
 	await db()`insert into attendance (child_id, day, status, note, reported_by) values (${input.childId}, ${input.day}::date, ${status}, ${input.note.trim().slice(0, 500)}, ${`family:${input.by}`})
 		on conflict (child_id, day) do update set status = excluded.status, note = excluded.note, reported_by = excluded.reported_by, updated_at = now()`;
 	const teacher = await homeroomTeacher(input.childId);
-	const to = [teacher, staffNotifyEmail()].filter(Boolean).join(', ');
+	const to = (await notifyAddresses([teacher, staffNotifyEmail()].filter(Boolean))).join(', ');
 	await sendTemplate('attendance.reported', to, { child: String(child.name), day: input.day, kind: input.kind === 'tardy' ? 'will be late' : 'will be absent', note: input.note.trim(), link: `${portalOrigin()}/staff/attendance` });
 	return { ok: true };
 }
@@ -568,7 +569,8 @@ export async function postMessage(input: { childId: string; body: string; author
 	const [child] = await db()`select c.name, f.email from children c join families f on f.id = c.family_id where c.id = ${input.childId}`;
 	const childName = String(child?.name ?? '').split(' ')[0];
 	if (input.fromFamily) {
-		await sendTemplate('message.to-school', to || staffNotifyEmail(), { from: input.author.name, child: childName, body, link: `${portalOrigin()}/staff/messages?child=${input.childId}` }, input.fromStudent ? undefined : input.author.email);
+		const [staffTo] = await notifyAddresses([to || staffNotifyEmail()]);
+		await sendTemplate('message.to-school', staffTo || staffNotifyEmail(), { from: input.author.name, child: childName, body, link: `${portalOrigin()}/staff/messages?child=${input.childId}` }, input.fromStudent ? undefined : input.author.email);
 	} else if (child) {
 		await sendTemplate('message.to-family', await routeEmail(thread.familyId, 'announcements', String(child.email)), { from: input.author.name, child: childName, body, link: `${portalOrigin()}/g/messages?child=${input.childId}` });
 	}

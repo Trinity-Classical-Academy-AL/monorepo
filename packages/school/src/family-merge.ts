@@ -3,6 +3,7 @@ import { db, dbReady } from './db.ts';
 import { notifyStaff, portalOrigin, sendEmail } from './email.ts';
 import type { Result } from './result.ts';
 import { ensurePeople } from './people.ts';
+import { fixNotifyEmail, notifyAddresses } from './notify-address.ts';
 import { mayChangeNote, type NoteActor } from './note-access.ts';
 
 /**
@@ -156,7 +157,8 @@ async function createRequest(fromFamilyId: string, toFamilyId: string, initiated
 }
 
 async function notify(familyId: string, kind: 'family.join-asked' | 'family.join-invited', subject: string, text: string) {
-	for (const to of await familyEmails(familyId)) await sendEmail({ to, subject, text, template: kind });
+	// One copy per guardian, at the address each chose for notifications.
+	for (const to of await notifyAddresses(await familyEmails(familyId))) await sendEmail({ to, subject, text, template: kind });
 }
 
 function mapRequest(row: Record<string, unknown>): JoinRequest {
@@ -258,6 +260,9 @@ export async function mergeFamilies(input: { fromFamilyId: string; toFamilyId: s
 		const merged = roles.includes('guardian') ? roles.filter((role) => role !== 'prospect') : roles;
 		await tx`update families set roles = ${merged} where id = ${to}`;
 		await tx`update families set merged_into_id = ${to} where id = ${from} or merged_into_id = ${from}`;
+		// People move with their emails, so each choice stays valid; reset any that is not (an empty one stays the default).
+		const people = await tx`select id from family_people where family_id = ${to}`;
+		await fixNotifyEmail(tx as unknown as Parameters<typeof fixNotifyEmail>[0], people.map((row) => String(row.id)), null, { fillEmpty: false });
 		await tx`insert into family_activity (id, family_id, by, kind, note) values (${randomUUID()}, ${to}, ${input.by}, 'merged', ${`${source.name || source.email} (${source.email}) joined this family`})`;
 	});
 	return { ok: true };

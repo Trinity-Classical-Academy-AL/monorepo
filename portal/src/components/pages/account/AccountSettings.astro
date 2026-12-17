@@ -5,7 +5,7 @@ import Icon from '../../ui/Icon.astro';
 
 import type { AccountView } from '../../../lib/pages/account.ts';
 interface Props { view: AccountView }
-const { emailOwner, csrf, back, emails, guardians, you, myName, familyName, routes, incoming, outgoing, verified, adminChoices, showAdminRoute, changed } = Astro.props.view;
+const { notifyTo, emailOwner, csrf, back, emails, guardians, you, myName, familyName, routes, incoming, outgoing, verified, adminChoices, showAdminRoute, changed } = Astro.props.view;
 const initials = (name: string, email: string) => (name || email).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 const NOTIFY = [
 	{ key: 'announcements', title: 'School announcements', hint: 'Messages from the office' },
@@ -106,6 +106,18 @@ const who = (name: string, email: string) => name ? `${name} (${email})` : email
 				</div>
 			))}
 			</div>
+			{notifyTo && (() => {
+				const choices = notifyTo.options.filter((item) => item.verified);
+				return <div class="sub-h sub-h-row notify-to">
+					<span><strong>Notifications go to</strong><span class="mute">{choices.length > 1 ? 'The one of your emails that gets school notifications, so you get one copy.' : 'Your school notifications. Add and verify another email to choose.'}</span></span>
+					{choices.length > 1
+						? <form method="post" data-enhance class="merge-pick notify-pick"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="notify-to" />
+							<select class="inp" name="id" aria-label="Email that gets your notifications">{choices.map((item) => <option value={item.id} selected={item.email.toLowerCase() === notifyTo.current}>{item.email}</option>)}</select>
+							<button class="btn btn-s btn-sm" data-busy="Saving…">Save</button>
+						</form>
+						: <span class="n-who">{notifyTo.current}</span>}
+				</div>;
+			})()}
 			<div class="sub-h sub-h-row"><span><strong>Password</strong><span class="mute">Works with any of your emails that has password sign-in on.{changed && ` Last changed ${changed}.`}</span></span><a class="btn btn-s btn-sm" href={back({ dialog: 'password' })}>Change</a></div>
 		</section>
 		<section class="panel">

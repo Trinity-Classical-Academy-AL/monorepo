@@ -14,26 +14,38 @@ import PortalLayout from '../../layouts/PortalLayout.astro';
 import { FilterSelect } from '../../components/FilterSelect.tsx';
 import { runActions, toastFrom } from '../../lib/actions.ts';
 import { csrfToken } from '../../lib/security.ts';
-import { PERSON_ROLES, grantAccess, listPeople, setPersonAccess, type PersonRow } from '@tca/school';
+import { PERSON_ROLES, ensurePeople, grantAccess, listPeople, notifyChoiceFor, setNotifyEmail, setPersonAccess, type PersonRow } from '@tca/school';
 
 /**
  * People: everyone who can sign in, and what each of them can open. Access
  * belongs to the person (all of their sign-in emails share it), never the
  * household; everyone keeps the Family section for their own household.
  * The list stays read-only; clicking a person opens a sheet with their access
- * switches and a merge picker for a second account that is really them.
+ * switches, which of their emails gets notifications, and a merge picker for a
+ * second account that is really them.
  */
 export const prerender = false;
 const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
 const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
 const by = Astro.locals.sessionEmail || family.email;
-const back = (() => { const url = new URL(Astro.url); url.searchParams.delete('sheet'); url.searchParams.delete('added'); url.searchParams.delete('merged'); return url.pathname + url.search; })();
+const back = (() => { const url = new URL(Astro.url); url.searchParams.delete('sheet'); url.searchParams.delete('added'); url.searchParams.delete('merged'); url.searchParams.delete('notified'); return url.pathname + url.search; })();
 let addFailed = false;
 const result = await runActions(Astro, {
 	toggle: async (form) => {
 		const outcome = await setPersonAccess({ email: String(form.get('email') ?? ''), role: String(form.get('role') ?? ''), on: form.get('on') === 'yes', by });
 		return outcome.ok ? { redirect: back } : { error: outcome.error };
+	},
+	// Where this person's notifications go: one of their own verified emails (checked server-side).
+	'notify-to': async (form) => {
+		if (!Astro.locals.roles.includes('super_admin')) return { error: 'Only a super admin can change this.' };
+		const choice = await notifyChoiceFor(String(form.get('email') ?? ''));
+		if (!choice) return { error: 'That person isn’t set up yet. Reload and try again.' };
+		const outcome = await setNotifyEmail({ personId: choice.personId, emailId: String(form.get('id') ?? '') });
+		if (!outcome.ok) return { error: outcome.error };
+		const url = new URL(back, Astro.url);
+		url.searchParams.set('notified', outcome.email);
+		return { redirect: url.pathname + url.search };
 	},
 	add: async (form) => {
 		const outcome = await grantAccess({ email: String(form.get('email') ?? ''), roles: form.getAll('roles').map(String), by });
@@ -57,6 +69,7 @@ const adding = Astro.url.searchParams.get('sheet') === 'add' || addFailed;
 const toast = toastFrom(Astro.url, {
 	added: (email) => `Access added for ${email}. We emailed them.`,
 	merged: (email) => `Merged. ${email} now opens one account.`,
+	notified: (email) => `Notifications now go to ${email}.`,
 });
 const label = (person: PersonRow) => person.name || person.emails[0];
 const roleNames = (roles: PersonRow['roles']) => roles.map((role) => PERSON_ROLES.find((item) => item.value === role)!.label);
@@ -64,6 +77,9 @@ const listHref = access ? `/admin/people?access=${access}` : '/admin/people';
 const personHref = (person: PersonRow) => `${listHref}${access ? '&' : '?'}person=${encodeURIComponent(person.key)}`;
 const wanted = (Astro.url.searchParams.get('person') || '').toLowerCase();
 const selected = wanted ? everyone.find((person) => person.emails.includes(wanted)) ?? null : null;
+// An older sign-in may not have its person yet; set it up so the choice has somewhere to live.
+const notify = selected ? (await notifyChoiceFor(selected.key)) ?? (await ensurePeople(selected.familyId), await notifyChoiceFor(selected.key)) : null;
+const notifyOptions = notify ? notify.options.filter((item) => item.verified) : [];
 const searchText = (person: PersonRow) => [person.name, person.household, ...person.emails].join(' ').toLowerCase();
 ---
 <PortalLayout title="People — TCA Portal" current="/admin/people" roles={family.roles} name={family.name} email={family.email}>
@@ -118,6 +134,19 @@ const searchText = (person: PersonRow) => [person.name, person.household, ...per
 					<div><dt>Household</dt><dd><a href={`/admin/families/${selected.familyId}`}>{selected.household || 'Open household'}</a></dd></div>
 				</dl>
 			</section>
+			{notify && <section class="sh-sec">
+				<h3 class="sh-k">Notifications go to</h3>
+				{notifyOptions.length > 1 ? (
+					<form method="post" data-enhance class="merge-pick">
+						<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="notify-to" /><input type="hidden" name="email" value={selected.key} />
+						<select class="inp" name="id" aria-label={`Email that gets notifications for ${label(selected)}`}>
+							{notifyOptions.map((item) => <option value={item.id} selected={item.email.toLowerCase() === notify.current}>{item.email}</option>)}
+						</select>
+						<button class="btn btn-s btn-sm" data-busy="Saving…">Save</button>
+					</form>
+				) : <p><a href={`mailto:${notify.current}`}>{notify.current}</a></p>}
+				<p class="mute small">{notifyOptions.length > 1 ? 'Staff alerts and family emails go to this one address, not every sign-in email.' : notifyOptions.length ? 'Their only verified email.' : 'None of their emails is verified yet.'}</p>
+			</section>}
 			<section class="sh-sec">
 				<h3 class="sh-k">Access</h3>
 				<ul class="acc-list">

@@ -5,6 +5,7 @@ import { issueToken } from './data.ts';
 import { portalOrigin, sendEmail } from './email.ts';
 import { inviteToFamily, logFamilyActivity, mergeFamilies } from './family-merge.ts';
 import type { Result } from './result.ts';
+import { fixNotifyEmail } from './notify-address.ts';
 
 /**
  * Guardians are people in a family; each sign-in email belongs to one of them.
@@ -199,7 +200,11 @@ export async function mergePeople(input: { keepEmail: string; dropEmail: string;
 		if (!folded.ok) return folded;
 	}
 	await db().begin(async (tx) => {
+		// The leaving person's notification choice, in case the staying person has none that is still valid.
+		const [dropChoice] = await tx`select notify_email_id from family_people where id = ${drop.personId}`;
 		await tx`update family_emails set person_id = ${keep.personId} where person_id = ${drop.personId}`;
+		// Keep the staying person's notification address if it is still theirs and verified; else theirs is reset.
+		await fixNotifyEmail(tx as unknown as Parameters<typeof fixNotifyEmail>[0], [keep.personId], dropChoice?.notify_email_id ? String(dropChoice.notify_email_id) : null);
 		// One person, one set of access: every email gets the union.
 		await tx`
 			update family_emails set roles = (select array(select distinct r from family_emails o, unnest(o.roles) r where o.person_id = ${keep.personId}))
