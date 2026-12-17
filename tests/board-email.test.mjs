@@ -73,7 +73,8 @@ test('board emails: sent once to the on-call member, never to a family; failures
 	if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(new URL(process.env.DATABASE_URL).hostname)) return t.skip('DATABASE_URL is not a loopback database');
 	const saved = { ...process.env };
 	for (const key of ['DEV_LOCAL', 'NETLIFY', 'CONTEXT', 'DEPLOY_URL', 'BOARD_EMAILS']) delete process.env[key];
-	Object.assign(process.env, PROD, { INQUIRY_AUTOREPLY: 'off', PORTAL_ORIGIN: 'https://portal.test.example' });
+	// No Resend pacing here: a paced send that outlives the 50 ms hang timeout would land in a later subtest.
+	Object.assign(process.env, PROD, { INQUIRY_AUTOREPLY: 'off', PORTAL_ORIGIN: 'https://portal.test.example', RESEND_MIN_INTERVAL_MS: '0' });
 	const links = (text) => text.match(/https?:\/\/\S+/g) ?? [];
 	const realFetch = globalThis.fetch;
 	let calls = [], mode = 'ok';
