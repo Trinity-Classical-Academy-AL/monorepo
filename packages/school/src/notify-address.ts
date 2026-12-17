@@ -32,8 +32,10 @@ export async function notifyTargets(emails: string[]): Promise<NotifyTarget[]> {
 	const input = clean(emails);
 	if (!input.length) return [];
 	await dbReady();
+	// One read: each address's person, their valid choice, their default, and all their addresses.
 	const rows = await db()`
-		select lower(e.email) as email, e.person_id, lower(n.email) as chosen, lower(d.email) as fallback
+		select lower(e.email) as email, e.person_id, lower(n.email) as chosen, lower(d.email) as fallback,
+			coalesce((select array_agg(lower(o.email)) from family_emails o where o.person_id = e.person_id and o.child_id is null), '{}') as owned
 		from family_emails e
 		left join family_people p on p.id = e.person_id
 		left join family_emails n on n.id = p.notify_email_id and n.person_id = e.person_id and n.child_id is null and n.verified_at is not null
@@ -42,12 +44,8 @@ export async function notifyTargets(emails: string[]): Promise<NotifyTarget[]> {
 			order by o.is_primary desc, o.verified_at, o.created_at, o.id limit 1) d on e.person_id is not null
 		where lower(e.email) = any(${input}::text[]) and e.child_id is null`;
 	const found = new Map(rows.map((row) => [String(row.email), row]));
-	const personIds = [...new Set(rows.filter((row) => row.person_id).map((row) => String(row.person_id)))];
-	const owned = personIds.length
-		? await db()`select person_id, lower(email) as email from family_emails where person_id = any(${personIds}::uuid[]) and child_id is null`
-		: [];
 	const byPerson = new Map<string, string[]>();
-	for (const row of owned) byPerson.set(String(row.person_id), [...(byPerson.get(String(row.person_id)) ?? []), String(row.email)]);
+	for (const row of rows) if (row.person_id) byPerson.set(String(row.person_id), (row.owned as string[]).map(String));
 	const out: NotifyTarget[] = [];
 	const seenPeople = new Set<string>();
 	for (const email of input) {
@@ -100,23 +98,59 @@ const uuid = (value: string) => /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\
 /** The emails a person can choose from, and the one notifications go to now. */
 export type NotifyChoice = { personId: string; current: string; options: { id: string; email: string; verified: boolean; primary: boolean }[] };
 
-/** The choice for the person who signs in with `email` (null when it is not a guardian's sign-in or has no person yet). */
-export async function notifyChoiceFor(email: string): Promise<NotifyChoice | null> {
-	await dbReady();
-	const [row] = await db()`select person_id from family_emails where lower(email) = ${email.trim().toLowerCase()} and child_id is null and person_id is not null`;
-	return row ? notifyChoice(String(row.person_id)) : null;
+/** A person's sign-in email as notifyAddressOf needs it. */
+export type NotifyEmailRow = { id: string; email: string; primary: boolean; verifiedAt: Date | string | null; createdAt: Date | string | null };
+
+const time = (value: Date | string | null) => (value ? new Date(value).getTime() : Infinity);
+
+/**
+ * The address a person's notifications go to, from their (non-student) emails and pointer, with
+ * no query: the same rule notifyTargets applies in SQL. Their pointer when it is one of these
+ * and verified; else their primary verified email, else their earliest verified one; else (no
+ * verified email) `self`, the address being resolved, or their first email.
+ */
+export function notifyAddressOf(emails: NotifyEmailRow[], notifyEmailId: string | null, self?: string): string {
+	const chosen = emails.find((item) => item.id === notifyEmailId && item.verifiedAt);
+	if (chosen) return chosen.email.toLowerCase();
+	const fallback = emails.filter((item) => item.verifiedAt)
+		.sort((a, b) => Number(b.primary) - Number(a.primary) || time(a.verifiedAt) - time(b.verifiedAt) || time(a.createdAt) - time(b.createdAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
+	return (fallback?.email ?? self ?? emails[0]?.email ?? '').toLowerCase();
 }
 
+/** A person's choice from their emails (ordered primary first, then oldest) and pointer, with no query. */
+export function notifyChoiceOf(personId: string, emails: NotifyEmailRow[], notifyEmailId: string | null): NotifyChoice | null {
+	if (!emails.length) return null;
+	const options = emails.map((item) => ({ id: item.id, email: item.email, verified: Boolean(item.verifiedAt), primary: item.primary }));
+	return { personId, current: notifyAddressOf(emails, notifyEmailId, emails[0].email), options };
+}
+
+const choiceFrom = (personId: string, rows: Record<string, unknown>[]): NotifyChoice | null => notifyChoiceOf(
+	personId,
+	rows.map((row) => ({ id: String(row.id), email: String(row.email), primary: Boolean(row.is_primary), verifiedAt: (row.verified_at as Date | null) ?? null, createdAt: (row.created_at as Date | null) ?? null })),
+	rows[0]?.notify_email_id ? String(rows[0].notify_email_id) : null,
+);
+
+/** The choice for the person who signs in with `email` (null when it is not a guardian's sign-in or has no person yet). One query. */
+export async function notifyChoiceFor(email: string): Promise<NotifyChoice | null> {
+	await dbReady();
+	const rows = await db()`
+		select o.person_id, o.id, o.email, o.verified_at, o.created_at, o.is_primary, p.notify_email_id
+		from family_emails e join family_people p on p.id = e.person_id
+		join family_emails o on o.person_id = e.person_id and o.child_id is null
+		where lower(e.email) = ${email.trim().toLowerCase()} and e.child_id is null
+		order by o.is_primary desc, o.created_at, o.id`;
+	return rows.length ? choiceFrom(String(rows[0].person_id), rows) : null;
+}
+
+/** The emails a person can choose from and where notifications go now. One query. */
 export async function notifyChoice(personId: string): Promise<NotifyChoice | null> {
 	if (!uuid(personId)) return null;
 	await dbReady();
 	const rows = await db()`
-		select id, email, verified_at is not null as verified, is_primary from family_emails
-		where person_id = ${personId} and child_id is null order by is_primary desc, created_at, id`;
-	if (!rows.length) return null;
-	const options = rows.map((row) => ({ id: String(row.id), email: String(row.email), verified: Boolean(row.verified), primary: Boolean(row.is_primary) }));
-	const [target] = await notifyTargets([options[0].email]);
-	return { personId, current: target?.to ?? options[0].email, options };
+		select e.id, e.email, e.verified_at, e.created_at, e.is_primary, p.notify_email_id
+		from family_emails e join family_people p on p.id = e.person_id
+		where e.person_id = ${personId} and e.child_id is null order by e.is_primary desc, e.created_at, e.id`;
+	return choiceFrom(personId, rows);
 }
 
 /**

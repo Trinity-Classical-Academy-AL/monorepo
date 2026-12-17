@@ -5,7 +5,7 @@ import { issueToken } from './data.ts';
 import { portalOrigin, sendEmail } from './email.ts';
 import { inviteToFamily, logFamilyActivity, mergeFamilies } from './family-merge.ts';
 import type { Result } from './result.ts';
-import { fixNotifyEmail } from './notify-address.ts';
+import { fixNotifyEmail, notifyChoiceOf, type NotifyChoice, type NotifyEmailRow } from './notify-address.ts';
 
 /**
  * Guardians are people in a family; each sign-in email belongs to one of them.
@@ -19,6 +19,8 @@ export type Guardian = {
 	name: string;
 	holder: boolean;
 	emails: { id: string; email: string; primary: boolean; verified: boolean }[];
+	/** Which of their emails gets notifications, same as notifyChoice(id), read with the list. */
+	notify: NotifyChoice | null;
 };
 
 const validAddress = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -62,17 +64,25 @@ export async function ensurePeople(familyId: string): Promise<void> {
 export async function listGuardians(familyId: string): Promise<Guardian[]> {
 	await ensurePeople(familyId);
 	const rows = await db()`
-		select p.id, p.name, p.created_at, e.id as email_id, e.email, e.is_primary, e.verified_at
+		select p.id, p.name, p.created_at, p.notify_email_id, e.id as email_id, e.email, e.is_primary, e.verified_at, e.created_at as email_created_at, e.child_id
 		from family_people p join family_emails e on e.person_id = p.id
 		where p.family_id = ${familyId}
-		order by p.created_at, e.is_primary desc, e.created_at`;
+		order by p.created_at, e.is_primary desc, e.created_at, e.id`;
 	const people = new Map<string, Guardian>();
+	// Each person's non-student emails, for their notification address without another query.
+	const notifyRows = new Map<string, NotifyEmailRow[]>();
+	const pointers = new Map<string, string | null>();
 	for (const row of rows) {
 		const id = String(row.id);
-		const person = people.get(id) ?? { id, name: String(row.name || ''), holder: false, emails: [] };
+		const person = people.get(id) ?? { id, name: String(row.name || ''), holder: false, emails: [], notify: null };
 		person.emails.push({ id: String(row.email_id), email: String(row.email), primary: !!row.is_primary, verified: !!row.verified_at });
 		if (row.is_primary) person.holder = true;
 		people.set(id, person);
+		pointers.set(id, row.notify_email_id ? String(row.notify_email_id) : null);
+		if (!row.child_id) notifyRows.set(id, [...(notifyRows.get(id) ?? []), { id: String(row.email_id), email: String(row.email), primary: !!row.is_primary, verifiedAt: row.verified_at ?? null, createdAt: row.email_created_at ?? null }]);
+	}
+	for (const [id, person] of people) {
+		person.notify = notifyChoiceOf(id, notifyRows.get(id) ?? [], pointers.get(id) ?? null);
 	}
 	return [...people.values()].sort((a, b) => Number(b.holder) - Number(a.holder));
 }

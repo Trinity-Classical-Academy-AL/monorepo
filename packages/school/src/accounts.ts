@@ -104,7 +104,7 @@ export async function listSignInEmails(familyId: string): Promise<SignInEmail[]>
  * Who gets a kind of message by default: every guardian, once, at the verified email they chose
  * for notifications (notify-address.ts). A person with two verified emails gets one copy.
  */
-async function defaultRecipients(emails: SignInEmail[], _category: NotificationCategory): Promise<string[]> {
+async function defaultRecipients(emails: SignInEmail[]): Promise<string[]> {
 	return notifyAddresses(emails.filter((item) => item.verified).map((item) => item.email));
 }
 
@@ -116,10 +116,11 @@ export async function notificationChoices(familyId: string, signInEmails?: SignI
 	const emails = signInEmails ?? await listSignInEmails(familyId);
 	const rows = await db()`select category, email from notification_routes where family_id = ${familyId} and not is_default order by email`;
 	const out = {} as Record<NotificationCategory, NotificationRoute>;
+	// The default is the same for every category; resolve it once (one query), not per category.
+	const defaults = await defaultRecipients(emails);
 	for (const category of NOTIFICATION_CATEGORIES) {
 		const chosen = rows.filter((row) => row.category === category).map((row) => String(row.email));
-		const defaults = await defaultRecipients(emails, category);
-		out[category] = { custom: chosen.length > 0, emails: chosen.length ? chosen : defaults, defaults };
+		out[category] = { custom: chosen.length > 0, emails: chosen.length ? chosen : [...defaults], defaults: [...defaults] };
 	}
 	return out;
 }
@@ -133,7 +134,7 @@ export async function routeEmail(familyId: string, category: NotificationCategor
 	await dbReady();
 	const chosen = await db()`select email from notification_routes where family_id = ${familyId} and category = ${category} and not is_default`;
 	if (chosen.length) return chosen.map((row) => String(row.email)).join(', ');
-	const recipients = await defaultRecipients(await listSignInEmails(familyId), category);
+	const recipients = await defaultRecipients(await listSignInEmails(familyId));
 	return recipients.length ? recipients.join(', ') : fallback;
 }
 
