@@ -7,12 +7,11 @@ import * as tours from '../packages/school/src/tours/model.ts';
 import * as series from '../packages/school/src/scheduling/schedule-series.ts';
 import * as dates from '../src/lib/admissions/dates.ts';
 import * as flyer from '../src/lib/flyerExpiration.ts';
-import * as present from '../admin/src/lib/present.ts';
 import * as classreach from '../packages/school/src/classreach.ts';
 
 // Recorded against origin/main before moving implementations. Preserve even
 // permissive parsing, rollover, DST gap/fold choices and thrown error messages.
-const modules = { time, fields, tours, series, dates, flyer, present, classreach };
+const modules = { time, fields, tours, series, dates, flyer, classreach };
 const cases = JSON.parse(readFileSync(new URL('./fixtures/time-outputs.json', import.meta.url)));
 for (const { module, helper, args, expected, error } of cases) {
  test(`${module}.${helper}(${JSON.stringify(args)})`, () => {

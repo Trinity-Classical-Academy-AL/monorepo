@@ -18,10 +18,10 @@ test('footer has the 2026 school copyright without an admin link', () => {
 	assert.doesNotMatch(footer, /CMS/i);
 });
 
-test('the public site has no /admin page; staff tools are a separate app', () => {
+test('the public site has no /admin page; staff tools live in the portal', () => {
 	assert.equal(existsSync(urlFor('src/pages/admin.astro')), false);
-	assert.equal(existsSync(urlFor('admin/netlify.toml')), true);
-	assert.match(read('admin/netlify.toml'), /admin\.trinityclassical\.academy|trinityclassical\.academy\/api/);
+	assert.equal(existsSync(urlFor('admin')), false);
+	assert.equal(existsSync(urlFor('portal/src/pages/admin/index.astro')), true);
 	assert.match(read('docs/staff-api.md'), /TCA_ADMIN_TOKEN/);
 	assert.match(read('docs/staff-api.md'), /tca_admin_session/);
 	assert.match(read('src/layouts/Layout.astro'), /google-site-verification/);

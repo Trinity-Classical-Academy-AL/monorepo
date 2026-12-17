@@ -1,12 +1,11 @@
-# Three sites, one database
+# Two sites, one database
 
-Trinity Classical Academy runs as three Astro apps in this repo. Each one is its own Netlify site. They share one Postgres database. There is no separate API server. Flyer files stay in Netlify Blobs on the website site.
+Trinity Classical Academy runs as two Astro apps in this repo: the public website and the portal. Each one is its own Netlify site. They share one Postgres database. There is no separate API server. Flyer files stay in Netlify Blobs on the website site. Staff admin lives inside the portal at `/admin` (`portal/src/pages/admin/`), gated by the signed-in person's admin role.
 
 | App | Folder | Host | Netlify base directory |
 | --- | --- | --- | --- |
 | Public website | `/` (existing site `tcabham`) | `trinityclassical.academy` | repo root |
 | Family portal | `portal/` | `portal.trinityclassical.academy` | `portal` |
-| Staff admin | `admin/` | `admin.trinityclassical.academy` | `admin` |
 
 Shared code is `packages/school` (`@tca/school`): schema, queries, passwords, sessions, Resend, and flyer storage.
 
@@ -55,7 +54,7 @@ Reads should not write application data. Schema readiness remains idempotent. Th
 
 ## Database
 
-Neon Postgres. All three production sites use the same `DATABASE_URL`.
+Neon Postgres. Both production sites use the same `DATABASE_URL`.
 
 Tables: `families`, `email_tokens`, `settings` (banner JSON and flags), `tour_dates`, `tour_requests`, `interest_notes`, `tour_bookings`, `questions`, `events`, `rsvps`, `activity`.
 
@@ -69,7 +68,7 @@ Deploy previews must not use the production database. Create a Neon branch and s
 
 1. Create a project at [neon.tech](https://neon.tech).
 2. Copy the pooled connection string.
-3. Put it in `DATABASE_URL` on all three Netlify sites (production).
+3. Put it in `DATABASE_URL` on both Netlify sites (production).
 4. Optional: `npm run` is not required. The first request applies `packages/school/src/schema.ts`.
 
 ## Netlify sites to create
@@ -84,42 +83,34 @@ Do not replace `tcabham`.
 4. Node 22.
 5. Domain: `portal.trinityclassical.academy`.
 
-**Staff admin**
-
-1. Another new site from the same repo.
-2. Base directory: `admin`.
-3. Build settings come from `admin/netlify.toml`.
-4. Domain: `admin.trinityclassical.academy`.
-5. Set `TCA_ADMIN_TOKEN` here only. It is the one staff key. The cookie `tca_admin_session` is httpOnly, 14 days, and host-only (no `Domain` attribute), so it is not sent to the public site or the portal.
+Staff admin is part of the portal site (`/admin`); there is no separate admin site.
 
 ## DNS at GoDaddy
 
 The domain uses GoDaddy nameservers `ns17.domaincontrol.com` and `ns18.domaincontrol.com`. Add records in GoDaddy DNS, not by changing nameservers.
 
-1. In each new Netlify site, add the custom domain and copy the host Netlify gives you (a `*.netlify.app` name).
+1. In the portal Netlify site, add the custom domain and copy the host Netlify gives you (a `*.netlify.app` name).
 2. In GoDaddy DNS for `trinityclassical.academy`:
    - CNAME `portal` → the portal site's Netlify host
-   - CNAME `admin` → the admin site's Netlify host
 3. Leave the apex and `www` records that already point at `tcabham` alone.
 4. Wait for Netlify to issue the certificates.
 
 ## Environment variables
 
-| Name | Website | Portal | Admin | Notes |
-| --- | --- | --- | --- | --- |
-| `DATABASE_URL` | yes | yes | yes | Neon connection string. Same value in production. |
-| `TCA_ADMIN_TOKEN` | | | yes | Long random staff key. |
-| `FAMILY_SESSION_SECRET` | | yes | | Signs the family cookie. Required in production. |
-| `RESEND_API_KEY` | yes | yes | | Verification, password reset, booking and RSVP confirmations, staff notices. |
-| `EMAIL_FROM` | yes | yes | | Default `Trinity Classical Academy <noreply@trinityclassical.academy>`. The domain must be verified in Resend. |
-| `STAFF_NOTIFY_EMAIL` | yes | yes | | Default `michelle.taylor@trinityclassical.academy`. Tour bookings, other-time requests, and inquiries. |
-| `INQUIRY_AUTOREPLY` | | optional | | Set `off` to prevent automatic inquiry replies regardless of the admin setting. Absent still defaults to off until staff enable the setting. |
-| `PORTAL_ORIGIN` | | yes | | Default `https://portal.trinityclassical.academy`. Used in email links. |
-| `PUBLIC_SITE_URL` | | yes | | Default `https://trinityclassical.academy`. Links back to the main site. |
-| `FLYER_SITE_ID` | | | yes | Website Netlify site id, so admin uploads land in the website blob store. |
-| `FLYER_BLOB_TOKEN` | | | yes | A Netlify personal access token that can write that site's blobs. |
-| `SCHOOL_NOTIFY_WEBHOOK_URL` | optional | optional | optional | Extra POST of the same staff notice. |
-| `SCHOOL_NOTIFY_WEBHOOK_TOKEN` | optional | optional | optional | Bearer token for that webhook. |
+| Name | Website | Portal | Notes |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | yes | yes | Neon connection string. Same value in production. |
+| `FAMILY_SESSION_SECRET` | | yes | Signs the family cookie. Required in production. |
+| `RESEND_API_KEY` | yes | yes | Verification, password reset, booking and RSVP confirmations, staff notices. |
+| `EMAIL_FROM` | yes | yes | Default `Trinity Classical Academy <noreply@trinityclassical.academy>`. The domain must be verified in Resend. |
+| `STAFF_NOTIFY_EMAIL` | yes | yes | Default `michelle.taylor@trinityclassical.academy`. Tour bookings, other-time requests, and inquiries. |
+| `INQUIRY_AUTOREPLY` | | optional | Set `off` to prevent automatic inquiry replies regardless of the admin setting. Absent still defaults to off until staff enable the setting. |
+| `PORTAL_ORIGIN` | | yes | Default `https://portal.trinityclassical.academy`. Used in email links. |
+| `PUBLIC_SITE_URL` | | yes | Default `https://trinityclassical.academy`. Links back to the main site. |
+| `FLYER_SITE_ID` | | yes | Website Netlify site id, so portal staff uploads land in the website blob store. |
+| `FLYER_BLOB_TOKEN` | | yes | A Netlify personal access token that can write that site's blobs. |
+| `SCHOOL_NOTIFY_WEBHOOK_URL` | optional | optional | Extra POST of the same staff notice. |
+| `SCHOOL_NOTIFY_WEBHOOK_TOKEN` | optional | optional | Bearer token for that webhook. |
 
 If `RESEND_API_KEY` is missing, the account, booking, or note is still saved. The message is written to the function log instead of sent. In local dev the portal shows the confirmation link on screen.
 
@@ -128,12 +119,10 @@ If `RESEND_API_KEY` is missing, the account, booking, or note is still saved. Th
 ```sh
 # Postgres, then:
 export DATABASE_URL=postgres://USER:PASSWORD@127.0.0.1:5432/tca
-export TCA_ADMIN_TOKEN=local-dev-token
 export FAMILY_SESSION_SECRET=dev-family-secret
 export ADMISSIONS_STORE=file
 npm install
 npm run dev                 # website, http://127.0.0.1:4321
-npm run dev --workspace=admin    # http://127.0.0.1:4322
 npm run dev --workspace=portal   # http://127.0.0.1:4323
 ```
 
