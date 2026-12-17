@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { db, dbReady } from './db.ts';
 import { isLocalDev } from './dev/local-guard.ts';
 import type { StaffAlertKind } from './email-kinds.ts';
+import { notifyTargets, type NotifyTarget } from './notify-address.ts';
 
 export type EmailResult = { delivered: boolean; reason?: string };
 
@@ -227,21 +228,28 @@ async function deliver(input: { to: string; subject: string; text: string; html?
 }
 
 /**
- * Alert school staff. `except` drops addresses that already got the family's own copy
- * of this news (a staff member booking or cancelling their own tour gets one email, not two).
+ * Alert school staff: STAFF_NOTIFY_EMAIL and every admin person, one copy each at the address
+ * they chose for notifications (notify-address.ts). `except` drops people who already got the
+ * family's own copy of this news (a staff member booking or cancelling their own tour gets one
+ * email, not two): if any of a person's addresses is in `except`, that person gets no alert.
  */
 export async function notifyStaff(subject: string, text: string, options: { kind: StaffAlertKind; except?: string[] }): Promise<EmailResult> {
-	const targets = new Set<string>([staffNotifyEmail().toLowerCase()]);
+	const office = staffNotifyEmail().toLowerCase();
+	let targets: NotifyTarget[] = [{ to: office, personId: null, addresses: [office] }];
 	try {
 		await dbReady();
 		// Admins are people (their own sign-in email's roles), never a household's legacy families.roles.
-		for (const row of await db()`select lower(email) as email from family_emails where 'admin' = any(roles) and child_id is null`) targets.add(String(row.email));
+		const admins = await db()`select lower(email) as email from family_emails where 'admin' = any(roles) and child_id is null`;
+		targets = await notifyTargets([office, ...admins.map((row) => String(row.email))]);
 	} catch (error) {
 		console.error('[email] Could not read admin alert addresses', error);
 	}
-	for (const address of options?.except ?? []) for (const email of address.split(',')) targets.delete(email.trim().toLowerCase());
+	const except = new Set((options?.except ?? []).flatMap((address) => address.split(',')).map((email) => email.trim().toLowerCase()).filter(Boolean));
 	let result: EmailResult = { delivered: false };
-	for (const to of targets) result = await sendEmail({ to, subject, text, template: options?.kind ?? '' });
+	for (const target of targets) {
+		if (except.has(target.to) || target.addresses.some((address) => except.has(address))) continue;
+		result = await sendEmail({ to: target.to, subject, text, template: options?.kind ?? '' });
+	}
 	const webhook = process.env.SCHOOL_NOTIFY_WEBHOOK_URL;
 	if (webhook && isLocalDev()) {
 		console.info(`[dev webhook] ${JSON.stringify({ to: 'school notify webhook', subject })}`);

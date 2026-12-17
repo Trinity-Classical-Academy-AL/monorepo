@@ -92,7 +92,9 @@ function adoptPageToasts() {
 	shown.forEach((key) => url.searchParams.delete(key));
 	if (url.href !== location.href) history.replaceState(history.state, '', url);
 }
-document.addEventListener('astro:page-load', adoptPageToasts);
+// Adopt in the same task as the swap: astro:page-load waits on the new page's scripts,
+// and until then both responsive copies of the toast would be in the page.
+document.addEventListener('astro:after-swap', adoptPageToasts);
 adoptPageToasts();
 function captureScroll() {
 	return { window: [scrollX, scrollY] as [number, number], containers: ['.portal-main', '.mwrap', '.sh-b'].flatMap(selector =>

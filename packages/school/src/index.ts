@@ -172,6 +172,8 @@ export {
 	logFamilyActivity, mergeFamilies, requestToJoin, type FamilyActivityItem, type JoinRequest,
 } from './family-merge.ts';
 export { mayChangeNote, type NoteActor } from './note-access.ts';
+export { fixNotifyEmail, notifyAddresses, notifyChoice, notifyChoiceFor, notifyTargets, setNotifyEmail, type NotifyChoice, type NotifyTarget } from './notify-address.ts';
+export { PERSON_NOTIFY_SQL } from './person-notify-schema.ts';
 export { addGuardian, claimEmail, currentGuardian, pickGuardian, ensurePeople, listGuardians, mergePeople, removeGuardian, renameGuardian, type Guardian } from './people.ts';
 export {
 	APPLICATION_STATUSES, CLOSED, ENROLLMENT_LABELS, PIPELINE, addApplicationChild, classReachSignupUrl, setClassReachSignupUrl, applicationReference, saveApplicationNotes, saveReference, type PastoralReference, applicationStatusLabel, listApplications, removeApplicationChild, setChildEnrollment, type ApplicationChild, type EnrollmentStatus, normalizeSchoolYear, schoolYearOf, setApplicationStatus, resendClassReachLink, shiftSchoolYear,

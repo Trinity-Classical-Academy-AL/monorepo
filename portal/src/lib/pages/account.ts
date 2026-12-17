@@ -1,7 +1,7 @@
 import type { AstroGlobal } from 'astro';
 import { runActions, toastFrom } from '../actions.ts';
 import { csrfToken } from '../security.ts';
-import { FAMILY_COOKIE, FAMILY_SESSION_DAYS, changePassword, clearEmailPassword, formatChicago, issueFamilySession, listSignInEmails, makePrimary, notificationChoices, removeSignInEmail, renameFamily, resendEmailCode, saveNotifications, setEmailPassword, startAddEmail, unlinkGoogle, verifyEmailCode, addGuardian, claimEmail, pickGuardian, listGuardians, readHouseholdName, removeGuardian, renameGuardian, saveHouseholdName, answerJoinRequest, answeringFamily, cancelJoinRequest, inviteToFamily, listJoinRequests, requestToJoin } from '@tca/school';
+import { FAMILY_COOKIE, FAMILY_SESSION_DAYS, changePassword, clearEmailPassword, formatChicago, issueFamilySession, listSignInEmails, makePrimary, notificationChoices, removeSignInEmail, renameFamily, resendEmailCode, saveNotifications, setEmailPassword, startAddEmail, unlinkGoogle, verifyEmailCode, addGuardian, claimEmail, pickGuardian, listGuardians, readHouseholdName, removeGuardian, renameGuardian, saveHouseholdName, answerJoinRequest, answeringFamily, cancelJoinRequest, inviteToFamily, listJoinRequests, requestToJoin, setNotifyEmail } from '@tca/school';
 
 /** Load data, run the existing actions, then derive the page's render model. */
 export async function loadAccount(Astro: AstroGlobal, family: NonNullable<AstroGlobal['locals']['family']>) {
@@ -84,6 +84,12 @@ export async function loadAccount(Astro: AstroGlobal, family: NonNullable<AstroG
 			await cancelJoinRequest(String(form.get('id') ?? ''), family.id, Astro.locals.sessionEmail || family.email);
 			return { redirect: back({ notice: 'Request cancelled.' }) + '#family' };
 		},
+		// Which of your own emails gets your notifications. The person is the signed-in one, never a posted id.
+		'notify-to': async (form) => {
+			if (!me) return { redirect: back({ error: 'Sign in again to choose where notifications go.' }) };
+			const result = await setNotifyEmail({ familyId: family.id, personId: me.id, emailId: String(form.get('id') ?? '') });
+			return accountResult(result, result.ok ? `Notifications now go to ${result.email}.` : '');
+		},
 		// One kind of message at a time: the default (every guardian) or chosen emails.
 		notify: async (form) => {
 			const category = String(form.get('category') ?? '') as 'announcements' | 'tours' | 'admin';
@@ -120,8 +126,10 @@ export async function loadAccount(Astro: AstroGlobal, family: NonNullable<AstroG
 	const fresh = family;
 	const changed = fresh?.passwordChangedAt ? formatChicago(fresh.passwordChangedAt, false) : '';
 	const notifyCategory = Astro.url.searchParams.get('category') || '';
+	// Read with the guardians above; no extra query.
+	const notifyTo = you?.notify ?? null;
 	const emailOwner = new Map(guardians.flatMap((person) => person.emails.map((item) => [item.email, person.name] as const)));
-	return { notifyCategory, emailOwner, csrf, back, emails, guardians, you, myName, householdName, familyName, removing, routes, incoming, outgoing, dialog, verifyAddress, error, notice, focus, verified, adminChoices, showAdminRoute, fresh, changed };
+	return { notifyCategory, notifyTo, emailOwner, csrf, back, emails, guardians, you, myName, householdName, familyName, removing, routes, incoming, outgoing, dialog, verifyAddress, error, notice, focus, verified, adminChoices, showAdminRoute, fresh, changed };
 }
 
 export type AccountView = Exclude<Awaited<ReturnType<typeof loadAccount>>, Response>;

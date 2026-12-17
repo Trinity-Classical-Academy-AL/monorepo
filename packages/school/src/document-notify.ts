@@ -1,6 +1,7 @@
 import { db, dbReady } from './db.ts';
 import { sendTemplate } from './email-catalog.ts';
 import { routeEmail } from './accounts.ts';
+import { notifyAddresses } from './notify-address.ts';
 import { schoolYearOf, shiftSchoolYear } from './applications.ts';
 import { pickRecipients, recipientCount, VISIBILITY_OPTIONS, type AccessDoc, type DocKind, type RecipientCount, type RecipientPool } from './document-access.ts';
 
@@ -58,6 +59,7 @@ export async function notifyDocument(doc: AccessDoc & { title: string; link: str
 	const picked = pickRecipients(doc, await recipientPool());
 	const vars = { title: doc.title, link: doc.link };
 	for (const home of picked.households) await sendTemplate('document.new', await routeEmail(home.id, 'announcements', home.email), vars);
-	for (const person of picked.staff) await sendTemplate('document.new', person.email, vars);
+	// Staff: one per person already; each copy goes to the address that person chose for notifications.
+	for (const to of await notifyAddresses(picked.staff.map((person) => person.email))) await sendTemplate('document.new', to, vars);
 	return { families: picked.households.length, staff: picked.staff.length };
 }

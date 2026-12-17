@@ -2064,6 +2064,7 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .acc-t{display:flex;flex-direction:column;gap:2px;min-width:0}
 .merge-pick{display:flex;gap:8px;align-items:center;margin-top:8px}
 .merge-pick .inp{flex:1;min-width:0}
+.notify-pick{margin-top:0;flex:0 1 340px;min-width:0}
 .acc-opt{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md);cursor:pointer}
 .acc-opt input{margin-top:3px;accent-color:var(--forest)}
 .acc-opt>span{display:flex;flex-direction:column;gap:2px;font-size:14px}

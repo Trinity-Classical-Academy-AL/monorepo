@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { db, dbReady } from './db.ts';
 import { schoolYearOf } from './applications.ts';
 import { routeEmail } from './accounts.ts';
+import { notifyAddresses, notifyTargets } from './notify-address.ts';
 import { portalOrigin } from './email.ts';
 import { sendTemplate } from './email-catalog.ts';
 import { threadMessages, type Message, type Viewer } from './classroom.ts';
@@ -233,7 +234,8 @@ export async function postDirect(viewer: Viewer, to: string, body: string, autho
 		const [family] = await db()`select email from families where id::text = ${other.slice(7)}`;
 		if (family) await sendTemplate('message.direct', await routeEmail(other.slice(7), 'announcements', String(family.email)), { from: author.name, body: text, link: `${portalOrigin()}/g/messages?dm=${encodeURIComponent(me)}` });
 	} else {
-		await sendTemplate('message.direct', other, { from: author.name, body: text, link: `${portalOrigin()}${inboxFor(await roleOf(other))}?dm=${encodeURIComponent(me)}` });
+		const [to] = await notifyAddresses([other]);
+		await sendTemplate('message.direct', to ?? other, { from: author.name, body: text, link: `${portalOrigin()}${inboxFor(await roleOf(other))}?dm=${encodeURIComponent(me)}` });
 	}
 	return { ok: true, key: other };
 }
@@ -248,10 +250,11 @@ export async function postGroup(viewer: Viewer, key: string, body: string, autho
 	const thread = await threadId('group', key, group.name);
 	await addMessage(thread, author, !viewer.staff && !viewer.admin, text, me);
 	const people = await messagePeople();
-	for (const email of group.members) {
-		if (email === me) continue;
-		const role = people.find((person) => person.email === email)?.role ?? 'Family';
-		await sendTemplate('message.group', email, { group: group.name, from: author.name, body: text, link: `${portalOrigin()}${inboxFor(role)}?group=${encodeURIComponent(key)}` });
+	// One copy per person (not per sign-in email), at the address they chose; never the author.
+	for (const target of await notifyTargets(group.members)) {
+		if (target.addresses.includes(me)) continue;
+		const role = target.addresses.map((address) => people.find((person) => person.email === address)?.role).find(Boolean) ?? 'Family';
+		await sendTemplate('message.group', target.to, { group: group.name, from: author.name, body: text, link: `${portalOrigin()}${inboxFor(role)}?group=${encodeURIComponent(key)}` });
 	}
 	return { ok: true, key };
 }
