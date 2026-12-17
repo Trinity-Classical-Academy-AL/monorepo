@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { db, dbReady } from './db.ts';
 import { isLocalDev } from './dev/local-guard.ts';
 import type { StaffAlertKind } from './email-kinds.ts';
@@ -73,7 +73,7 @@ async function sentJustNow(to: string, fingerprint: string): Promise<boolean> {
  * Send one email through Resend and log it. `template` names what this email is (a catalog key
  * or a key from email-kinds.ts) so the audit log can label and count it; it is required.
  */
-export async function sendEmail(input: { to: string; subject: string; text: string; html?: string; replyTo?: string; template: string }): Promise<EmailResult> {
+export async function sendEmail(input: { to: string; subject: string; text: string; html?: string; replyTo?: string; template: string; signal?: AbortSignal }): Promise<EmailResult> {
 	const fingerprint = createHash('sha256').update(`${input.subject}\n${input.text}`).digest('hex').slice(0, 32);
 	if (!input.template) console.warn('[email] sendEmail called without a template key', input.subject);
 	const { resendId, ...result } = await deliver(input, fingerprint);
@@ -89,7 +89,98 @@ async function resendMessageId(response: Response): Promise<string> {
 	} catch { return ''; }
 }
 
-async function deliver(input: { to: string; subject: string; text: string; html?: string; replyTo?: string }, fingerprint: string): Promise<EmailResult & { resendId?: string }> {
+/**
+ * Resend allows about 2 requests a second per account. Every send through deliver() waits its
+ * turn so a loop over many recipients is paced (process-wide, per server instance), and a 429 or
+ * 5xx is retried a few times with backoff before it counts as rejected. Every wait is bounded so a
+ * request handler stays well inside Netlify's 20 s limit: a send waits at most the pacing deadline
+ * for its turn (past that it goes at once; the 429 retry still covers it), and no retry starts
+ * later than the retry deadline after the send began. Each send carries one Idempotency-Key on
+ * every attempt, so Resend drops a retry of a message it already accepted. A caller may pass an
+ * AbortSignal: once it fires, no attempt that has not started yet is made. Tests shorten the waits
+ * with the env vars below.
+ */
+const RESEND_RETRIES = 3;
+const timing = (name: string, fallback: number): number => {
+	const value = Number(process.env[name]);
+	return process.env[name] !== undefined && process.env[name] !== '' && Number.isFinite(value) && value >= 0 ? value : fallback;
+};
+/** Minimum gap between Resend request starts. */
+const resendSpacingMs = () => timing('RESEND_MIN_INTERVAL_MS', 500);
+/** Longest a send waits for its pacing turn; a later slot sends at once instead of queueing. */
+const resendPacingMaxWaitMs = () => timing('RESEND_PACING_MAX_WAIT_MS', 6000);
+/** First retry backoff; doubles each retry. */
+const resendBackoffMs = () => timing('RESEND_RETRY_BASE_MS', 500);
+/** Most a single send may spend waiting to retry, in total. */
+const resendRetryBudgetMs = () => timing('RESEND_RETRY_MAX_WAIT_MS', 2000);
+/** No retry attempt starts later than this after the send began. */
+const resendRetryDeadlineMs = () => timing('RESEND_RETRY_DEADLINE_MS', 8000);
+
+/** Sleep; ends early (false) when the signal fires. */
+function sleep(ms: number, signal?: AbortSignal): Promise<boolean> {
+	if (signal?.aborted) return Promise.resolve(false);
+	return new Promise((resolve) => {
+		const onAbort = () => { clearTimeout(timer); resolve(false); };
+		const timer = setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(true); }, ms);
+		signal?.addEventListener('abort', onAbort, { once: true });
+	});
+}
+let nextResendSlot = 0;
+
+/**
+ * Wait until this request may start, keeping starts at least the spacing apart. A slot further out
+ * than maxWait is not taken: the request goes now and leaves the queue as it was. Resolves false
+ * when the signal fired while waiting (the request must not be made).
+ */
+async function resendTurn(maxWait: number, signal?: AbortSignal): Promise<boolean> {
+	if (signal?.aborted) return false;
+	const spacing = resendSpacingMs();
+	if (spacing <= 0) return true;
+	const now = Date.now();
+	const slot = Math.max(now, nextResendSlot);
+	if (slot - now > maxWait) return true;
+	nextResendSlot = slot + spacing;
+	if (slot > now && !(await sleep(slot - now, signal))) return false;
+	return !signal?.aborted;
+}
+
+/** Milliseconds a Retry-After header asks for (seconds or an HTTP date); null when absent or unreadable. */
+function retryAfterMs(response: Response): number | null {
+	const header = response.headers.get('retry-after');
+	if (!header) return null;
+	const seconds = Number(header);
+	if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+	const date = Date.parse(header);
+	return Number.isNaN(date) ? null : Math.max(0, date - Date.now());
+}
+
+const retryable = (status: number) => status === 429 || status >= 500;
+
+/**
+ * POST to Resend, paced, retrying 429/5xx up to RESEND_RETRIES times within the wait budget and
+ * before the retry deadline. Null when the signal fired before an attempt started (nothing sent by
+ * that attempt; an earlier one only ever got a retryable answer).
+ */
+async function postWithRetry(post: () => Promise<Response>, signal?: AbortSignal): Promise<Response | null> {
+	const began = Date.now();
+	const deadline = began + resendRetryDeadlineMs();
+	let waited = 0;
+	for (let attempt = 0; ; attempt++) {
+		// A retry may not wait for its turn past the deadline: it goes at once instead.
+		const maxWait = attempt === 0 ? resendPacingMaxWaitMs() : Math.min(resendPacingMaxWaitMs(), Math.max(0, deadline - Date.now()));
+		if (!(await resendTurn(maxWait, signal))) return null;
+		const response = await post();
+		if (response.ok || !retryable(response.status) || attempt >= RESEND_RETRIES) return response;
+		const wait = retryAfterMs(response) ?? resendBackoffMs() * 2 ** attempt;
+		if (waited + wait > resendRetryBudgetMs() || Date.now() + wait > deadline) return response;
+		console.warn('[email] Resend answered', response.status, `; retrying in ${wait} ms (retry ${attempt + 1} of ${RESEND_RETRIES})`);
+		await response.body?.cancel().catch(() => {});
+		waited += wait;
+		if (wait > 0 && !(await sleep(wait, signal))) return null;
+	}
+}
+
+async function deliver(input: { to: string; subject: string; text: string; html?: string; replyTo?: string; signal?: AbortSignal }, fingerprint: string): Promise<EmailResult & { resendId?: string }> {
 	if (!input.to.trim()) return { delivered: false, reason: 'no-recipient' };
 	if (await sentJustNow(input.to, fingerprint)) return { delivered: false, reason: 'duplicate' };
 	if (isLocalDev()) {
@@ -101,22 +192,31 @@ async function deliver(input: { to: string; subject: string; text: string; html?
 		console.info(`[email] RESEND_API_KEY is not set. Not sent.\nTo: ${input.to}\nSubject: ${input.subject}\n${input.text}`);
 		return { delivered: false, reason: 'resend-not-configured' };
 	}
-	const response = await fetch('https://api.resend.com/emails', {
+	const body = JSON.stringify({
+		from: fromAddress(),
+		// One message to everyone a family routes it to ("a@x, b@y").
+		to: input.to.split(',').map((address) => address.trim()).filter(Boolean),
+		subject: input.subject,
+		text: input.text,
+		...(input.html ? { html: input.html } : {}),
+		...(input.replyTo ? { reply_to: input.replyTo } : {}),
+	});
+	// One key for this send, the same on every retry, so Resend never delivers it twice.
+	const idempotencyKey = randomUUID();
+	const post = () => fetch('https://api.resend.com/emails', {
 		method: 'POST',
 		headers: {
 			authorization: `Bearer ${key}`,
 			'content-type': 'application/json',
+			'Idempotency-Key': idempotencyKey,
 		},
-		body: JSON.stringify({
-			from: fromAddress(),
-			// One message to everyone a family routes it to ("a@x, b@y").
-			to: input.to.split(',').map((address) => address.trim()).filter(Boolean),
-			subject: input.subject,
-			text: input.text,
-			...(input.html ? { html: input.html } : {}),
-			...(input.replyTo ? { reply_to: input.replyTo } : {}),
-		}),
+		body,
 	});
+	const response = await postWithRetry(post, input.signal);
+	if (!response) {
+		console.warn('[email] the caller gave up before the next attempt started; not sent again', input.subject);
+		return { delivered: false, reason: 'aborted' };
+	}
 	if (!response.ok) {
 		const detail = await response.text();
 		console.error('[email] Resend rejected the message', response.status, detail.slice(0, 500));
@@ -134,15 +234,8 @@ export async function notifyStaff(subject: string, text: string, options: { kind
 	const targets = new Set<string>([staffNotifyEmail().toLowerCase()]);
 	try {
 		await dbReady();
-		// Admins by household (older accounts) and by person (People).
-		const rows = await db()`
-			select id from families where 'admin' = any(roles) and merged_into_id is null
-		`;
+		// Admins are people (their own sign-in email's roles), never a household's legacy families.roles.
 		for (const row of await db()`select lower(email) as email from family_emails where 'admin' = any(roles) and child_id is null`) targets.add(String(row.email));
-		const { routeEmail } = await import('./accounts.ts');
-		for (const row of rows) {
-			for (const email of (await routeEmail(String(row.id), 'admin', '')).split(',')) if (email.trim()) targets.add(email.trim().toLowerCase());
-		}
 	} catch (error) {
 		console.error('[email] Could not read admin alert addresses', error);
 	}
