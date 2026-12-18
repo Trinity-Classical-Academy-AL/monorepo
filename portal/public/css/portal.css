@@ -1439,13 +1439,22 @@ button.toast-x:hover{background:rgba(255,255,255,.1);color:#fff}
 .root a.apply-card{display:block;color:inherit;text-decoration:none}.root a.apply-card:hover{border-color:var(--line-strong)}
 /* compact timeline */
 .tl{list-style:none;margin:0;padding:0;position:relative}
-.tl>li{position:relative}
-.tl>li:not(.tl-more)+li:not(.tl-more)::before,.tl>li:not(.tl-more):not(:first-child)::before{content:"";position:absolute;left:11px;top:-6px;height:12px;width:1px;background:var(--line)}
+.tl>li{position:relative;display:flow-root}
+/* one continuous track: each item draws its stretch of line, from the center of its circle (first item) or its top, to its bottom or the center of its circle (last visible item); circles sit on top of it */
+.tl>li:not(.tl-more)::before{content:"";position:absolute;left:11px;top:0;bottom:0;width:1px;background:var(--line)}
+.tl>li:first-child::before{top:18px}
+.tl>li:not(.tl-more):is(:last-child,:has(+.tl-more>details:not([open])))::before{bottom:auto;height:18px}
+.tl>li:not(.tl-more):first-child:is(:last-child,:has(+.tl-more>details:not([open])))::before{display:none}
+/* an opened "Show N more" carries the track past its label into the revealed items */
+.tl-more>details[open]>summary{position:relative}
+.tl-more>details[open]>summary::before{content:"";position:absolute;left:-23px;top:-6px;bottom:-4px;width:1px;background:var(--line)}
+.tl-more .tl>li:first-child::before{top:0}
+.tl-more .tl>li:not(.tl-more):first-child:is(:last-child,:has(+.tl-more>details:not([open])))::before{display:block}
 .tl-row{display:flex;align-items:center;gap:10px;min-height:36px;font-size:14px;cursor:default;list-style:none}
 details>summary.tl-row{cursor:pointer;border-radius:8px;margin:0 -8px;padding:0 8px}
 details>summary.tl-row:hover{background:#f7f6f1}
 summary.tl-row::-webkit-details-marker{display:none}
-.tl-ic{display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:50%;background:#f1efe8;color:var(--soft)}
+.tl-ic{position:relative;display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:50%;background:#f1efe8;color:var(--soft)}
 .tl-hot .tl-ic{background:var(--gold-tint);color:var(--gold-ink)}
 .tl-t{flex:none;font-weight:600}
 .tl-p{flex:1;min-width:0;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
@@ -2859,7 +2868,6 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .ns-flat .ns-t{font-size:15px;font-weight:600;line-height:24px}
 .ns-flat .ns-d{font-size:13px;color:var(--mute);line-height:1.45}
 .ns-flat .ns-acts{margin-top:10px}
-.tl-now:not(:last-child)::after{content:"";position:absolute;left:11px;top:30px;bottom:-6px;width:1px;background:var(--line)}
 
 /* Public form pages (inquiry, interview request, apply to teach): a readable single column */
 .si-col.narrow{max-width:460px}
