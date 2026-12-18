@@ -12,8 +12,7 @@ import { TOUR_REQUEST_TOASTS } from '../../lib/pages/tour-request.ts';
 import PortalLayout from '../../layouts/PortalLayout.astro';
 import { RouteTabs } from '../../components/RouteTabs.tsx';
 import { FilterSelect } from '../../components/FilterSelect.tsx';
-import { STAGES, loadFamilyDirectory } from '../../lib/pages/families.ts';
-import { ACTION_KEYS, STEP_KEYS } from '../../lib/next-step.ts';
+import { loadFamilyDirectory } from '../../lib/pages/families.ts';
 import { boardOnly } from '../../lib/board-access.ts';
 
 export const prerender = false;
@@ -30,7 +29,12 @@ const toast = toastFrom(Astro.url, { 'child-saved': 'Child saved. No email was s
 const limited = boardOnly(Astro.locals.roles ?? []);
 // The CSV: a plain GET only (a post that failed must not fall through to it), and never for Board.
 if (Astro.url.searchParams.get('export') === '1' && Astro.request.method === 'GET' && !limited) return page.exportResponse();
-const stages = tab === 'prospects' ? STAGES.filter((stage) => stage.value !== 'enrolled') : STAGES;
+// Status: the milestones families on this tab are at (the chosen one stays listed even at zero).
+const statuses = page.statusCounts.filter((item) => item.count > 0 || item.value === page.status);
+// Narrow screens fold the filter pills and the sort into one "Filters" toggle; its badge counts what's narrowed.
+const activeFilters = (tab === 'enrolled' ? ['activity'] : ['status', 'activity']).filter((key) => Astro.url.searchParams.get(key)).length;
+const sort = Astro.url.searchParams.get('sort') ?? '';
+const sorts = [['', 'Default order'], ['-last-activity', 'Newest activity'], ['last-activity', 'Oldest activity'], ['family', 'Name A–Z'], ['-family', 'Name Z–A'], ['-status', 'Furthest along']];
 ---
 <PortalLayout title="Families — TCA Portal" current="/admin/families" roles={family.roles} name={family.name} email={family.email}>
 	<PageHeader>
@@ -46,15 +50,11 @@ const stages = tab === 'prospects' ? STAGES.filter((stage) => stage.value !== 'e
 	{page.error && <p class="alert alert-err" role="alert">{page.error}</p>}
 	<form class="tools" method="get" data-local-search={!q ? true : undefined}>
 		{tab !== 'all' && <input type="hidden" name="tab" value={tab} />}
-		{['stage', 'next', 'activity', 'contacted'].map((key) => Astro.url.searchParams.get(key) && <input type="hidden" name={key} value={Astro.url.searchParams.get(key)} />)}
+		{['status', 'activity'].map((key) => Astro.url.searchParams.get(key) && <input type="hidden" name={key} value={Astro.url.searchParams.get(key)} />)}
 		<label class="srch"><Icon name="search" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /><input class="inp" name="q" value={q} placeholder="Search name, email or child" aria-label="Search name, email or child" /></label>
+		<button type="button" class="fd-ftog" data-filters-toggle aria-expanded="false"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M4 7h16M7 12h10M10 17h4" /></svg>Filters{activeFilters > 0 && <span class="fd-fn" aria-label={`${activeFilters} active`}>{activeFilters}</span>}</button>
 		<div class="filters" role="group" aria-label="Filters">
-			{tab !== 'enrolled' && <FilterSelect client:idle param="stage" label="Stage" value={page.stage} options={[{ value: '', label: 'All' }, ...stages]} />}
-			{tab !== 'enrolled' && <FilterSelect client:idle param="next" label="Next step" value={page.next} options={[
-				{ value: '', label: 'Any' },
-				{ value: 'act', label: `Needs the office · ${ACTION_KEYS.reduce((sum, key) => sum + page.stepCounts[key], 0)}` },
-				...STEP_KEYS.map((item) => ({ value: item.value, label: `${item.label} · ${page.stepCounts[item.value]}` })),
-			]} />}
+			{tab !== 'enrolled' && <FilterSelect client:idle param="status" label="Status" value={page.status} options={[{ value: '', label: 'All' }, ...statuses.map((item) => ({ value: item.value, label: `${item.label} · ${item.count}` }))]} />}
 			<FilterSelect client:idle param="activity" label="Last activity" value={page.activity} options={[
 				{ value: '', label: 'This school year' },
 				{ value: '7', label: 'Last 7 days' },
@@ -62,12 +62,7 @@ const stages = tab === 'prospects' ? STAGES.filter((stage) => stage.value !== 'e
 				{ value: '90', label: 'Last 90 days' },
 				{ value: 'all', label: 'All time' },
 			]} />
-			<FilterSelect client:idle param="contacted" label="Contacted" value={page.contacted} options={[
-				{ value: '', label: 'Anyone' },
-				{ value: 'no', label: 'Not yet' },
-				{ value: 'me', label: 'By me' },
-				{ value: 'others', label: 'By others' },
-			]} />
+			<label class="fd-sort"><span>Sort</span><select class="inp" data-sort-select aria-label="Sort families">{sorts.map(([value, label]) => <option value={value} selected={value === sort}>{label}</option>)}</select></label>
 		</div>
 	</form>
 	<FamilyTable view={page} />
@@ -77,3 +72,13 @@ const stages = tab === 'prospects' ? STAGES.filter((stage) => stage.value !== 'e
 		? <TourRequestSheet slot="overlay" request={page.tourRequest} csrf={page.csrf} error={page.error} draft={page.tourDraft} openUrl={page.href({ family: page.selected.key, tour: '1' })} closeUrl={page.href({ family: page.selected.key })} />
 		: <FamilySheet slot="overlay" view={page} />}
 </PortalLayout>
+<script>
+	// Narrow toolbar: the Filters button shows or hides the pills and sort (portal.css, "Families directory").
+	document.addEventListener('click', (event) => {
+		const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-filters-toggle]') : null;
+		if (!button) return;
+		const open = button.getAttribute('aria-expanded') !== 'true';
+		button.setAttribute('aria-expanded', String(open));
+		button.form?.toggleAttribute('data-open', open);
+	});
+</script>

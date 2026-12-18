@@ -3,30 +3,39 @@ import ContactEmail from './ContactEmail.astro';
 import DataTable from '../../ui/DataTable.astro';
 import Row from '../../ui/Row.astro';
 import EmptyState from '../../ui/EmptyState.astro';
-import { formatChicago, incomingDate } from '@tca/school';
-import { searchText, stageLabel, type FamilyDirectoryView } from '../../../lib/pages/families.ts';
-import { ACTION_KEYS, stepLabel } from '../../../lib/next-step.ts';
+import { formatChicago } from '@tca/school';
+import { searchText, type FamilyDirectoryView } from '../../../lib/pages/families.ts';
 import { boardOnly } from '../../../lib/board-access.ts';
 interface Props { view: FamilyDirectoryView }
-const { visible, href, csrf, contactedLabel, tab, joining, stepOf } = Astro.props.view;
+const { visible, href, csrf, contactedLabel, tab, joining, milestoneOf } = Astro.props.view;
 // Board can't merge or remove, so no selection column for them.
 const selectable = !boardOnly(Astro.locals.roles ?? []);
 const emailId = (row: FamilyDirectoryView['visible'][number]) => row.account?.id ?? row.inquiries[0]?.id ?? null;
+// One primary column: the family's name (the email only when there's no name; it lives in the sheet's Details).
+// Status: where they are in the pipeline, the last thing that happened (lib/next-step.ts milestone()); the sheet holds what to do next.
+// Narrower windows reflow the rows into cards (portal.css, "Families directory", fd-*).
+const columns = [
+	{ label: 'Family', class: 'fd-c' }, { label: 'Status', class: 'fd-st' }, { label: 'Children', class: 'fd-kids' }, { label: 'Last activity', class: 'fd-last' },
+];
 ---
 {visible.length === 0 ? (
 	<EmptyState><p class="h3">{tab === 'enrolled' ? 'No enrolled families yet' : 'No families match'}</p><p class="mute">Anyone who gives us an email, signs up, tours or enrolls shows here.</p></EmptyState>
 ) : (
-	<DataTable selectable={selectable} columns={['Family', 'Email', 'Stage', 'Children', 'Next step', 'Last activity', 'Contacted']}>
-		{visible.map((row) => (
-			<Row href={href({ family: row.key })} select={selectable ? row.key : undefined} selectLabel={row.name || row.emails[0]} data-row={row.key} data-search-row={searchText(row)}>
-				<td><strong>{row.name || '—'}</strong>{row.emails.length > 1 && <span class="badge b-gray">{row.emails.length} emails</span>}{row.account && joining.has(row.account.id) && <span class="badge b-gold">Join request</span>}</td>
-				<td>{emailId(row) ? <ContactEmail id={emailId(row)!} email={row.emails[0]} csrf={csrf} label={contactedLabel} account={!!row.account} /> : <a href={`mailto:${row.emails[0]}`}>{row.emails[0]}</a>}</td>
-				<td><span class:list={['badge', row.stage === 'enrolled' ? 'b-green' : 'b-gray']}>{stageLabel(row.stage)}</span></td>
-				<td class="trunc">{row.children.join(', ') || '—'}</td>
-				<td>{(() => { const step = stepOf(row).key; return row.stage === 'enrolled' || step === 'none' ? <span data-status class="mute">—</span> : <span data-status class:list={['step-tag', ACTION_KEYS.includes(step) && 'act']}>{stepLabel(step)}</span>; })()}</td>
-				<td>{formatChicago(row.lastAt, false)}</td>
-				<td data-contacted>{row.contactedAt ? `${row.contactedBy || 'Staff'} · ${incomingDate(row.contactedAt)}` : row.inquiries.length ? 'Not yet' : '—'}</td>
-			</Row>
-		))}
+	<DataTable class="fd-t" selectable={selectable} columns={columns}>
+		{visible.map((row) => {
+			const email = row.emails[0];
+			const id = emailId(row);
+			const status = milestoneOf(row);
+			return (
+				<Row href={href({ family: row.key })} select={selectable ? row.key : undefined} selectLabel={row.name || email} data-row={row.key} data-search-row={searchText(row)}>
+					<td class="fd-c" data-sort={row.name || email}>
+						<span class="fd-l1">{row.name ? <span class="fd-n" title={row.name}>{row.name}</span> : id ? <ContactEmail id={id} email={email} csrf={csrf} label={contactedLabel} account={!!row.account} class="fd-n" /> : <a class="fd-n" href={`mailto:${email}`} title={email}>{email}</a>}{row.emails.length > 1 && <span class="badge b-gray">{row.emails.length} emails</span>}{row.account && joining.has(row.account.id) && <span class="badge b-gold">Join request</span>}</span>
+					</td>
+					<td class="fd-st" data-sort={status.rank}><span class:list={['ms-tag', `ms-${status.tone}`]}>{status.label}</span></td>
+					<td class="fd-kids" title={row.children.length ? `Children: ${row.children.join(', ')}` : undefined}>{row.children.join(', ') || <span class="nil">—</span>}</td>
+					<td class="fd-last" title="Last activity">{formatChicago(row.lastAt, false)}</td>
+				</Row>
+			);
+		})}
 	</DataTable>
 )}

@@ -78,9 +78,25 @@ function apply(table: HTMLTableElement, sort: Sort) {
 	body.prepend(fragment);
 }
 
+/** A `<select data-sort-select>` (narrow toolbars) mirrors the `sort` param: "column" or "-column", '' for the server's order. */
+const syncSelects = () => {
+	const value = new URL(location.href).searchParams.get('sort') ?? '';
+	document.querySelectorAll<HTMLSelectElement>('select[data-sort-select]').forEach((select) => {
+		select.value = Array.from(select.options).some((option) => option.value === value) ? value : '';
+	});
+};
+
 function init() {
 	document.querySelectorAll<HTMLTableElement>(TABLE).forEach((table) => apply(table, readSort(table)));
+	syncSelects();
 }
+
+document.addEventListener('change', (event) => {
+	const select = event.target instanceof HTMLSelectElement && event.target.matches('[data-sort-select]') ? event.target : null;
+	if (!select) return;
+	const raw = select.value;
+	setSort('sort', raw ? { column: raw.replace(/^-/, ''), desc: raw.startsWith('-') } : null, 'page');
+});
 
 document.addEventListener('click', (event) => {
 	const button = (event.target as Element).closest<HTMLButtonElement>('.th-sort');
@@ -90,11 +106,13 @@ document.addEventListener('click', (event) => {
 	const current = readSort(table);
 	const column = header.dataset.sortKey!;
 	const next: Sort = current?.column !== column ? { column, desc: false } : !current.desc ? { column, desc: true } : null;
-	const key = keyOf(table);
+	setSort(keyOf(table), next, table.closest<HTMLElement>('.tbox')?.dataset.pageKey || 'page');
+});
+
+function setSort(key: string, next: Sort, pageKey: string) {
 	const url = new URL(location.href);
-	if (next) url.searchParams.set(key, `${next.desc ? '-' : ''}${column}`); else url.searchParams.delete(key);
+	if (next) url.searchParams.set(key, `${next.desc ? '-' : ''}${next.column}`); else url.searchParams.delete(key);
 	// A new order starts at the first page.
-	const pageKey = table.closest<HTMLElement>('.tbox')?.dataset.pageKey || 'page';
 	url.searchParams.delete(pageKey);
 	history.replaceState(history.state, '', url);
 	document.querySelectorAll<HTMLTableElement>(TABLE).forEach((other) => {
@@ -103,7 +121,8 @@ document.addEventListener('click', (event) => {
 		if (box?.dataset.page) box.dataset.page = '1';
 		apply(other, next);
 	});
-});
+	syncSelects();
+}
 
 init();
 document.addEventListener('astro:page-load', init);

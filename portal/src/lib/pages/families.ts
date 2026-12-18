@@ -7,7 +7,7 @@ import {
 	enrollmentGrade, listProspectChildren, prospectChildYears, removeProspectChild, saveProspectChild, type ProspectChild, boardMemberName, contactedNote,
 } from '@tca/school';
 import { newTour, tourRequestActions, withParams } from './tour-request.ts';
-import { ACTION_KEYS, STEP_KEYS, canProposeTour, nextStep, type NextStep, type StepKey } from '../next-step.ts';
+import { MILESTONES, canProposeTour, milestone, nextStep, type Milestone, type NextStep } from '../next-step.ts';
 import { boardActions } from '../board-access.ts';
 import { runActions } from '../actions.ts';
 import { csrfToken } from '../security.ts';
@@ -20,15 +20,30 @@ import { csrfToken } from '../security.ts';
  * email-only family. Stage is derived from what the family has done.
  */
 export const STAGES = [
+	{ value: 'staff', label: 'Staff' },
 	{ value: 'updates', label: 'Updates list' },
 	{ value: 'inquired', label: 'Inquired' },
 	{ value: 'account', label: 'Has account' },
 	{ value: 'tour', label: 'Tour booked' },
+	// The open application's own milestone (applications.status), in pipeline order.
+	{ value: 'requested', label: 'Interview requested' },
+	{ value: 'interview', label: 'Interviewing' },
+	{ value: 'approved', label: 'Approved' },
 	{ value: 'applied', label: 'Applied' },
+	{ value: 'accepted', label: 'Accepted' },
 	{ value: 'enrolled', label: 'Enrolled' },
 ] as const;
 export type Stage = (typeof STAGES)[number]['value'];
 export const stageLabel = (stage: Stage) => STAGES.find((item) => item.value === stage)!.label;
+const APP_STAGE: Record<string, Stage> = { requested: 'requested', interview: 'interview', approved: 'approved', application_submitted: 'applied', accepted: 'accepted' };
+/** Portal roles that make an account school staff rather than a family (packages/school access.ts PERSON_ROLES). */
+const STAFF_ROLES = new Set(['staff', 'teacher', 'admin', 'super_admin', 'finance', 'developer', 'board']);
+/**
+ * The admissions pipeline (the Prospects tab): everyone not yet enrolled who has
+ * reached out, toured, applied or holds a family account. Staff accounts and
+ * updates-list-only sign-ups aren't prospects; they stay on All.
+ */
+export const isProspect = (row: Pick<DirectoryFamily, 'stage'>) => row.stage !== 'enrolled' && row.stage !== 'staff' && row.stage !== 'updates';
 
 /** Follow-up on the family's inquiries: '' when there is nothing to follow up. */
 export const FOLLOW_UPS = [
@@ -170,8 +185,13 @@ export function buildDirectory(accounts: FamilyAccount[], inquiries: IncomingRow
 		// Enrolled: a guardian account, or Formaloo's separate Enrollment Status says so.
 		const enrolledInFormaloo = own.some((row) => (row.details as { enrollmentStatus?: string })?.enrollmentStatus === 'Enrolled')
 			|| apps.some((app) => (app.answers as { enrollmentStatus?: string })?.enrollmentStatus === 'Enrolled');
+		// The newest open application sets the stage (the same one the next step acts on).
+		const openApp = apps.filter((app) => app.status !== 'withdrawn' && app.status !== 'declined').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+		// Staff with nothing of a family's own (no application, tour or real inquiry) aren't in the pipeline.
+		const staffOnly = roles.some((role) => STAFF_ROLES.has(role)) && !apps.length && !real.length && !account?.tour && !account?.tourId;
 		const stage: Stage = account?.enrolled || roles.includes('guardian') || enrolledInFormaloo ? 'enrolled'
-			: apps.some((app) => app.status !== 'withdrawn' && app.status !== 'declined') ? 'applied'
+			: openApp ? APP_STAGE[openApp.status] ?? 'requested'
+			: staffOnly ? 'staff'
 			: account?.tour.startsWith('Booked') || real.some((row) => row.contactType === 'visit' && row.status === 'confirmed') ? 'tour'
 			// A record staff started (a tour for an email-only family) isn't an account until they sign in.
 			: account && (account.claimed !== false || (!real.length && !updates.length)) ? 'account'
@@ -363,32 +383,30 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 	const joining = new Set(requests.flatMap((request) => [request.fromFamilyId, request.toFamilyId]));
 	const now = Date.now();
 	const rows = buildDirectory(accounts, inquiries, signups, now, applications).filter((row) => !isHidden(row, hidden));
-	// Each family's next step needs its booked interview (if any).
+	// Each family's milestone and next step need its booked interview (if any).
 	const interviews = await interviewDates();
-	const steps = new Map<string, NextStep>(rows.map((row) => [row.key, nextStep(row, row.account ? interviews.get(row.account.id) ?? null : null, now)]));
+	const interviewOf = (row: DirectoryFamily) => row.account ? interviews.get(row.account.id) ?? null : null;
+	const steps = new Map<string, NextStep>(rows.map((row) => [row.key, nextStep(row, interviewOf(row), now)]));
+	const milestones = new Map<string, Milestone>(rows.map((row) => [row.key, milestone(row, interviewOf(row))]));
 
 	const params = Astro.url.searchParams;
 	const pick = <T extends string>(key: string, allowed: readonly T[]) => (allowed as readonly string[]).includes(params.get(key) || '') ? params.get(key) as T : '';
 	const tab = pick('tab', ['enrolled', 'prospects'] as const) || 'all';
-	const stage = pick('stage', STAGES.map((item) => item.value));
+	const status = pick('status', MILESTONES.map((item) => item.value));
 	const filter = pick('filter', [...FOLLOW_UPS.map((item) => item.value), 'none'] as const);
 	const activity = pick('activity', ['7', '30', '90', 'all'] as const);
-	const contacted = pick('contacted', ['no', 'me', 'others'] as const);
-	const next = pick('next', ['act', ...STEP_KEYS.map((item) => item.value)] as const);
 	const q = (params.get('q') || '').trim().toLowerCase();
 
-	const visible = rows.filter((row) => {
-		if (tab === 'prospects' && row.stage === 'enrolled') return false;
+	// The tab and date range: what the Status filter counts.
+	const scoped = rows.filter((row) => {
+		if (tab === 'prospects' && !isProspect(row)) return false;
 		if (tab === 'enrolled' && row.stage !== 'enrolled') return false;
 		if (activity !== 'all' && row.priorYear) return false;
-		if (activity && activity !== 'all' && now - Date.parse(row.lastAt) > Number(activity) * DAY) return false;
-		if (stage && row.stage !== stage) return false;
+		return !(activity && activity !== 'all' && now - Date.parse(row.lastAt) > Number(activity) * DAY);
+	});
+	const visible = scoped.filter((row) => {
+		if (status && milestones.get(row.key)!.value !== status) return false;
 		if (filter === 'none' ? row.followUp !== '' : filter && row.followUp !== filter) return false;
-		const step = steps.get(row.key)!.key;
-		if (next === 'act' ? !ACTION_KEYS.includes(step) : next && step !== next) return false;
-		if (contacted === 'no' && row.contactedAt) return false;
-		if (contacted === 'me' && row.contactedBy !== by) return false;
-		if (contacted === 'others' && (!row.contactedAt || row.contactedBy === by)) return false;
 		return !q || searchText(row).includes(q);
 	});
 
@@ -415,19 +433,20 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 		return url.pathname + url.search;
 	};
 	return {
-		csrf, error: result.error, by, tab, stage, filter, activity, contacted, q, next,
+		csrf, error: result.error, by, tab, status, filter, activity, q,
 		visible, selected, focus, feed, href, closeUrl, joining, tourRequest, tourDraft, enrollDraft, kids, childSheet, childFailed,
 		stepOf: (row: DirectoryFamily) => steps.get(row.key)!,
-		// How many families need the office, by step (for the list's filter).
-		stepCounts: Object.fromEntries(STEP_KEYS.map((item) => [item.value, rows.filter((row) => row.stage !== 'enrolled' && steps.get(row.key)!.key === item.value).length])) as Record<StepKey, number>,
+		milestoneOf: (row: DirectoryFamily) => milestones.get(row.key)!,
+		// The Status filter: each milestone with how many families on this tab and date range are at it.
+		statusCounts: MILESTONES.map((item) => ({ value: item.value, label: item.label, count: scoped.filter((row) => milestones.get(row.key)!.value === item.value).length })),
 		contactedLabel: `${by} · ${incomingDate(new Date().toISOString())}`,
 		exportResponse: () => csvResponse('families.csv', toCsv(visible.map((row) => ({
-			name: row.name, emails: row.emails.join(' '), phone: row.phone, stage: stageLabel(row.stage),
+			name: row.name, emails: row.emails.join(' '), phone: row.phone, status: milestones.get(row.key)!.label,
 			children: row.children.join(', '), followUp: followUpLabel(row.followUp), lastActivity: formatChicago(row.lastAt, false),
 			contacted: row.contactedAt ? `${row.contactedBy || 'Staff'} ${incomingDate(row.contactedAt)}` : '',
 		})), [
 			{ key: 'name', label: 'Name' }, { key: 'emails', label: 'Emails' }, { key: 'phone', label: 'Phone' },
-			{ key: 'stage', label: 'Stage' }, { key: 'children', label: 'Children' }, { key: 'followUp', label: 'Follow-up' },
+			{ key: 'status', label: 'Status' }, { key: 'children', label: 'Children' }, { key: 'followUp', label: 'Follow-up' },
 			{ key: 'lastActivity', label: 'Last activity' }, { key: 'contacted', label: 'Contacted' },
 		])),
 	};

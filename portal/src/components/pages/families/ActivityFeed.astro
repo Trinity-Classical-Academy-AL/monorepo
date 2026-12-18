@@ -21,8 +21,7 @@ const { items, csrf, by, familyId, inquiryId, openInquiries = [] } = Astro.props
 	<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="contacted-note" />
 	{familyId ? <input type="hidden" name="family" value={familyId} /> : <input type="hidden" name="id" value={inquiryId} />}
 	{openInquiries.map((id) => <input type="hidden" name="open" value={id} />)}
-	<button class="btn btn-p btn-sm" data-busy="Saving…">Contacted</button>
-	<span class="mute small">Called or reached them? One click logs it for the board.</span>
+	<button class="btn btn-s btn-sm" data-busy="Saving…">Log contact</button>
 </form>}
 <ul class="feed" data-note-feed>{items.map((item) => {
 	const meta = <>{item.who && <><span title={item.by}>{item.who}</span> · </>}{incomingDate(item.at)}{item.editedAt && <span title={`Edited ${incomingDate(item.editedAt)}`}> · edited</span>}</>;
