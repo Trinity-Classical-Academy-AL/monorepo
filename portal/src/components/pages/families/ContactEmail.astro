@@ -1,8 +1,8 @@
 ---
-interface Props {id:string;email:string;csrf:string;label:string;account?:boolean}
-const {id,email,csrf,label,account=false}=Astro.props;
+interface Props {id:string;email:string;csrf:string;label:string;account?:boolean;class?:string}
+const {id,email,csrf,label,account=false,class:className}=Astro.props;
 ---
-<a href={`mailto:${email}`} data-contact-email={id} data-contact-csrf={csrf} data-contacted-label={label} data-contact-account={account?'1':undefined}>{email}</a>
+<a class={className} title={className ? email : undefined} href={`mailto:${email}`} data-contact-email={id} data-contact-csrf={csrf} data-contacted-label={label} data-contact-account={account?'1':undefined}>{email}</a>
 <script>
  import {optimisticUpdate,responseError} from '../../../scripts/interactions-core.ts';
  const pending=new Set<string>();

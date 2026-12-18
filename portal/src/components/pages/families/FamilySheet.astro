@@ -4,18 +4,19 @@ import ActivityFeed from './ActivityFeed.astro';
 import NextStepCard from './NextStepCard.astro';
 import EnrollSheet from './EnrollSheet.astro';
 import ChildSheet from './ChildSheet.astro';
-import Timeline from '../../ui/Timeline.astro';
+import Timeline, { type TimelineEntry } from '../../ui/Timeline.astro';
 import Sheet from '../../ui/Sheet.astro';
 import SheetHeader from '../../ui/SheetHeader.astro';
 import SheetBody from '../../ui/SheetBody.astro';
 import Icon from '../../ui/Icon.astro';
 import { formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, type IncomingRow } from '@tca/school';
-import { stageLabel, type FamilyDirectoryView } from '../../../lib/pages/families.ts';
+import { type FamilyDirectoryView } from '../../../lib/pages/families.ts';
 import { canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
 import { boardOnly } from '../../../lib/board-access.ts';
 interface Props { view: FamilyDirectoryView }
-const { selected: row, focus, feed, by, csrf, error, closeUrl, href, contactedLabel, stepOf, enrollDraft, kids, childSheet, childFailed } = Astro.props.view;
+const { selected: row, focus, feed, by, csrf, error, closeUrl, href, contactedLabel, stepOf, milestoneOf, enrollDraft, kids, childSheet, childFailed } = Astro.props.view;
 const step = row ? stepOf(row) : null;
+const status = row ? milestoneOf(row) : null;
 const cap = (text: string) => text ? text[0].toUpperCase() + text.slice(1) : text;
 // Where an inquiry came in, in plain words (row.source is an internal form name).
 const channel = (inquiry: IncomingRow) => inquiry.externalSource === 'formaloo' ? 'Formaloo'
@@ -27,42 +28,50 @@ const profile = row?.account ? `/admin/families/${row.account.id}` : null;
 // Board (lib/board-access.ts): notes and Contacted only, so the editing links are hidden.
 const limited = boardOnly(Astro.locals.roles ?? []);
 const canEnroll = !limited && !!row?.account && row.stage !== 'enrolled';
-// Duplicates are merged from the list: search by last name, tick both, Merge families.
-const surname = (row?.name || '').trim().split(/\s+/).at(-1) || row?.emails[0] || '';
-// No tour to change: the Tour row offers one (unless the next step's button already does).
-const offerTour = !limited && !!row && canProposeTour(row) && !stepProposesTour(step);
+// A settled step (nothing to do) isn't shown: the header's status already says where they are.
+const showStep = !!step && !!row && row.stage !== 'enrolled' && (step.tone !== 'done' || !!step.extra);
+// No tour to change: the Tour row offers one (unless the shown next step's button already does).
+const offerTour = !limited && !!row && canProposeTour(row) && !(showStep && stepProposesTour(step));
+// Mark as enrolled, unless the next step's own button already is it (accepted families).
+const offerEnroll = canEnroll && !(showStep && step?.primary?.kind === 'link' && step.primary.href === '?enroll=1');
+// Status: the current state heads the track (the step node says what's open, so entries carry no badge), history below, newest first.
+const history: TimelineEntry[] = row ? [
+	...row.inquiries.map((inquiry) => ({ at: inquiry.createdAt, when: incomingDate(inquiry.createdAt), icon: ({ inquiry: 'message', interview: 'application', visit: 'map-pin', teaching: 'student', newsletter: 'announcement' } as Record<string, string>)[inquiry.contactType] ?? 'message',
+		title: cap(inquiry.contactType), preview: inquiry.message || channel(inquiry), meta: inquiry.status === 'new' ? channel(inquiry) : `${cap(inquiry.status)} · ${channel(inquiry)}`,
+		body: inquiry.message || undefined, pre: details(inquiry) || undefined })),
+	...row.updates.map((signup) => ({ at: signup.createdAt, when: incomingDate(signup.createdAt), icon: 'announcement', title: 'Joined the updates list', preview: signup.source || 'Website' })),
+	...(row.account && row.account.claimed !== false ? [{ at: row.account.createdAt, when: incomingDate(row.account.createdAt), icon: 'home', title: 'Created a portal account', preview: '' }] : []),
+] : [];
 ---
 {row && childSheet && row.account && !limited ? <ChildSheet child={childSheet} familyId={row.account.id} name={row.name || row.emails[0]} csrf={csrf} error={childFailed ? error : undefined} openUrl={href({ family: row.key, child: childSheet.id || 'new' })} closeUrl={href({ family: row.key })} />
 : row && enrollDraft && row.account && !limited ? <EnrollSheet familyId={row.account.id} name={row.name || row.emails[0]} csrf={csrf} error={error} draft={enrollDraft} openUrl={href({ family: row.key, enroll: '1' })} closeUrl={href({ family: row.key })} />
-: row && <Sheet openUrl={href({ family: row.key })} closeUrl={closeUrl} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Family details' }}>
-	<SheetHeader closeHref={closeUrl}><div class="sh-tt sh-tt-row"><h2 class="h2">{row.name || row.emails[0]}</h2>{profile && <a class="sh-ic sh-open" href={profile} aria-label="Open full family page" title="Open full family page"><Icon name="expand" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></a>}</div></SheetHeader>
+: row && <Sheet openUrl={href({ family: row.key })} closeUrl={closeUrl} dialog={{ class: 'ssheet fd-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Family details' }}>
+	<SheetHeader closeHref={closeUrl}>
+		<div class="sh-tt sh-tt-row"><h2 class="h2" title={row.name || row.emails[0]}>{row.name || row.emails[0]}</h2>{status && <span class:list={['badge', status.tone === 'done' ? 'b-green' : 'b-gray']}>{status.label}</span>}{row.priorYear && <span class="badge b-gray">Prior year</span>}</div>
+		{profile && <a class="sh-ic sh-open" href={profile} aria-label="Open full family page" title="Open full family page"><Icon name="expand" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></a>}
+	</SheetHeader>
 	<SheetBody>
 		{error && <p class="alert alert-err" role="alert">{error}</p>}
-		{step && row.stage !== 'enrolled' && <section class="sh-sec"><NextStepCard step={step} csrf={csrf} rowKey={row.key} contactedLabel={contactedLabel} limited={limited} /></section>}
+		{(showStep || history.length > 0) && <section class="sh-sec">
+			<h3 class="sh-k">Status</h3>
+			<Timeline limit={4} entries={history}>
+				{showStep && step && <NextStepCard slot="now" flat step={step} csrf={csrf} rowKey={row.key} contactedLabel={contactedLabel} limited={limited} />}
+			</Timeline>
+		</section>}
 		<section class="sh-sec">
+			<h3 class="sh-k">Details</h3>
 			<dl class="kv">
-				{row.emails.map((email, index) => <div><dt>{index === 0 ? (row.emails.length > 1 ? 'Emails' : 'Email') : ''}</dt><dd>{emailId ? <ContactEmail id={emailId} email={email} csrf={csrf} label={contactedLabel} account={!!row.account} /> : <a href={`mailto:${email}`}>{email}</a>}</dd></div>)}
+				<div><dt>Email</dt><dd>{emailId ? <ContactEmail id={emailId} email={row.emails[0]} csrf={csrf} label={contactedLabel} account={!!row.account} /> : <a href={`mailto:${row.emails[0]}`}>{row.emails[0]}</a>}</dd></div>
+				{row.emails.slice(1).map((email, index) => <div><dt>{index === 0 ? 'Other emails' : ''}</dt><dd>{emailId ? <ContactEmail id={emailId} email={email} csrf={csrf} label={contactedLabel} account={!!row.account} /> : <a href={`mailto:${email}`}>{email}</a>}</dd></div>)}
 				{row.phone && <div><dt>Phone</dt><dd><a href={`tel:${row.phone}`}>{row.phone}</a></dd></div>}
-				<div><dt>Stage</dt><dd class="kv-flow"><span class:list={['badge', row.stage === 'enrolled' ? 'b-green' : 'b-gray']}>{stageLabel(row.stage)}</span>{row.priorYear && <span class="badge b-gray">Prior year</span>}{canEnroll && <a class="btn btn-s btn-sm" href={href({ family: row.key, enroll: '1' })}>Mark as enrolled</a>}</dd></div>
 				{canEnroll ? <div><dt>Children</dt><dd class="kv-kids">{kids.length === 0 ? 'None' : kids.map((kid, index) => <>{index > 0 && ', '}<a href={href({ family: row.key, child: kid.id })} title={`Edit ${kid.firstName}`}>{kid.firstName}</a></>)} · <a href={href({ family: row.key, child: 'new' })}>Add child</a></dd></div>
-				: row.children.length > 0 && <div><dt>Children</dt><dd>{row.children.join(', ')}</dd></div>}
+				: row.children.length > 0 && <div><dt>Children</dt><dd class="kv-wrap">{row.children.join(', ')}</dd></div>}
 				{(row.tour || offerTour) && <div><dt>Tour</dt><dd class="kv-wrap">{row.tour || 'None'}{offerTour && <> · <a href={href({ family: row.key, tour: '1' })}>Propose a tour time</a></>}</dd></div>}
-				<div><dt>Contacted</dt><dd>{row.contactedAt ? `${incomingDate(row.contactedAt)} · ${row.contactedBy || 'Staff'}` : 'Not yet'}</dd></div>
+				{row.contactedAt && <div><dt>Last contacted</dt><dd>{incomingDate(row.contactedAt)} · {row.contactedBy || 'Staff'}</dd></div>}
 				<div><dt>First seen</dt><dd>{formatChicago(row.firstAt, false)}</dd></div>
 			</dl>
-			{row.stage !== 'enrolled' && !limited && <p class="sh-hint">Same household as another family? <a href={`/admin/families?q=${encodeURIComponent(surname)}`}>Find them</a>, tick both, then choose Merge families.</p>}
+			{offerEnroll && <p class="fd-sh-acts"><a class="btn btn-s btn-sm" href={href({ family: row.key, enroll: '1' })}>Mark as enrolled</a></p>}
 		</section>
-		{(row.inquiries.length > 0 || row.updates.length > 0 || row.account) && <section class="sh-sec">
-			<h3 class="sh-k">Timeline</h3>
-			<Timeline limit={4} entries={[
-				...row.inquiries.map((inquiry) => ({ at: inquiry.createdAt, when: incomingDate(inquiry.createdAt), icon: ({ inquiry: 'message', interview: 'application', visit: 'map-pin', teaching: 'student', newsletter: 'announcement' } as Record<string, string>)[inquiry.contactType] ?? 'message',
-					title: cap(inquiry.contactType), preview: inquiry.message || channel(inquiry), meta: inquiry.status === 'new' ? channel(inquiry) : `${cap(inquiry.status)} · ${channel(inquiry)}`, attention: inquiry.id === step?.inquiryId,
-					badge: inquiry.id === step?.inquiryId ? { text: step?.key === 'hiring' ? 'Teaching' : 'Needs reply', tone: 'b-gold' } : undefined,
-					body: inquiry.message || undefined, pre: details(inquiry) || undefined })),
-				...row.updates.map((signup) => ({ at: signup.createdAt, when: incomingDate(signup.createdAt), icon: 'announcement', title: 'Joined the updates list', preview: signup.source || 'Website' })),
-				...(row.account && row.account.claimed !== false ? [{ at: row.account.createdAt, when: incomingDate(row.account.createdAt), icon: 'home', title: 'Created a portal account', preview: '' }] : []),
-			]} />
-		</section>}
 		{(row.account || focus) && <section class="sh-sec">
 			<h3 class="sh-k">Notes & activity</h3>
 			<ActivityFeed items={feed} csrf={csrf} by={by} familyId={row.account?.id} inquiryId={focus?.id} openInquiries={row.inquiries.filter((inquiry) => inquiry.status === 'new').map((inquiry) => inquiry.id)} />

@@ -4,38 +4,88 @@ import type { DirectoryFamily } from './pages/families.ts';
 /**
  * The one thing the office should do next for a prospective family, worked out
  * from what the portal already knows: their inquiries, tour request, application
- * stage and interview booking. The family sheet shows it as a card with one main
- * button; the Families list shows its short label so the office can work down it.
+ * stage and interview booking. The family sheet shows it at the head of the Status
+ * timeline, under the family's milestone (below) with its buttons.
  */
 export type StepAction =
 	| { kind: 'link'; label: string; href: string; external?: boolean }
 	| { kind: 'post'; label: string; action: string; fields: Record<string, string | string[]>; confirm?: string; confirmYes?: string; danger?: boolean };
 export type NextStep = {
-	/** Short label for the list and its filter. */
+	/** What kind of step this is (tests, the Families sheet's tour/enroll offers). */
 	key: StepKey;
+	/** The family's milestone label (milestone()), the same words as the header badge. */
 	title: string;
+	/** Facts only (the message, the children), else ''. */
 	detail: string;
 	tone: 'act' | 'wait' | 'done';
 	primary?: StepAction;
 	secondary?: StepAction;
+	/** A second, unrelated open item's button (a teaching inquiry beside an admissions step). */
+	extra?: StepAction;
 	/** The inquiry this step is about: only it shows "Needs reply" on the timeline. */
 	inquiryId?: string;
 };
-export const STEP_KEYS = [
-	{ value: 'reply', label: 'Reply' },
-	{ value: 'propose', label: 'Propose a tour time' },
-	{ value: 'invite', label: 'Invite to interview' },
-	{ value: 'decide', label: 'Decide after interview' },
-	{ value: 'review', label: 'Review application' },
-	{ value: 'resend', label: 'Waiting on ClassReach' },
-	{ value: 'followup', label: 'Follow up' },
-	{ value: 'hiring', label: 'Move to Hiring' },
-	{ value: 'waiting', label: 'Waiting on family' },
-	{ value: 'none', label: 'Nothing to do' },
+export type StepKey = 'reply' | 'propose' | 'invite' | 'decide' | 'review' | 'resend' | 'followup' | 'hiring' | 'waiting' | 'none';
+
+/**
+ * Where a family is in the pipeline: the last thing that happened (a tour, an
+ * interview, an application step), not what to do next. The Families list tag,
+ * the sheet's header badge and the head of its Status timeline all say this.
+ * In pipeline order (the list's Status sort).
+ */
+export const MILESTONES = [
+	{ value: 'staff', label: 'Staff', tone: 'quiet' },
+	{ value: 'updates', label: 'Updates list', tone: 'quiet' },
+	{ value: 'teaching', label: 'Teaching inquiry', tone: 'quiet' },
+	{ value: 'withdrawn', label: 'Withdrawn', tone: 'quiet' },
+	{ value: 'declined', label: 'Not approved', tone: 'quiet' },
+	{ value: 'added', label: 'Added by staff', tone: 'active' },
+	{ value: 'signed-up', label: 'Signed up', tone: 'active' },
+	{ value: 'inquired', label: 'Inquired', tone: 'active' },
+	{ value: 'tour-requested', label: 'Tour requested', tone: 'active' },
+	{ value: 'tour-proposed', label: 'Tour proposed', tone: 'active' },
+	{ value: 'tour-cancelled', label: 'Tour cancelled', tone: 'active' },
+	{ value: 'tour-scheduled', label: 'Tour scheduled', tone: 'active' },
+	{ value: 'toured', label: 'Toured', tone: 'active' },
+	{ value: 'interview-requested', label: 'Interview requested', tone: 'active' },
+	{ value: 'invited', label: 'Invited to interview', tone: 'active' },
+	{ value: 'interview-scheduled', label: 'Interview scheduled', tone: 'active' },
+	{ value: 'interviewed', label: 'Interviewed', tone: 'active' },
+	{ value: 'approved', label: 'Approved', tone: 'active' },
+	{ value: 'applied', label: 'Applied', tone: 'active' },
+	{ value: 'accepted', label: 'Accepted', tone: 'active' },
+	{ value: 'enrolled', label: 'Enrolled', tone: 'done' },
 ] as const;
-export type StepKey = (typeof STEP_KEYS)[number]['value'];
-export const ACTION_KEYS: StepKey[] = ['reply', 'propose', 'invite', 'decide', 'review', 'followup', 'hiring'];
-export const stepLabel = (key: StepKey) => STEP_KEYS.find((item) => item.value === key)?.label ?? '';
+export type MilestoneKey = (typeof MILESTONES)[number]['value'];
+export type Milestone = (typeof MILESTONES)[number] & { rank: number };
+const milestoneOf = (key: MilestoneKey): Milestone => { const rank = MILESTONES.findIndex((item) => item.value === key); return { ...MILESTONES[rank], rank }; };
+
+export function milestone(row: DirectoryFamily, interview: { date: string; when: string } | null = null, today = chicagoToday()): Milestone {
+	if (row.stage === 'enrolled') return milestoneOf('enrolled');
+	if (row.stage === 'staff') return milestoneOf('staff');
+	const app = openApp(row.applications);
+	if (app) {
+		if (app.status === 'interview') return milestoneOf(!interview ? 'invited' : interview.date < today ? 'interviewed' : 'interview-scheduled');
+		return milestoneOf(({ approved: 'approved', application_submitted: 'applied', accepted: 'accepted' } as Record<string, MilestoneKey>)[app.status] ?? 'interview-requested');
+	}
+	const real = row.inquiries.filter((inquiry) => inquiry.contactType !== 'newsletter' && inquiry.status !== 'cancelled');
+	// An interview request not yet on an application (applications sync from it).
+	if (!row.applications.length && real.some((inquiry) => inquiry.contactType === 'interview')) return milestoneOf('interview-requested');
+	if (row.tour.startsWith('Booked')) return milestoneOf(row.account?.tourDate && row.account.tourDate < today ? 'toured' : 'tour-scheduled');
+	if (row.tour === 'Time requested') return milestoneOf('tour-requested');
+	if (row.tour.startsWith('Time proposed')) return milestoneOf('tour-proposed');
+	if (row.tour.startsWith('Cancelled')) return milestoneOf('tour-cancelled');
+	const visits = real.filter((inquiry) => inquiry.contactType === 'visit');
+	if (visits.some((inquiry) => inquiry.status === 'confirmed')) return milestoneOf('tour-scheduled');
+	if (visits.length) return milestoneOf('tour-requested');
+	// A closed application, and nothing since.
+	const closed = [...row.applications].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+	if (closed) return milestoneOf(closed.status === 'withdrawn' ? 'withdrawn' : 'declined');
+	if (real.length && real.every((inquiry) => inquiry.contactType === 'teaching')) return milestoneOf('teaching');
+	if (real.length) return milestoneOf('inquired');
+	if (row.account) return milestoneOf(row.account.claimed === false ? 'added' : 'signed-up');
+	return milestoneOf('updates');
+}
 
 const DAY = 86400000;
 const first = (name: string) => name.trim().split(/\s+/)[0] || 'there';
@@ -52,7 +102,7 @@ const replyLink = (row: DirectoryFamily, followUp = false) => {
  * proposed time, upcoming booking or upcoming cancelled tour (those open on the
  * tour sheet as they are). A past tour or an email-only family counts as none.
  */
-export const canProposeTour = (row: DirectoryFamily) => row.stage !== 'enrolled' && !row.account?.tourId;
+export const canProposeTour = (row: DirectoryFamily) => row.stage !== 'enrolled' && row.stage !== 'staff' && !row.account?.tourId;
 /** Opens the tour sheet on this page (?tour=1): a new tour when the family has none. */
 const proposeTour: StepAction = { kind: 'link', label: 'Propose a tour time', href: '?tour=1' };
 /** The step's own button already opens a new tour: the page needn't offer it again. */
@@ -61,22 +111,28 @@ const openApp = (apps: Application[]) => apps.filter((app) => app.status !== 'de
 
 /**
  * `interview`: the family's booked interview date (YYYY-MM-DD) and when, if any.
- * Most urgent first: a teaching inquiry, then the application's stage, a tour
- * request, unanswered inquiries, a quiet family, then nothing.
+ * The step's title is always the family's milestone (the sheet's header badge says
+ * the same); its detail holds the facts (a date, the message) and its buttons the action.
  */
 export function nextStep(row: DirectoryFamily, interview: { date: string; when: string } | null = null, now = Date.now(), today = chicagoToday()): NextStep {
+	const where = milestone(row, interview, today);
+	const step = stepFor(row, where, interview, now, today);
+	// A teaching inquiry beside an admissions step: moving it to Hiring stays one click away.
+	const teaching = where.value === 'teaching' ? undefined : row.inquiries.find((inquiry) => inquiry.status === 'new' && inquiry.contactType === 'teaching');
+	return { ...step, title: where.label, ...(teaching && row.stage !== 'enrolled' && row.stage !== 'staff' ? { extra: toHiring(teaching.id) } : {}) };
+}
+const toHiring = (id: string): StepAction => ({ kind: 'post', label: 'Move to Hiring', action: 'to-hiring', fields: { id }, confirm: 'Add them to Hiring as a candidate? They aren’t emailed.', confirmYes: 'Move to Hiring' });
+
+type Draft = Omit<NextStep, 'title'>;
+function stepFor(row: DirectoryFamily, where: Milestone, interview: { date: string; when: string } | null, now: number, today: string): Draft {
 	const open = row.inquiries.filter((inquiry) => inquiry.status === 'new');
 	const replied = { kind: 'post' as const, label: 'Mark replied', action: 'contacted', fields: { id: open.map((inquiry) => inquiry.id) } };
 
+	// A teaching inquiry and nothing else: it belongs in Hiring.
 	const teaching = open.find((inquiry) => inquiry.contactType === 'teaching');
-	if (teaching) return {
-		key: 'hiring', tone: 'act', inquiryId: teaching.id,
-		title: 'This is about teaching',
-		detail: `${first(row.name || 'They')} asked about teaching at Trinity. Move them to Hiring, where candidates apply and are reviewed.`,
-		primary: { kind: 'post', label: 'Move to Hiring', action: 'to-hiring', fields: { id: teaching.id }, confirm: 'Add them to Hiring as a candidate? They aren’t emailed.', confirmYes: 'Move to Hiring' },
-	};
+	if (teaching && where.value === 'teaching') return { key: 'hiring', tone: 'act', inquiryId: teaching.id, detail: '', primary: toHiring(teaching.id) };
 
-	if (row.stage === 'enrolled') return { key: 'none', tone: 'done', title: 'Enrolled', detail: 'Nothing to do here.' };
+	if (row.stage === 'enrolled' || row.stage === 'staff') return { key: 'none', tone: 'done', detail: '' };
 
 	const app = openApp(row.applications);
 	if (app) {
@@ -85,39 +141,33 @@ export function nextStep(row: DirectoryFamily, interview: { date: string; when: 
 		const resend: StepAction = { kind: 'post', label: 'Resend the link', action: 'resend-classreach', fields: { id: app.id }, confirm: 'Email them the ClassReach sign-up link again?', confirmYes: 'Resend' };
 		if (app.status === 'accepted') return {
 			key: 'resend', tone: 'wait',
-			title: 'Accepted. Waiting for their ClassReach account',
-			detail: row.account ? 'They were emailed the ClassReach sign-up link. Once they’re set up (or if they already attend), mark them enrolled. No email is sent.' : 'They were emailed the ClassReach sign-up link.',
+			detail: 'Waiting for their ClassReach account.',
 			// Marking enrolled is the step that moves them to Enrolled; resending emails the family again.
 			primary: row.account ? { kind: 'link', label: 'Mark as enrolled', href: '?enroll=1' } : resend,
 			secondary: row.account ? resend : undefined,
 		};
 		if (app.status === 'application_submitted') return {
 			key: 'review', tone: 'act',
-			title: 'Full application in. Review it',
-			detail: 'Read their full application, then accept them (which sends the ClassReach link) or decline.',
+			detail: '',
 			primary: { kind: 'link', label: 'Review application', href: `/admin/applications?app=${app.id}` },
 		};
 		if (app.status === 'approved') return {
 			key: 'waiting', tone: 'wait',
-			title: 'Approved. Waiting for their full application',
-			detail: app.fullApplication ? (app.fullApplication.status === 'draft' ? 'They’ve started it.' : 'They have it in the portal but haven’t started.') : 'Publish a Full application form (Documents → Forms) so they get it.',
+			detail: app.fullApplication ? (app.fullApplication.status === 'draft' ? 'Full application started.' : 'Full application not started yet.') : 'No Full application form is published (Documents → Forms).',
 			primary: { kind: 'link', label: 'Open application', href: `/admin/applications?app=${app.id}` },
 		};
 		if (app.status === 'interview') {
 			if (interview && interview.date < today) return {
 				key: 'decide', tone: 'act',
-				title: `Interviewed ${interview.when}. Decide`,
-				detail: 'Approve to send their full application, or let them know it isn’t a fit.',
+				detail: interview.when,
 				primary: status('approved', 'Approve', 'Approve them? We email them the full application.'),
 				secondary: status('declined', 'Not a fit', 'Mark them not approved? No email is sent. Contact them yourself.', true),
 			};
-			if (interview) return { key: 'waiting', tone: 'wait', title: `Interview ${interview.when}`, detail: 'After the interview, come back here to approve or decline.' };
-			return { key: 'waiting', tone: 'wait', title: 'Invited to interview', detail: 'They were emailed to pick an interview time. Nothing to do until they book.' };
+			return { key: 'waiting', tone: 'wait', detail: interview ? interview.when : '' };
 		}
 		if (app.status === 'requested') return {
 			key: 'invite', tone: 'act',
-			title: 'Requested an interview',
-			detail: `Invite them to book one of the posted interview times.${app.children.length ? ` For ${app.children.map((child) => child.name).join(', ')}.` : ''}`,
+			detail: app.children.length ? `For ${app.children.map((child) => child.name).join(', ')}` : '',
 			primary: status('interview', 'Invite to interview', 'Invite them to interview? We email them a link to pick a time.'),
 			secondary: status('declined', 'Not a fit', 'Mark them not approved? No email is sent. Contact them yourself.', true),
 		};
@@ -125,18 +175,17 @@ export function nextStep(row: DirectoryFamily, interview: { date: string; when: 
 
 	// The family's tour (requested, proposed, booked or cancelled): staff propose, book, move or cancel it from the tour sheet, opened on this page (?tour=1).
 	const tourSheet = row.account?.tourId ? '?tour=1' : '/admin/calendar/rsvps?show=reply';
+	const when = (prefix: RegExp) => row.tour.replace(prefix, '');
 	if (row.tour === 'Time requested') return {
 		key: 'propose', tone: 'act',
-		title: 'Asked for a tour time',
-		detail: 'They asked for a tour at a time we don’t offer. Propose one that works, or book it if they’ve already agreed.',
+		detail: '',
 		primary: { kind: 'link', label: 'Propose a time', href: tourSheet },
 	};
 
 	// We already proposed a time: the family accepts it on the Tour page. If they write back with another, staff change it here.
 	if (row.tour.startsWith('Time proposed')) return {
 		key: 'waiting', tone: 'wait',
-		title: row.tour === 'Time proposed' ? 'Tour time proposed' : `Tour time proposed: ${row.tour.replace(/^Time proposed:\s*/, '')}`,
-		detail: 'Waiting for them to accept it in the portal. If they ask for another time, change it or book it here.',
+		detail: when(/^Time proposed:?\s*/),
 		primary: { kind: 'link', label: 'Change time', href: tourSheet },
 	};
 
@@ -144,8 +193,7 @@ export function nextStep(row: DirectoryFamily, interview: { date: string; when: 
 		const newest = open[0];
 		return {
 			key: 'reply', tone: 'act', inquiryId: newest.id,
-			title: open.length > 1 ? `${open.length} messages to answer` : 'Asked a question',
-			detail: `${newest.message ? `“${newest.message.slice(0, 140)}${newest.message.length > 140 ? '…' : ''}”` : 'They reached out.'} Reply by email, then mark it replied.`,
+			detail: newest.message ? `“${newest.message.slice(0, 140)}${newest.message.length > 140 ? '…' : ''}”` : '',
 			primary: { kind: 'link', label: 'Reply by email', href: replyLink(row), external: true },
 			secondary: replied,
 		};
@@ -153,37 +201,30 @@ export function nextStep(row: DirectoryFamily, interview: { date: string; when: 
 
 	// A booking whose day has passed: they toured. Another visit starts a new tour.
 	if (row.tour.startsWith('Booked') && row.account?.tourDate && row.account.tourDate < today && canProposeTour(row)) return {
-		key: 'none', tone: 'done', title: `Toured ${row.tour.replace(/^Booked\s*/, '')}`,
-		detail: 'If they’d like to visit again, propose another time.',
+		key: 'none', tone: 'done', detail: when(/^Booked\s*/),
 		secondary: proposeTour,
 	};
 
 	if (row.tour.startsWith('Booked')) return {
-		key: 'waiting', tone: 'wait', title: row.tour === 'Booked' ? 'Tour booked' : `Tour booked: ${row.tour.replace(/^Booked\s*/, '')}`,
-		...(row.account?.tourId
-			? { detail: 'Nothing to do until the tour. If they ask for another time, change it here.', primary: { kind: 'link', label: 'Change time', href: '?tour=1' } }
-			: { detail: 'Nothing to do until the tour.' }),
+		key: 'waiting', tone: 'wait', detail: when(/^Booked\s*/),
+		...(row.account?.tourId ? { primary: { kind: 'link', label: 'Change time', href: '?tour=1' } } : {}),
 	};
 
 	// Their upcoming tour was cancelled: set it up again if they still want to visit (they can also book one themselves).
 	if (row.tour.startsWith('Cancelled') && row.account?.tourId) return {
 		key: 'waiting', tone: 'wait',
-		title: `Tour cancelled: ${row.tour.replace(/^Cancelled:\s*/, '')}`,
-		detail: 'If they still want to visit, propose a new time or book one.',
+		detail: when(/^Cancelled:?\s*/),
 		primary: { kind: 'link', label: 'Propose a time', href: '?tour=1' },
 	};
 
 	const last = row.inquiries.filter((inquiry: IncomingRow) => inquiry.contactedAt).sort((a, b) => Date.parse(b.contactedAt!) - Date.parse(a.contactedAt!))[0];
 	if (last && row.stage !== 'updates' && now - Date.parse(last.contactedAt!) >= 14 * DAY && now - Date.parse(row.lastAt) >= 14 * DAY) return {
 		key: 'followup', tone: 'act',
-		title: `No reply since ${incomingDate(last.contactedAt!)}`,
-		detail: 'Check in once more by email.',
+		detail: `No reply since ${incomingDate(last.contactedAt!)}`,
 		primary: { kind: 'link', label: 'Follow up', href: replyLink(row, true), external: true },
 		secondary: { kind: 'post', label: 'Mark followed up', action: 'contacted', fields: { id: last.id } },
 	};
 
 	// Nothing waits on the office, but staff can still invite them to tour.
-	const invite = canProposeTour(row) ? { secondary: proposeTour } : {};
-	if (row.stage === 'updates') return { key: 'none', tone: 'done', title: 'On the updates list', detail: 'Nothing to do. They get school updates by email.', ...invite };
-	return { key: 'none', tone: 'done', title: 'Nothing to do right now', detail: 'They’ll show here again when they reach out, book a tour or apply.', ...invite };
+	return { key: 'none', tone: 'done', detail: '', ...(canProposeTour(row) ? { secondary: proposeTour } : {}) };
 }

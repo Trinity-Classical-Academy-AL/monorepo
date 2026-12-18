@@ -19,7 +19,6 @@ import SheetBody from '../../../components/ui/SheetBody.astro';
 import SheetFooter from '../../../components/ui/SheetFooter.astro';
 import { applicationStatusLabel, schoolYearOf, formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, type IncomingRow } from '@tca/school';
 import { loadFamily } from '../../../lib/pages/family.ts';
-import { stageLabel } from '../../../lib/pages/families.ts';
 import { canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
 import { boardOnly } from '../../../lib/board-access.ts';
 
@@ -28,12 +27,14 @@ const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
 const page = await loadFamily(Astro, family);
 if (page instanceof Response) return page;
-const { guardians, subject, householdName, displayName, self, csrf, error, students, emails, kids, tours, requests, directory, focus, feed, step, toast, contactedLabel, enrollDraft, enrolling, activity } = page;
+const { guardians, subject, householdName, displayName, self, csrf, error, students, emails, kids, tours, requests, directory, focus, feed, step, status, toast, contactedLabel, enrollDraft, enrolling, activity } = page;
 const enrolled = subject.roles.includes('guardian');
 // Board (lib/board-access.ts): notes and Contacted only; the editing buttons are hidden (and refused by the server).
 const limited = boardOnly(Astro.locals.roles ?? []);
 // No tour to change: the Tours panel offers one (unless the next step's button already does).
 const offerTour = !limited && !enrolled && !!directory && canProposeTour(directory) && !stepProposesTour(step);
+// The current state heads the Status timeline (with its actions) while there's something open.
+const showStep = !!step && !enrolled && (step.key !== 'none' || !!step.primary || !!step.secondary || !!step.extra);
 // Grades staff pick are stored as 'K', '1'…; ones from applications read as typed ("Rising 6th").
 const gradeText = (grade: string) => grade === 'K' ? 'Kindergarten' : /^\d{1,2}$/.test(grade) ? `Grade ${grade}` : grade;
 const cap = (text: string) => text ? text[0].toUpperCase() + text.slice(1) : text;
@@ -47,9 +48,8 @@ const short = (iso: string) => incomingDate(iso);
 const ACTIVITY_ICONS = { rsvp: 'calendar', tour: 'map-pin', interview: 'application', request: 'clock', form: 'document' } as const;
 const events: TimelineEntry[] = [
 	...(directory?.inquiries ?? []).map((row) => ({ at: row.createdAt, when: short(row.createdAt), icon: ICONS[row.contactType] ?? 'message', title: cap(row.contactType),
-		// Only a row that needs action gets a badge; the rest show their status when opened.
-		preview: row.message || channel(row), meta: row.status === 'new' ? channel(row) : `${cap(row.status)} · ${channel(row)}`, attention: row.id === step?.inquiryId,
-		badge: row.id === step?.inquiryId ? { text: step?.key === 'hiring' ? 'Teaching' : 'Needs reply', tone: 'b-gold' } : undefined,
+		// No badges: the Status node above says what's open; each shows its status when opened.
+		preview: row.message || channel(row), meta: row.status === 'new' ? channel(row) : `${cap(row.status)} · ${channel(row)}`,
 		body: row.message || undefined, pre: details(row) || undefined })),
 	...(directory?.applications ?? []).map((app) => ({ at: app.submittedAt, when: short(app.submittedAt), icon: 'application', title: `${app.schoolYear} application`,
 		preview: app.children.map((kid) => kid.name).join(', '), badge: { text: applicationStatusLabel(app.status), tone: ['approved', 'application_submitted', 'accepted'].includes(app.status) ? 'b-green' : 'b-gray' } })),
@@ -61,20 +61,21 @@ const events: TimelineEntry[] = [
 ---
 <PortalLayout title={`${displayName} — TCA Portal`} current="/admin/families" roles={family.roles} name={family.name} email={family.email}>
 	<PageHeader>
-		<div><a class="back" href="/admin/families">Families</a><h1>{displayName}</h1>{!limited && <a class="sh-ic sh-open" href={`${self}?sheet=name`} aria-label="Edit family name" title="Edit family name"><Icon name="edit" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></a>}{directory && <span class:list={['badge', enrolled ? 'b-green' : 'b-gray']}>{stageLabel(directory.stage)}</span>}</div>
+		<div><a class="back" href="/admin/families">Families</a><h1>{displayName}</h1>{!limited && <a class="sh-ic sh-open" href={`${self}?sheet=name`} aria-label="Edit family name" title="Edit family name"><Icon name="edit" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></a>}{status && <span class:list={['badge', status.tone === 'done' ? 'b-green' : 'b-gray']}>{status.label}</span>}</div>
 		<Fragment slot="actions">
 			{!enrolled && !limited && <a class="btn btn-p btn-sm" href={`${self}?enroll=1`}>Mark as enrolled</a>}
 		</Fragment>
 	</PageHeader>
 	{toast && <Toast>{toast}</Toast>}
 	{error && !page.tourRequest && !enrolling && !page.childFailed && <p class="alert alert-err" role="alert">{error}</p>}
-	{step && !enrolled && (step.key !== 'none' || step.primary || step.secondary) && <NextStepCard step={step} csrf={csrf} limited={limited} />}
 	<div class="dgrid">
 		<div class="dcol">
 			<section class="panel">
-				<div class="panel-h"><h2 class="h2">Timeline</h2></div>
+				<div class="panel-h"><h2 class="h2">Status</h2></div>
 				<div class="panel-b">
-					<Timeline entries={events} />
+					<Timeline entries={events}>
+						{showStep && step && <NextStepCard slot="now" flat step={step} csrf={csrf} limited={limited} />}
+					</Timeline>
 				</div>
 			</section>
 			<section class="panel">
@@ -96,7 +97,7 @@ const events: TimelineEntry[] = [
 			<section class="panel">
 				<div class="panel-h"><h2 class="h2">Details</h2></div>
 				<dl class="panel-b kv">
-					{directory && <div><dt>Contacted</dt><dd>{directory.contactedAt ? `${incomingDate(directory.contactedAt)} · ${directory.contactedBy || 'Staff'}` : 'Not yet'}</dd></div>}
+					{directory?.contactedAt && <div><dt>Contacted</dt><dd>{incomingDate(directory.contactedAt)} · {directory.contactedBy || 'Staff'}</dd></div>}
 					<div><dt>Account</dt><dd>{subject.name || subject.email}</dd></div>
 					{subject.phone && <div><dt>Phone</dt><dd><a href={`tel:${subject.phone}`}>{subject.phone}</a></dd></div>}
 					<div><dt>Joined</dt><dd>{formatChicago(subject.createdAt, false)}</dd></div>
