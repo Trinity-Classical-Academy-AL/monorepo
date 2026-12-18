@@ -3210,3 +3210,32 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 /* Composer: the flyer field in the sidebar */
 .an-fly-note{margin:0}
 .an-fly-alt textarea{min-height:64px;resize:vertical}
+/* Admin → Events list: columns keep their natural width (slightly tighter gutters so all five fit at 1280; narrower desktops scroll inside the box); on phones each row is a stacked card (A-Events-M) with the pager count sitting plainly beneath. */
+.ev-t th,.ev-t td{padding-left:12px;padding-right:12px}
+.ev-t th:first-child,.ev-t td:first-child{padding-left:16px}
+.ev-t th:last-child,.ev-t td:last-child{padding-right:16px}
+.m .tbox:has(>.ev-t){background:none;border:0;border-radius:0;overflow:visible}
+.m .tbox:has(>.ev-t)>.tpager{min-height:0;padding:10px 4px 0;background:none}
+.m .ev-t{display:block}
+.m .ev-t thead{display:none}
+.m .ev-t tbody{display:flex;flex-direction:column;gap:8px}
+.m .ev-t tbody tr:not(.paged-out){display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden}
+.m .ev-t tbody td{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;max-width:none;width:auto;padding:2px 14px;border:0;font-size:13px;white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.m .ev-t tbody td::before{content:attr(data-label);color:var(--mute)}
+.m .ev-t tbody td.ev-title{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px 6px;font-size:14px}
+.m .ev-t tbody td.ev-title::before{content:none}
+.m .ev-t tbody td.ev-title::after{content:"";flex:none;width:7px;height:7px;margin-right:3px;border:solid var(--mute);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+.m .ev-t tbody td:last-child{padding-bottom:12px}
+.m .tbox:has(>.ev-t):has(>.tpager:not([hidden]))>table>tbody>tr:last-child>td{border-bottom:0}
+/* Edit event sheet: Date / Start / End share one row on desktop, stacked on phones; scannable RSVP list. */
+.m .f3.ev-when{grid-template-columns:minmax(0,1fr)}
+.ev-rsvps{display:flex;flex-direction:column;gap:10px}
+.ev-rsvps .between{flex-wrap:nowrap;align-items:flex-start}
+.ev-rsvp-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.ev-rsvp-list li{display:flex;flex-direction:column;gap:3px;padding:10px 0;border-top:1px solid var(--line)}
+.ev-rsvp-r{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.ev-rsvp-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-rsvp-n{flex:none;font-size:14px;font-weight:600;white-space:nowrap}
+.ev-rsvp-email{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--soft)}
+.ev-rsvp-r .badge{flex:none}
+.ev-rsvp-note{margin:2px 0 0;font-size:14px;color:var(--soft);white-space:pre-line}
