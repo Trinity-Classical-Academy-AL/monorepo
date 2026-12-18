@@ -7,9 +7,16 @@ import { formatChicago } from '@tca/school';
 import type { EventsView } from '../../../lib/pages/events.ts';
 interface Props { view: EventsView }
 const { totals, events, saved } = Astro.props.view;
+// Same "N RSVPs · N people" summary the edit sheet shows; shorter than "responses" so the column fits.
+const rsvpSummary = (id: string) => {
+	const row = totals.find((total) => total.id === id);
+	const responses = row?.responses || 0;
+	const heads = row?.heads || 0;
+	return `${responses} ${responses === 1 ? 'RSVP' : 'RSVPs'} · ${heads} ${heads === 1 ? 'person' : 'people'}`;
+};
 ---
 {events.length === 0 ? <section class="card"><EmptyState><p class="h3">No upcoming events</p><p class="mute">Add open houses, info nights and school events. Choose which show on the website.</p><a class="btn btn-p btn-sm" href="/admin/events?sheet=new">New event</a></EmptyState></section> : (
-		<DataTable columns={['Event', 'Date', 'Location', 'Shown', 'RSVPs']}>
-			{events.map((event) => <Row href={`/admin/events?event=${event.id}`} data-row={event.id} class:list={[event.id === saved?.id && 'hl']}><td class="trunc"><strong>{event.title}</strong></td><td>{formatChicago(event.startsAt)}</td><td class="trunc">{event.location || '—'}</td><td>{event.showOnWebsite ? 'On website' : 'Families only'}{event.featurePopup ? ' · Website popup' : ''}</td><td>{totals.find((row) => row.id === event.id)?.heads || 0} people · {totals.find((row) => row.id === event.id)?.responses || 0} responses</td></Row>)}
+		<DataTable class="ev-t" columns={['Event', 'Date', 'Location', 'Shown', 'RSVPs']}>
+			{events.map((event) => <Row href={`/admin/events?event=${event.id}`} data-row={event.id} class:list={[event.id === saved?.id && 'hl']}><td class="trunc ev-title" title={event.title}><strong>{event.title}</strong></td><td data-label="Date">{formatChicago(event.startsAt)}</td><td class="trunc" data-label="Location" title={event.location || undefined}>{event.location || '—'}</td><td data-label="Shown">{event.showOnWebsite ? 'On website' : 'Families only'}{event.featurePopup ? ' · Website popup' : ''}</td><td data-label="RSVPs" data-sort={String(totals.find((row) => row.id === event.id)?.heads || 0)}>{rsvpSummary(event.id)}</td></Row>)}
 		</DataTable>
 	)}

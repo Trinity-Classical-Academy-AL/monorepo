@@ -17,6 +17,20 @@ export async function loadEvents(Astro: AstroGlobal, family: NonNullable<AstroGl
 			return { redirect: '/admin/events?removed=1' };
 		},
 	}, {
+		// Display-only: what the admin typed, so a re-rendered sheet (validation error, expired
+		// request) keeps it. Only the save form has a title field; delete posts don't carry one.
+		draftFrom: (form): EventDraft | undefined => form.has('title') ? {
+			title: String(form.get('title') ?? ''),
+			date: String(form.get('date') ?? ''),
+			start: String(form.get('start') ?? ''),
+			end: String(form.get('end') ?? ''),
+			location: String(form.get('location') ?? ''),
+			description: String(form.get('description') ?? ''),
+			rsvpUrl: String(form.get('rsvpUrl') ?? ''),
+			website: form.get('website') === 'on',
+			popup: form.get('popup') === 'on',
+			rsvp: form.get('rsvp') === 'on',
+		} : undefined,
 		fallback: async (form) => {
 			const title = String(form.get('title') ?? '').trim();
 			const date = parseUsDate(String(form.get('date') ?? ''));
@@ -65,6 +79,7 @@ export async function loadEvents(Astro: AstroGlobal, family: NonNullable<AstroGl
 	if ('redirect' in actionResult) return Astro.redirect(actionResult.redirect, actionResult.status);
 	error = actionResult.error;
 	fields = actionResult.fields;
+	const draft = error ? actionResult.draft : undefined;
 	const totals = await eventRsvpTotals();
 	const now = Date.now();
 	const allEvents = await listEvents();
@@ -74,7 +89,9 @@ export async function loadEvents(Astro: AstroGlobal, family: NonNullable<AstroGl
 	const adding = Astro.url.searchParams.get('sheet') === 'new' || Boolean(error);
 	const saved = allEvents.find((event) => event.id === Astro.url.searchParams.get('saved'));
 	const toast = toastFrom(Astro.url, { saved: () => saved ? `${saved.title} saved${saved.showOnWebsite ? ' and shown on the website.' : '.'}` : '' });
-	return { csrf, past, error, fields, totals, events, editing, guests, adding, saved, toast };
+	return { csrf, past, error, fields, draft, totals, events, editing, guests, adding, saved, toast };
 }
+
+type EventDraft = { title: string; date: string; start: string; end: string; location: string; description: string; rsvpUrl: string; website: boolean; popup: boolean; rsvp: boolean };
 
 export type EventsView = Exclude<Awaited<ReturnType<typeof loadEvents>>, Response>;
