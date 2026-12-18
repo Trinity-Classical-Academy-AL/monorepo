@@ -65,11 +65,11 @@ test('the 4 MB cap and the error message', async () => {
 
 test('banner, event and calendar uploads are capped at 4 MB too (a Netlify function takes ~4.5 MB of file)', async () => {
 	const { TOUR_DEFAULTS } = await import('../src/lib/admissions/defaults.ts');
-	assert.equal(TOUR_DEFAULTS.flyerMaxBytes, 4 * MB, 'banner flyer (portal and admin)');
+	assert.equal(TOUR_DEFAULTS.flyerMaxBytes, 4 * MB, 'banner flyer (portal)');
 	assert.match(read('portal/src/lib/pages/events.ts'), /file\.size > UPLOAD_MAX_BYTES/);
 	assert.match(read('portal/src/lib/pages/calendar.ts'), /image\.size > UPLOAD_MAX_BYTES/);
 	assert.match(read('portal/src/scripts/banner-preview.ts'), /const limit = 4 \* 1024 \* 1024/);
-	for (const path of ['portal/src/lib/pages/events.ts', 'portal/src/lib/pages/calendar.ts', 'portal/src/lib/pages/website.ts', 'portal/src/scripts/banner-preview.ts', 'portal/src/components/pages/website/BannerEditor.astro', 'portal/src/components/pages/events/EventSheet.astro', 'portal/src/components/pages/calendar/ItemFields.astro', 'admin/src/pages/website/banner.astro']) {
+	for (const path of ['portal/src/lib/pages/events.ts', 'portal/src/lib/pages/calendar.ts', 'portal/src/lib/pages/website.ts', 'portal/src/scripts/banner-preview.ts', 'portal/src/components/pages/website/BannerEditor.astro', 'portal/src/components/pages/events/EventSheet.astro', 'portal/src/components/pages/calendar/ItemFields.astro']) {
 		assert.doesNotMatch(read(path), /10 MB|10 \* 1024 \* 1024/, `${path} still says 10 MB`);
 	}
 });

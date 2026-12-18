@@ -63,7 +63,6 @@ test('shared radii keep fields moderate and every button a pill', () => {
 	assert.match(portal, /outline:2px solid var\(--forest\)/);
 	assert.match(read('src/styles/global.css'), /--r-control:\s*4px/);
 	assert.match(read('src/styles/global.css'), /--r-pill:\s*999px/);
-	assert.match(read('admin/public/css/app.css'), /border-radius:var\(--r-pill\)/);
 	assert.match(read('src/components/PortalCta.astro'), /--r-control/);
 	assert.match(read('src/components/PortalCta.astro'), /--r-pill/);
 });

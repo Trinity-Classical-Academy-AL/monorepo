@@ -74,7 +74,7 @@
     Permissions-Policy     = "camera=(), microphone=(), geolocation=()"
 
 # DATABASE_URL (Neon) is required for the banner, tour dates, tour requests, and interest notes.
-# Set the same database on the website, the admin site, and the family portal.
+# Set the same database on the website and the family portal.
 # Use a separate Neon branch for deploy previews so a preview cannot edit live rows.
 # Flyers stay in this site's Netlify Blobs. See docs/architecture.md.
 # Optional mail: RESEND_API_KEY, EMAIL_FROM, STAFF_NOTIFY_EMAIL.
