@@ -12,20 +12,22 @@ const { visible, href, csrf, contactedLabel, tab, joining, stepOf } = Astro.prop
 // Board can't merge or remove, so no selection column for them.
 const selectable = !boardOnly(Astro.locals.roles ?? []);
 const emailId = (row: FamilyDirectoryView['visible'][number]) => row.account?.id ?? row.inquiries[0]?.id ?? null;
+// The table cell shows who by first name (or email name) to stay one line; the title has it in full.
+const contacted = (row: FamilyDirectoryView['visible'][number], short = false) => row.contactedAt ? `${short ? (row.contactedBy || 'Staff').split(/[\s@]/)[0] : row.contactedBy || 'Staff'} · ${incomingDate(row.contactedAt)}` : row.inquiries.length ? 'Not yet' : '—';
 ---
 {visible.length === 0 ? (
 	<EmptyState><p class="h3">{tab === 'enrolled' ? 'No enrolled families yet' : 'No families match'}</p><p class="mute">Anyone who gives us an email, signs up, tours or enrolls shows here.</p></EmptyState>
 ) : (
-	<DataTable selectable={selectable} columns={['Family', 'Email', 'Stage', 'Children', 'Next step', 'Last activity', 'Contacted']}>
+	<DataTable class="fam-t" box={{ 'data-cards': '' }} selectable={selectable} columns={['Family', 'Email', 'Stage', 'Children', 'Next step', 'Last activity', 'Contacted']}>
 		{visible.map((row) => (
 			<Row href={href({ family: row.key })} select={selectable ? row.key : undefined} selectLabel={row.name || row.emails[0]} data-row={row.key} data-search-row={searchText(row)}>
-				<td><strong>{row.name || '—'}</strong>{row.emails.length > 1 && <span class="badge b-gray">{row.emails.length} emails</span>}{row.account && joining.has(row.account.id) && <span class="badge b-gold">Join request</span>}</td>
-				<td>{emailId(row) ? <ContactEmail id={emailId(row)!} email={row.emails[0]} csrf={csrf} label={contactedLabel} account={!!row.account} /> : <a href={`mailto:${row.emails[0]}`}>{row.emails[0]}</a>}</td>
-				<td><span class:list={['badge', row.stage === 'enrolled' ? 'b-green' : 'b-gray']}>{stageLabel(row.stage)}</span></td>
-				<td class="trunc">{row.children.join(', ') || '—'}</td>
-				<td>{(() => { const step = stepOf(row).key; return row.stage === 'enrolled' || step === 'none' ? <span data-status class="mute">—</span> : <span data-status class:list={['step-tag', ACTION_KEYS.includes(step) && 'act']}>{stepLabel(step)}</span>; })()}</td>
-				<td>{formatChicago(row.lastAt, false)}</td>
-				<td data-contacted>{row.contactedAt ? `${row.contactedBy || 'Staff'} · ${incomingDate(row.contactedAt)}` : row.inquiries.length ? 'Not yet' : '—'}</td>
+				<td class="fam-n"><strong>{row.name || '—'}</strong>{row.emails.length > 1 && <span class="badge b-gray">{row.emails.length} emails</span>}{row.account && joining.has(row.account.id) && <span class="badge b-gold">Join request</span>}</td>
+				<td class="fam-em">{emailId(row) ? <ContactEmail id={emailId(row)!} email={row.emails[0]} csrf={csrf} label={contactedLabel} account={!!row.account} /> : <a href={`mailto:${row.emails[0]}`} title={row.emails[0]}>{row.emails[0]}</a>}</td>
+				<td class="fam-st"><span class:list={['badge', row.stage === 'enrolled' ? 'b-green' : 'b-gray']}>{stageLabel(row.stage)}</span></td>
+				<td class="trunc" data-label="Children" title={row.children.join(', ') || undefined}>{row.children.join(', ') || '—'}</td>
+				<td data-label="Next step">{(() => { const step = stepOf(row).key; return row.stage === 'enrolled' || step === 'none' ? <span data-status class="mute">—</span> : <span data-status class:list={['step-tag', ACTION_KEYS.includes(step) && 'act']}>{stepLabel(step)}</span>; })()}</td>
+				<td data-label="Last activity">{formatChicago(row.lastAt, false)}</td>
+				<td data-label="Contacted" data-contacted title={contacted(row)}>{contacted(row, true)}</td>
 			</Row>
 		))}
 	</DataTable>

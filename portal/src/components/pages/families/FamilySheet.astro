@@ -50,7 +50,6 @@ const offerTour = !limited && !!row && canProposeTour(row) && !stepProposesTour(
 				<div><dt>Contacted</dt><dd>{row.contactedAt ? `${incomingDate(row.contactedAt)} · ${row.contactedBy || 'Staff'}` : 'Not yet'}</dd></div>
 				<div><dt>First seen</dt><dd>{formatChicago(row.firstAt, false)}</dd></div>
 			</dl>
-			{row.stage !== 'enrolled' && !limited && <p class="sh-hint">Same household as another family? <a href={`/admin/families?q=${encodeURIComponent(surname)}`}>Find them</a>, tick both, then choose Merge families.</p>}
 		</section>
 		{(row.inquiries.length > 0 || row.updates.length > 0 || row.account) && <section class="sh-sec">
 			<h3 class="sh-k">Timeline</h3>
@@ -67,5 +66,6 @@ const offerTour = !limited && !!row && canProposeTour(row) && !stepProposesTour(
 			<h3 class="sh-k">Notes & activity</h3>
 			<ActivityFeed items={feed} csrf={csrf} by={by} familyId={row.account?.id} inquiryId={focus?.id} openInquiries={row.inquiries.filter((inquiry) => inquiry.status === 'new').map((inquiry) => inquiry.id)} />
 		</section>}
+		{row.stage !== 'enrolled' && !limited && <section class="sh-sec"><p class="sh-hint">Same household as another family? <a href={`/admin/families?q=${encodeURIComponent(surname)}`}>Find them</a>, tick both, then choose Merge families.</p></section>}
 	</SheetBody>
 </Sheet>}

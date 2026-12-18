@@ -1448,8 +1448,11 @@ summary.tl-row::-webkit-details-marker{display:none}
 .tl-ic{display:grid;place-items:center;width:24px;height:24px;flex:none;border-radius:50%;background:#f1efe8;color:var(--soft)}
 .tl-hot .tl-ic{background:var(--gold-tint);color:var(--gold-ink)}
 .tl-t{flex:none;font-weight:600}
-.tl-p{flex:1;min-width:0;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-.tl-d{flex:none;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
+/* The preview gets its own line under the title (up to 2 lines); opening the entry shows it in full. */
+.tl-row{flex-wrap:wrap;column-gap:10px;row-gap:0}
+.tl-p{order:1;flex:1 1 100%;min-width:0;margin:-6px 0 8px 34px;color:var(--mute);overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.45;font-size:13px}
+.tl-p:empty,details[open]>summary .tl-p{display:none}
+.tl-d{flex:none;margin-left:auto;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
 .tl-row .badge{flex:none}
 .tl-body{margin:2px 0 10px 34px;padding:10px 12px;background:#fbfaf6;border:1px solid var(--line);border-radius:8px;font-size:14px;display:flex;flex-direction:column;gap:6px}
 .tl-body pre{font-size:13px}
@@ -2850,7 +2853,47 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .ns-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .ns-acts form{display:contents}
 .step-tag{font-size:13px;white-space:nowrap}
-.step-tag.act{color:#8a6d1d;font-weight:600}
+.step-tag.act{color:#8a6d1d;font-weight:600;display:inline;padding:0;border:0}
+/* Families filters wrap on phones so every chosen value stays readable. */
+.m .filters.filters-wrap{flex-wrap:wrap;overflow:visible}
+.sh-sec>.sh-hint:only-child{margin:0}
+/* "Not a fit" reads as a button beside the main action, not a stray red link. */
+.ns-acts .btn-gd{background:var(--surface);border-color:var(--line-strong)}
+/* Families list: one line per row; the email column takes the spare width and ellipsizes (full
+   address in its title). Under 900px of list each family is a card (cells labelled from data-label)
+   and the header becomes a toolbar: "Select all" plus "Sort by" chips. */
+.tbox[data-cards]{container-type:inline-size}
+.fam-t th,.fam-t td{padding-left:9px;padding-right:9px}
+.fam-t td.fam-em{width:100%;max-width:0}
+.fam-t td.fam-em a{display:block;overflow:hidden;text-overflow:ellipsis}
+.fam-t td.trunc{max-width:130px}
+@container (max-width:899px){
+	.fam-t,.fam-t thead,.fam-t tbody{display:block}
+	.fam-t thead tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 14px 8px;border-bottom:1px solid var(--line)}
+	.fam-t thead tr::after{content:"Sort by";order:-1;margin-right:2px;font-size:12px;color:var(--mute)}
+	.fam-t thead th,.fam-t thead th.sel{display:block;width:auto;padding:0;border:0;background:none;text-transform:none;letter-spacing:0;font-size:12px}
+	.fam-t thead th.sel{order:-2;margin-right:auto}
+	.fam-t thead th.sel .selbox{display:flex;align-items:center;gap:10px;width:auto;padding-left:14px;font-size:13px;color:var(--ink)}
+	.fam-t thead th.sel .selbox::after{content:"Select all"}
+	.fam-t thead .th-sort{padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:var(--surface)}
+	.fam-t thead .th-sort svg{display:none}
+	.fam-t thead th[aria-sort] .th-sort{border-color:var(--forest);color:var(--forest)}
+	.fam-t thead th[aria-sort] .th-sort svg{display:block}
+	.fam-t tbody tr{display:grid;grid-template-columns:28px auto minmax(0,1fr);gap:4px 10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+	.fam-t tbody tr[hidden]{display:none}
+	.fam-t tbody tr:last-child{border-bottom:0}
+	.fam-t tbody tr.is-selected{background:var(--forest-tint)}
+	.fam-t tbody tr[data-href]:not(.is-selected):hover{background:var(--info-tint)}
+	.fam-t tbody tr[data-href]:hover td{background:none}
+	.fam-t tbody td,.fam-t tbody td.trunc{display:block;grid-column:2/-1;padding:0;border:0;max-width:none;overflow:visible;white-space:normal;background:none}
+	.fam-t tbody td.sel{grid-column:1;grid-row:1/span 2;align-self:start;width:auto;text-align:left}
+	.fam-t tbody td.fam-n{grid-column:2}
+	.fam-t tbody td.fam-st{grid-column:3;grid-row:1;justify-self:start}
+	.fam-t tbody td.fam-em{width:auto;max-width:none;overflow:visible;overflow-wrap:anywhere;font-size:13px;margin-bottom:4px}
+	.fam-t tbody td[data-label]{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;font-size:13px}
+	.fam-t tbody td[data-label]::before{content:attr(data-label);color:var(--mute)}
+}
+@container (max-width:599px){.fam-t thead th.sel{flex-basis:100%}}
 
 /* Public form pages (inquiry, interview request, apply to teach): a readable single column */
 .si-col.narrow{max-width:460px}

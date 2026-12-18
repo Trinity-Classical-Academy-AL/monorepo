@@ -48,7 +48,7 @@ const stages = tab === 'prospects' ? STAGES.filter((stage) => stage.value !== 'e
 		{tab !== 'all' && <input type="hidden" name="tab" value={tab} />}
 		{['stage', 'next', 'activity', 'contacted'].map((key) => Astro.url.searchParams.get(key) && <input type="hidden" name={key} value={Astro.url.searchParams.get(key)} />)}
 		<label class="srch"><Icon name="search" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /><input class="inp" name="q" value={q} placeholder="Search name, email or child" aria-label="Search name, email or child" /></label>
-		<div class="filters" role="group" aria-label="Filters">
+		<div class="filters filters-wrap" role="group" aria-label="Filters">
 			{tab !== 'enrolled' && <FilterSelect client:idle param="stage" label="Stage" value={page.stage} options={[{ value: '', label: 'All' }, ...stages]} />}
 			{tab !== 'enrolled' && <FilterSelect client:idle param="next" label="Next step" value={page.next} options={[
 				{ value: '', label: 'Any' },
