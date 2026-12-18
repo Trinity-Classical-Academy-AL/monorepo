@@ -62,16 +62,16 @@ const selected = rows.find((row) => row.id === Astro.url.searchParams.get('inqui
 		<details><summary class="lbl">Preview automatic reply</summary><p><strong>Subject: {preview.subject}</strong></p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit">{preview.text}</pre></details>
 	</section>}
 	{rows.length === 0 ? <EmptyState><p class="h3">No inquiries</p><p class="mute">The public interest form shows up here.</p></EmptyState> : (
-		<DataTable columns={['Received', 'Source', 'Name', 'Email', 'Phone', 'Message', 'Status']}>
+		<DataTable class="inq-t" columns={['Received', 'Source', 'Name', 'Email', 'Phone', 'Message', 'Status']}>
 			{rows.map((row) => (
 				<Row href={`/admin/inquiries?inquiry=${row.id}`} data-row={row.id}>
-					<td>{formatChicago(row.createdAt)}</td>
-					<td>{row.source === 'interview' ? 'Interview request' : row.source}</td>
-					<td><strong>{row.name || '—'}</strong></td>
-					<td><a href={`mailto:${row.email}`}>{row.email}</a></td>
-					<td>{row.phone || '—'}</td>
-					<td class="trunc" title={row.message || undefined}>{row.message || '—'}{row.grades ? ` · ${row.grades}` : ''}</td>
-					<td>
+					<td class="inq-when">{formatChicago(row.createdAt)}</td>
+					<td class="inq-src" title={row.source === 'interview' ? 'Interview request' : row.source}>{row.source === 'interview' ? 'Interview request' : row.source}</td>
+					<td class="inq-name"><strong title={row.name || undefined}>{row.name || '—'}</strong></td>
+					<td class="inq-email"><a href={`mailto:${row.email}`} title={row.email}>{row.email}</a></td>
+					<td class="inq-phone">{row.phone || '—'}</td>
+					<td class="inq-msg"><span title={`${row.message || '—'}${row.grades ? ` · ${row.grades}` : ''}`}>{row.message || '—'}{row.grades ? ` · ${row.grades}` : ''}</span></td>
+					<td class="inq-st">
 						{readOnly ? row.status : <form method="post" data-enhance data-optimistic="status" data-optimistic-target={row.id} data-success="Status saved." data-status-value={row.status}><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="id" value={row.id} />
 							<FieldSelect client:idle name="status" label="Status" value={row.status} submit options={statuses.map((status) => ({ value: status, label: status }))} />
 						</form>}
