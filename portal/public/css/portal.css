@@ -2943,21 +2943,52 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .sd-cards{display:flex;flex-direction:column;gap:10px}
 .sd-cards.aligned{display:block;position:relative}
 .sd-cards.aligned>.sd-card{position:absolute;left:0;right:0;transition:top .15s ease}
-.sd-card{display:flex;flex-direction:column;gap:10px;margin:0;padding:12px 14px;border:1px solid var(--sd-line);border-radius:var(--sd-r);background:#fff;font-size:14px}
+.sd-card{display:flex;flex-direction:column;gap:10px;min-width:0;margin:0;padding:12px 14px;border:1px solid var(--sd-line);border-radius:var(--sd-r);background:#fff;font-size:14px;overflow-wrap:anywhere;word-break:break-word}
 .sd-card[hidden]{display:none}
 .sd-card.on{border-color:var(--sd-line-2);box-shadow:0 4px 14px -6px rgba(20,20,10,.18)}
 .sd-card.done{background:#fbfbf9}
 .sd-card.done .sd-c-b{color:var(--sd-soft)}
-.sd-q{all:unset;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:0;font:400 13px/1.45 var(--sans);color:var(--sd-mute);cursor:pointer}
+.sd-q{all:unset;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-width:0;margin:0;font:400 13px/1.45 var(--sans);color:var(--sd-mute);cursor:pointer;overflow-wrap:anywhere;word-break:break-word}
 .sd-q::before{content:"“"}.sd-q::after{content:"”"}
-.sd-q:empty::before,.sd-q:empty::after,.sd-card.loose .sd-q::before,.sd-card.loose .sd-q::after{content:none}
-.sd-c{display:flex;flex-direction:column;gap:2px}
+.sd-q:empty::before,.sd-q:empty::after,.sd-gone::before,.sd-gone::after{content:none}
+.sd-gone{cursor:default}
+/* A thread whose words were edited away: its original quote, quieter, then where it was ("In: Tardies"). */
+.sd-card.loose .sd-q{padding-left:8px;border-left:2px solid var(--sd-line-2);opacity:.85}
+.sd-where{all:unset;display:none;margin-top:-6px;font:500 12px/1.4 var(--sans);color:var(--sd-mute);cursor:pointer}
+.sd-card.loose .sd-where{display:flex;flex-wrap:wrap;gap:2px 0}
+.sd-where span+span::before{content:"·";margin:0 6px;color:var(--sd-line-2)}
+.sd-where .sd-in{color:var(--sd-soft)}
+.sd-where:hover .sd-in{color:var(--sd-ink);text-decoration:underline;text-underline-offset:2px}
+.sd-where:focus-visible,.sd-q:focus-visible{outline:2px solid var(--sd-line-2);outline-offset:2px;border-radius:3px}
+.sd-c{display:flex;flex-direction:column;gap:2px;min-width:0}
 .sd-c-h{display:flex;align-items:center;gap:8px;min-height:24px;font-size:13px}
 .sd-c-h strong{font-weight:600;color:var(--sd-ink)}
 .sd-c-h time,.sd-c-h span{font-size:12px;color:var(--sd-mute)}
 .sd-c-h form{margin:0 -8px 0 auto}
 .sd-c-h .sd-act{height:24px;padding:0 8px;font-size:12.5px}
-.sd-c-b{margin:0;line-height:1.5;color:var(--sd-text);white-space:pre-line}
+.sd-c-b{min-width:0;margin:0;line-height:1.5;color:var(--sd-text);white-space:pre-line;overflow-wrap:anywhere;word-break:break-word}
+/* Your own comment's quiet ⋯ menu (Edit, Delete): faint until the card is active, hovered or focused. */
+.sd-cmenu{position:relative;margin:0 -6px 0 auto;opacity:0;transition:opacity .12s ease}
+.sd-c-h form:has(+ .sd-cmenu){margin-right:0}
+.sd-card.on .sd-c-h form.sd-on+.sd-cmenu{margin-left:0}
+.sd-card.on .sd-cmenu,.sd-card:hover .sd-cmenu,.sd-cmenu:focus-within,.sd-cmenu[open]{opacity:1}
+@media (hover:none){.sd-cmenu{opacity:1}}
+.sd-cmenu>summary{list-style:none;width:24px;height:24px;font-size:16px;letter-spacing:.5px;color:var(--sd-mute)}
+.sd-cmenu>summary::-webkit-details-marker{display:none}
+.sd-cmenu>summary:focus-visible{outline:2px solid var(--sd-line-2);outline-offset:1px}
+.sd-card:has(.sd-cmenu[open]){z-index:5}
+.sd-cmenu-pop{position:absolute;top:calc(100% + 4px);right:0;z-index:30;display:flex;flex-direction:column;min-width:120px;padding:4px;border:1px solid var(--sd-line-2);border-radius:var(--sd-r);background:#fff;box-shadow:0 8px 24px -10px rgba(20,20,10,.28)}
+.sd-cmenu-pop button{all:unset;box-sizing:border-box;width:100%;padding:7px 10px;border-radius:calc(var(--sd-r) - 2px);font:500 13px/1.2 var(--sans);color:var(--sd-ink);cursor:pointer}
+.sd-cmenu-pop button:hover,.sd-cmenu-pop button:focus-visible{background:var(--sd-wash)}
+.sd-cmenu-pop .sd-cmenu-del{color:var(--err)}
+.sd-c-h .sd-edited{font-size:12px;color:var(--sd-mute)}
+/* Editing in place, and deleting's one-line confirm. */
+.sd-edit{display:flex;flex-direction:column;gap:8px;margin:4px 0 0}
+.sd-c:has(.sd-edit:not([hidden])) .sd-c-b{display:none}
+.sd-del{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 8px;margin:6px 0 0;padding:6px 6px 6px 10px;border-radius:var(--sd-r);background:var(--err-tint);font-size:13px;color:var(--sd-ink)}
+.sd-edit[hidden],.sd-del[hidden]{display:none}
+.sd-danger{background:var(--err);color:#fff}
+.sd-danger:hover{background:#86290f;color:#fff}
 /* Only the active card offers Resolve and a reply box; Reply shows once something is typed. */
 .sd-card:not(.on) .sd-on{display:none}
 .sd-reply{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin:0}
@@ -3009,6 +3040,8 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .de-paper:has(>.de-page[contenteditable=true]){cursor:text}
 ::highlight(de-linking){background-color:#d3e3fd}
 .de-page>h2{margin:26px 0 -2px;font:600 20px/1.3 var(--sans);letter-spacing:-.012em;color:var(--sd-ink);scroll-margin-top:72px}
+/* A comment whose passage was edited away jumps to the heading it was under, at any level: clear of the toolbar too. */
+.de-page>:is(h3,h4,h5){scroll-margin-top:72px}
 .de-page>h2:first-child,.de-page>hr+h2{margin-top:0}
 /* Dividers are only where the author put them (---) */
 .de-page>hr{flex:none;width:100%;height:0;margin:26px 0 8px;border:0;border-top:1px solid var(--sd-line)}

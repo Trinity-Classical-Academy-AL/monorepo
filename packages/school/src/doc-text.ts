@@ -208,6 +208,42 @@ export function findQuote(text: string, quote: string, occurrence: number | null
 	return found.length === 1 ? found[0] : -1;
 }
 
+/**
+ * The headings above each place in a document's text (docPlainText), for saying which section a
+ * comment's passage is in. `text` is docPlainText(markdown); `at(index)` is the text of the nearest
+ * heading (any level, without its number) at or before that index of it, '' when none. One render of
+ * the body, so a page of comments costs the same as one.
+ */
+export function headingLocator(markdown: string): { text: string; at: (index: number) => string } {
+	const MARK = '\uE000';
+	const titles: string[] = [];
+	const marked = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n').map((raw) => {
+		const heading = /^(#{1,4})\s+(.+)$/.exec(raw.trimEnd());
+		if (!heading || raw.includes(MARK)) return raw;
+		const content = heading[2];
+		const own = splitHeadingNumber(content.replace(/\s+#+$/, ''));
+		const prefix = content.slice(0, content.length - content.replace(HEADING_NUMBER, '').length);
+		titles.push(markdownToPlain(own.text).trim());
+		return `${heading[1]} ${prefix}${MARK}${content.slice(prefix.length)}`;
+	}).join('\n');
+	const text = docPlainText(markdown);
+	const withMarks = docPlainText(marked);
+	const starts: number[] = [];
+	let index = 0;
+	for (const char of withMarks) { if (char === MARK) starts.push(index); else index += char.length; }
+	// The marks must not have changed how anything else reads; if they did, say nothing rather than guess.
+	const usable = starts.length === titles.length && withMarks.split(MARK).join('') === text;
+	return {
+		text,
+		at(position) {
+			if (!usable || position < 0) return '';
+			let found = '';
+			for (let i = 0; i < starts.length && starts[i] <= position; i += 1) found = titles[i] || found;
+			return found;
+		},
+	};
+}
+
 // ---- Headings ----
 // Nothing is stored per heading: the outline, the contents list and heading anchors (?at=<slug>)
 // all come from the body's Heading 1s. A title never includes its number.

@@ -30,8 +30,11 @@ interface Props {
 	href: (extra?: Record<string, string>) => string;
 	active?: string;
 	focus?: string;
+	/** Who's reading (their email) and whether they're an admin: which comments they may edit or delete. */
+	me?: string;
+	admin?: boolean;
 }
-const { title, body, editable, commenting, versionId, csrf, threads, filter, counts, href, active, focus } = Astro.props;
+const { title, body, editable, commenting, versionId, csrf, threads, filter, counts, href, active, focus, me = '', admin = false } = Astro.props;
 const html = renderDocHtml(body);
 const headings = docHeadings(body);
 const icon = (d: string) => `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -79,7 +82,7 @@ const ICONS = {
 			)}
 		</article>
 	</div>
-	{commenting && <CommentRail threads={threads} filter={filter} counts={counts} csrf={csrf} versionId={versionId} href={href} />}
+	{commenting && <CommentRail threads={threads} filter={filter} counts={counts} csrf={csrf} versionId={versionId} href={href} me={me} admin={admin} />}
 	{commenting && (
 		<div class="de-float" data-sd-float data-de-bar role="toolbar" aria-label="Selection" hidden>
 			{editable && <>

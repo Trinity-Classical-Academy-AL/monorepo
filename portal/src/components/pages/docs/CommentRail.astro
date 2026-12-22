@@ -1,5 +1,5 @@
 ---
-import { type DocThread } from '@tca/school';
+import { canDeleteDocComment, canEditDocComment, type DocComment, type DocThread } from '@tca/school';
 
 /**
  * Comments beside a draft (Google Docs style). On a wide screen the cards sit next to the passage
@@ -8,6 +8,11 @@ import { type DocThread } from '@tca/school';
  * the rail always shows; on a phone it is a side sheet the Comments button opens and × closes. Selecting text in the document opens the composer.
  * The active card shows Resolve/Reopen and a reply box. Only a draft shows the rail: published and
  * archived versions take no comments (school-docs commentLock).
+ * A comment its reader wrote (or, for delete, any comment when they're an admin) has a quiet ⋯ menu:
+ * Edit (the text becomes a box with Save/Cancel, in place) and Delete (a one-line confirm; a thread
+ * goes with its replies). An edited comment says "(edited)" by its date.
+ * A thread whose words were edited away keeps its original quote, muted, with "Original selection"
+ * and the heading it was under ("In: Tardies"); clicking it goes to that heading (scripts/doc-review.ts).
  */
 interface Props {
 	threads: DocThread[];
@@ -16,8 +21,11 @@ interface Props {
 	csrf: string;
 	versionId: string;
 	href: (extra?: Record<string, string>) => string;
+	/** The reader's email, and whether they're an admin (who may edit or delete what). */
+	me?: string;
+	admin?: boolean;
 }
-const { threads, filter, counts, csrf, versionId, href } = Astro.props;
+const { threads, filter, counts, csrf, versionId, href, me = '', admin = false } = Astro.props;
 const who = (item: { authorName: string; authorEmail: string }) => item.authorName || item.authorEmail || 'Someone';
 const back = href(filter !== 'open' ? { filter } : {});
 // "Nov 27" (this year) or "Nov 27, 2025"; the full time is in the title attribute.
@@ -28,6 +36,8 @@ const when = (iso: string) => {
 };
 const full = (iso: string) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Chicago' }).format(new Date(iso));
 const hidden = (fields: Record<string, string>) => Object.entries({ csrf, version: versionId, ...fields });
+const mayEdit = (item: DocComment) => canEditDocComment(item, me);
+const mayDelete = (item: DocComment) => canDeleteDocComment(item, me, admin);
 ---
 <aside class="sd-rail" data-sd-rail aria-label="Comments">
 	<div class="sd-rail-h">
@@ -49,19 +59,49 @@ const hidden = (fields: Record<string, string>) => Object.entries({ csrf, versio
 			<div class="sd-btns"><button type="button" class="sd-btn" data-sd-cancel>Cancel</button><button class="sd-btn sd-primary" data-busy="Saving…">Comment</button></div>
 		</form>
 		{threads.map((thread) => (
-			<article class:list={['sd-card', thread.status === 'resolved' && 'done', !thread.anchored && 'loose']} id={`t-${thread.id}`} data-sd-thread={thread.id} data-sd-quote={thread.quote} data-sd-occ={thread.quoteOccurrence ?? ''} data-sd-status={thread.status}>
-				<button type="button" class="sd-q" data-sd-goto>{thread.anchored ? thread.quote : 'Passage not found'}</button>
+			<article class:list={['sd-card', thread.status === 'resolved' && 'done', !thread.anchored && 'loose']} id={`t-${thread.id}`} data-sd-thread={thread.id} data-sd-quote={thread.quote} data-sd-occ={thread.quoteOccurrence ?? ''} data-sd-status={thread.status} data-sd-heading={thread.anchorHeading || undefined}>
+				{thread.quote && <button type="button" class="sd-q" data-sd-goto title={thread.anchored ? undefined : 'The original selection. Its words have changed since.'}>{thread.quote}</button>}
+				{(thread.quote || thread.anchorHeading) ? (
+					<button type="button" class="sd-where" data-sd-goto>
+						{thread.quote && <span>Original selection</span>}
+						{thread.anchorHeading && <span class="sd-in">In: {thread.anchorHeading}</span>}
+					</button>
+				) : <p class="sd-q sd-gone">Passage not found</p>}
 				{[thread, ...thread.replies].map((item, index) => (
-					<div class="sd-c">
+					<div class="sd-c" data-sd-c={item.id}>
 						<div class="sd-c-h">
 							<strong>{who(item)}</strong><time datetime={item.createdAt} title={full(item.createdAt)}>{when(item.createdAt)}</time>
+							{item.editedAt && <span class="sd-edited" title={`Edited ${full(item.editedAt)}`}>(edited)</span>}
 							{index === 0 && thread.status === 'resolved' && <span>Resolved</span>}
 							{index === 0 && <form method="post" class="sd-on">
 								{hidden({ action: 'thread-status', id: thread.id, back }).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
 								<button class="sd-act" name="status" value={thread.status === 'open' ? 'resolved' : 'open'}>{thread.status === 'open' ? 'Resolve' : 'Reopen'}</button>
 							</form>}
+							{(mayEdit(item) || mayDelete(item)) && (
+								<details class="sd-cmenu" data-sd-cmenu>
+									<summary class="sd-act sd-ic" aria-label={index === 0 ? 'Comment actions' : 'Reply actions'} aria-haspopup="menu" title="More">⋯</summary>
+									<div class="sd-cmenu-pop" role="menu">
+										{mayEdit(item) && <button type="button" role="menuitem" data-sd-edit>Edit</button>}
+										{mayDelete(item) && <button type="button" role="menuitem" class="sd-cmenu-del" data-sd-del>Delete</button>}
+									</div>
+								</details>
+							)}
 						</div>
 						<p class="sd-c-b">{item.body}</p>
+						{mayEdit(item) && (
+							<form method="post" class="sd-edit" data-sd-editform hidden>
+								{hidden({ action: 'edit-comment', id: item.id, back }).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+								<textarea class="sd-input" name="body" rows="2" maxlength="5000" aria-label={index === 0 ? 'Edit comment' : 'Edit reply'} required data-sd-grow>{item.body}</textarea>
+								<div class="sd-btns"><button type="button" class="sd-btn" data-sd-edit-cancel>Cancel</button><button class="sd-btn sd-primary" data-busy="Saving…">Save</button></div>
+							</form>
+						)}
+						{mayDelete(item) && (
+							<form method="post" class="sd-del" data-sd-delform hidden>
+								{hidden({ action: 'delete-comment', id: item.id, back }).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+								<span>{index === 0 && thread.replies.length ? `Delete this comment and its ${thread.replies.length === 1 ? 'reply' : `${thread.replies.length} replies`}?` : index === 0 ? 'Delete this comment?' : 'Delete this reply?'}</span>
+								<div class="sd-btns"><button type="button" class="sd-btn" data-sd-del-cancel>Cancel</button><button class="sd-btn sd-danger" data-busy="Deleting…">Delete</button></div>
+							</form>
+						)}
 					</div>
 				))}
 				<form method="post" class="sd-on sd-reply">

@@ -3,6 +3,19 @@
  * heading in their own copy of the page: the layout renders it twice, and the phone copy's ids end in -m.
  * Used by the staff page (DocPage) and the reader (DocText).
  */
+/**
+ * A heading in this copy of the page by its text (any level; numbers are drawn, not text), for a comment
+ * whose passage was edited away (its card's data-sd-heading). The first match; null when it's gone too.
+ */
+export function headingByText(root: HTMLElement, text: string): HTMLElement | null {
+	const want = text.replace(/\s+/g, ' ').trim().toLowerCase();
+	if (!want) return null;
+	for (const heading of root.querySelectorAll<HTMLElement>('[data-sd-page] :is(h2,h3,h4,h5,h6)')) {
+		if ((heading.textContent ?? '').replace(/\s+/g, ' ').trim().toLowerCase() === want) return heading;
+	}
+	return null;
+}
+
 const headingOf = (root: HTMLElement, slug: string) => root.querySelector<HTMLElement>(`[id="s-${CSS.escape(slug)}"], [id="s-${CSS.escape(slug)}-m"]`);
 
 function bind(root: HTMLElement) {

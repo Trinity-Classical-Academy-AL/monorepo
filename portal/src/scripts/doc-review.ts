@@ -1,4 +1,5 @@
 import './doc-jump';
+import { headingByText } from './doc-jump';
 import type { DocView } from './doc-editor';
 
 /**
@@ -14,6 +15,9 @@ import type { DocView } from './doc-editor';
  * - selecting text shows a small bar over it: Comment, and for admins bold, italic, link, heading
  *   and number first (doc-editor runs those). The server checks the quote against the saved text,
  *   so typed changes save first.
+ * - a card whose passage was edited away sits beside, and jumps to, the heading it was under
+ *   (data-sd-heading), keeping its original quote;
+ * - your own comments' ⋯ menu: Edit (in place, Save/Cancel) and Delete (a one-line confirm).
  * The layout renders the page twice (desktop and phone shells), so everything is scoped
  * to its own [data-sd-root].
  */
@@ -39,10 +43,12 @@ function bind(root: HTMLElement, doc: DocView) {
 	const paintMine = () => doc.paint(activeId, false);
 
 	// 2. Cards beside their passages (wide screens). Each card goes as close to its anchor as the one above allows;
-	// a card whose passage is gone goes at the top.
+	// a card whose passage is gone goes beside the heading it was under, else at the top.
+	const headingFor = (card: HTMLElement) => card.dataset.sdHeading ? headingByText(root, card.dataset.sdHeading) : null;
 	const anchorTop = (card: HTMLElement) => {
-		const top = doc.threadTop(card.dataset.sdThread ?? '');
-		return top !== null && cardsBox ? top - cardsBox.getBoundingClientRect().top : 0;
+		if (!cardsBox) return 0;
+		const top = doc.threadTop(card.dataset.sdThread ?? '') ?? headingFor(card)?.getBoundingClientRect().top ?? null;
+		return top !== null ? top - cardsBox.getBoundingClientRect().top : 0;
 	};
 	function layout() {
 		if (!rail || !cardsBox) return;
@@ -101,7 +107,12 @@ function bind(root: HTMLElement, doc: DocView) {
 		paintMine();
 		layout();
 		if (!card) return;
-		if (scroll === 'text') doc.scrollToThread(id);
+		if (scroll === 'text') {
+			// Its passage is gone (edited away): go to the heading it was under.
+			const heading = card.classList.contains('loose') ? headingFor(card) : null;
+			if (heading) heading.scrollIntoView({ behavior: 'smooth', block: 'start' });
+			else doc.scrollToThread(id);
+		}
 		else if (scroll === 'card') card.scrollIntoView({ behavior: 'smooth', block: phone ? 'start' : 'nearest' });
 		stepLabel();
 	}
@@ -112,8 +123,68 @@ function bind(root: HTMLElement, doc: DocView) {
 		const goto = target.closest<HTMLElement>('[data-sd-goto]');
 		if (goto) { activate(goto.closest<HTMLElement>('[data-sd-thread]')!.dataset.sdThread!, 'text'); return; }
 		const card = target.closest<HTMLElement>('[data-sd-thread]');
-		if (card && !card.classList.contains('on') && !target.closest('form,button,textarea,a')) activate(card.dataset.sdThread!, 'text');
+		if (card && !card.classList.contains('on') && !target.closest('form,button,textarea,a,details')) activate(card.dataset.sdThread!, 'text');
 	});
+
+	// Your own comment's ⋯ menu: Edit swaps its text for a box (Save/Cancel); Delete asks once, in place.
+	const closeMenus = (except?: Element | null) => { for (const menu of root.querySelectorAll<HTMLDetailsElement>('[data-sd-cmenu][open]')) if (menu !== except) menu.open = false; };
+	function editing(item: HTMLElement, open: boolean) {
+		const form = item.querySelector<HTMLFormElement>('[data-sd-editform]');
+		if (!form) return;
+		const box = form.querySelector('textarea')!;
+		if (!open) box.value = box.defaultValue;
+		form.hidden = !open;
+		if (open) {
+			item.querySelector<HTMLFormElement>('[data-sd-delform]')?.setAttribute('hidden', '');
+			box.style.height = 'auto'; box.style.height = `${box.scrollHeight + 2}px`;
+			box.focus(); box.setSelectionRange(box.value.length, box.value.length);
+		} else item.querySelector<HTMLElement>('[data-sd-cmenu] summary')?.focus();
+		layout();
+	}
+	function deleting(item: HTMLElement, open: boolean) {
+		const form = item.querySelector<HTMLFormElement>('[data-sd-delform]');
+		if (!form) return;
+		form.hidden = !open;
+		if (open) { editing(item, false); form.querySelector<HTMLButtonElement>('button:not([type="button"])')?.focus(); }
+		else item.querySelector<HTMLElement>('[data-sd-cmenu] summary')?.focus();
+		layout();
+	}
+	root.addEventListener('click', (event) => {
+		const target = event.target as HTMLElement;
+		const item = target.closest<HTMLElement>('[data-sd-c]');
+		const card = target.closest<HTMLElement>('[data-sd-thread]');
+		closeMenus(target.closest('[data-sd-cmenu]'));
+		if (!item || !card) return;
+		const chosen = target.closest('[data-sd-edit],[data-sd-del]');
+		if (chosen) {
+			closeMenus();
+			if (!card.classList.contains('on')) activate(card.dataset.sdThread!, 'none');
+			if (chosen.matches('[data-sd-edit]')) editing(item, true); else deleting(item, true);
+		} else if (target.closest('[data-sd-edit-cancel]')) editing(item, false);
+		else if (target.closest('[data-sd-del-cancel]')) deleting(item, false);
+	});
+	root.addEventListener('keydown', (event) => {
+		if (event.key !== 'Escape') return;
+		const target = event.target as HTMLElement;
+		const menu = root.querySelector<HTMLDetailsElement>('[data-sd-cmenu][open]');
+		if (menu) { menu.open = false; menu.querySelector('summary')?.focus(); event.stopPropagation(); return; }
+		const item = target.closest<HTMLElement>('[data-sd-c]');
+		if (item && target.closest('[data-sd-editform]')) editing(item, false);
+		else if (item && target.closest('[data-sd-delform]')) deleting(item, false);
+	});
+	// Opening the menu with the keyboard puts focus on its first item; the arrow keys move between them.
+	for (const menu of root.querySelectorAll<HTMLDetailsElement>('[data-sd-cmenu]')) {
+		menu.addEventListener('toggle', () => { if (menu.open && menu.matches(':focus-within')) menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus(); });
+		menu.addEventListener('keydown', (event) => {
+			if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+			const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+			if (!menu.open || !items.length) return;
+			event.preventDefault();
+			const at = items.indexOf(document.activeElement as HTMLElement);
+			items[(at + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+		});
+	}
+	document.addEventListener('click', (event) => { if (!root.contains(event.target as Node)) closeMenus(); });
 
 	// Previous / next open comment.
 	const open = () => cards.filter((card) => card.dataset.sdStatus === 'open');

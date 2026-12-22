@@ -81,6 +81,12 @@ create table if not exists document_comments (
 );
 alter table document_comments add column if not exists version_id uuid references document_versions(id) on delete cascade;
 alter table document_comments alter column section_id drop not null;
+-- edited_at: when its author last edited the body (null = never; the card shows "(edited)").
+alter table document_comments add column if not exists edited_at timestamptz;
+-- anchor_heading: the nearest heading before a thread's passage when it was made ('' = not worked out
+-- yet: docThreads fills it in once, from the quote's place in the body or the old section's title), so a
+-- card whose words were edited away can still say where it was and jump there.
+alter table document_comments add column if not exists anchor_heading text not null default '';
 create index if not exists document_comments_section on document_comments (section_id, created_at);
 create index if not exists document_comments_version on document_comments (version_id, created_at);
 create index if not exists document_comments_parent on document_comments (parent_id);
