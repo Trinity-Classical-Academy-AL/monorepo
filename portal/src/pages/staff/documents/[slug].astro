@@ -23,7 +23,7 @@ const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
 const page = await loadDocReview(Astro, family);
 if (page instanceof Response) return page;
-const { csrf, admin, editable, commenting, doc, versions, version, draft, published, threads, counts, filter, href, confirm, toast, error, active, focus, recipients, visibilityOptions } = page;
+const { csrf, admin, me, editable, commenting, doc, versions, version, draft, published, threads, counts, filter, href, confirm, toast, error, active, focus, recipients, visibilityOptions } = page;
 // Back to the list of the area they're in: Admin's one list, or Teacher's review list.
 const home = documentsHome((Astro.locals.roles ?? family.roles) as string[], Astro.cookies.get(AREA_COOKIE)?.value);
 const STATUS = { draft: 'Draft', published: 'Published', archived: 'Archived' } as const;
@@ -63,7 +63,7 @@ const audience = visibilityLabel({ kind: 'page', audience: doc.audience });
 	) : (
 		<div class="sd-work sd-scope">
 			<DocPage title={doc.title} body={version.body} editable={editable} commenting={commenting} versionId={version.id} csrf={csrf}
-				threads={threads} filter={filter} counts={counts} href={href} active={active} focus={focus} />
+				threads={threads} filter={filter} counts={counts} href={href} active={active} focus={focus} me={me} admin={admin} />
 		</div>
 	)}
 	{editable && version && (

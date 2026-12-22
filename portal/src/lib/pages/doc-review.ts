@@ -2,7 +2,7 @@ import type { AstroGlobal } from 'astro';
 import { runActions, toastFrom } from '../actions.ts';
 import { csrfToken } from '../security.ts';
 import {
-	addDocComment, currentGuardian, deleteDocDraft, docBySlug, docVersions, docThreads,
+	addDocComment, currentGuardian, deleteDocComment, deleteDocDraft, editDocComment, docBySlug, docVersions, docThreads,
 	commentLock, publishDocVersion, setDocVersionLabel, saveDocDraft, setDocThreadStatus, startDocDraft,
 	documentRecipientCounts, notifyDocument, portalOrigin, setDocAudience, VISIBILITY_OPTIONS,
 } from '@tca/school';
@@ -20,7 +20,8 @@ import { emailedParam, emailedToast } from './documents.ts';
  * Every version is the same page (DocPage): one Markdown body. On a draft, admins write in place:
  * it autosaves the whole body and the numbering choice (`save-doc`, JSON).
  * Every change below is checked on the server; staff get 403 for admin actions. Comments
- * (new, reply, resolve, reopen) work on the draft only; published and archived versions are
+ * (new, reply, resolve, reopen, edit, delete) work on the draft only; a comment's author edits or deletes
+ * it (from the card's ⋯ menu), and admins may delete any; published and archived versions are
  * a clean read-only view with no comments loaded.
  */
 export async function loadDocReview(Astro: AstroGlobal, family: NonNullable<AstroGlobal['locals']['family']>) {
@@ -41,6 +42,8 @@ export async function loadDocReview(Astro: AstroGlobal, family: NonNullable<Astr
 	const own = (form: FormData) => { const id = String(form.get('version') ?? ''); return versions0.some((item) => item.id === id) ? id : ''; };
 	// Comments are for drafts only: a comment action naming a published or archived version is refused
 	// here, and again in school-docs (addDocComment, setDocThreadStatus) for anything that gets past this.
+	// Where a comment action returns to: the rail's filter as it was (`back`), on this document only.
+	const back = (form: FormData) => { const value = String(form.get('back') ?? ''); return value.startsWith(`${root}?`) ? value : at(own(form)); };
 	const draftOnly = (form: FormData) => { const lock = commentLock(versions0.find((item) => item.id === own(form))?.status); return lock ? { error: lock, status: 409 } : null; };
 
 	// The editor's autosave answers with JSON instead of a redirect.
@@ -99,14 +102,24 @@ export async function loadDocReview(Astro: AstroGlobal, family: NonNullable<Astr
 			});
 			return outcome.ok ? { redirect: `${at(own(form))}&commented=1&thread=${outcome.threadId}` } : { error: outcome.error, fields: outcome.fields };
 		},
+		'edit-comment': async (form) => {
+			const locked = draftOnly(form);
+			if (locked) return locked;
+			const outcome = await editDocComment({ id: String(form.get('id') ?? ''), versionId: own(form), body: String(form.get('body') ?? ''), by: email });
+			return outcome.ok ? { redirect: `${back(form)}&edited=1&thread=${outcome.threadId}` } : { error: outcome.error, fields: outcome.fields, status: outcome.fields ? 400 : 403 };
+		},
+		'delete-comment': async (form) => {
+			const locked = draftOnly(form);
+			if (locked) return locked;
+			const outcome = await deleteDocComment({ id: String(form.get('id') ?? ''), versionId: own(form), by: email, admin });
+			return outcome.ok ? { redirect: `${back(form)}&deleted=1${outcome.threadId ? `&thread=${outcome.threadId}` : ''}` } : { error: outcome.error, status: 403 };
+		},
 		'thread-status': async (form) => {
 			const locked = draftOnly(form);
 			if (locked) return locked;
 			const status = form.get('status') === 'resolved' ? 'resolved' : 'open';
 			const outcome = await setDocThreadStatus(String(form.get('id') ?? ''), status, email);
-			const back = String(form.get('back') ?? '');
-			const target = back.startsWith(`${root}?`) ? back : at(own(form));
-			return outcome.ok ? { redirect: `${target}&${status === 'resolved' ? 'resolved' : 'reopened'}=1` } : { error: outcome.error };
+			return outcome.ok ? { redirect: `${back(form)}&${status === 'resolved' ? 'resolved' : 'reopened'}=1` } : { error: outcome.error };
 		},
 	});
 	if (saved) return saved as Response;
@@ -136,7 +149,7 @@ export async function loadDocReview(Astro: AstroGlobal, family: NonNullable<Astr
 	const toast = toastFrom(Astro.url, {
 		started: 'New draft started.', labeled: 'Label saved.', visible: 'Saved. No one is emailed.',
 		published: (_value, url) => `Published. Readers now see this version.${url.searchParams.has('emailed') ? emailedToast(url.searchParams.get('emailed')) : ''}`, discarded: 'Draft deleted.',
-		commented: 'Comment added.', resolved: 'Comment resolved.', reopened: 'Comment reopened.',
+		commented: 'Comment added.', edited: 'Comment edited.', deleted: 'Comment deleted.', resolved: 'Comment resolved.', reopened: 'Comment reopened.',
 	});
 	const confirmParam = params.get('confirm') ?? '';
 	// The publish confirm's opt-in email shows its exact reach. The confirm is rendered (hidden) on every
@@ -144,7 +157,7 @@ export async function loadDocReview(Astro: AstroGlobal, family: NonNullable<Astr
 	const recipients = editable ? await documentRecipientCounts('page') : null;
 	return {
 		recipients, visibilityOptions: VISIBILITY_OPTIONS.page,
-		family, csrf, admin, editable, commenting, doc, versions, version, draft, published, threads, counts, filter,
+		family, csrf, admin, me: email, editable, commenting, doc, versions, version, draft, published, threads, counts, filter,
 		href, confirm: confirmParam, toast, error: result.error, active: params.get('thread') ?? '', focus: params.get('at') ?? '',
 	};
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { db, dbReady, type Sql } from './db.ts';
 import type { Result } from './result.ts';
-import { docPlainText, docRevision, findQuote, normalizeSpace, quoteIndexes, renderMarkdown, renumberMarkdown, slugify } from './doc-text.ts';
+import { docPlainText, docRevision, findQuote, headingLocator, normalizeSpace, quoteIndexes, renderMarkdown, renumberMarkdown, slugify } from './doc-text.ts';
 import { pageAudience, type PageAudience } from './document-access.ts';
 
 /**
@@ -26,6 +26,10 @@ export type DocComment = {
 	id: string; versionId: string; parentId: string; authorName: string; authorEmail: string; body: string;
 	quote: string; quoteOccurrence: number | null;
 	status: 'open' | 'resolved'; resolvedBy: string; resolvedAt: string; source: string; createdAt: string;
+	/** When its author last edited it ('' = never). */
+	editedAt: string;
+	/** The heading the thread's passage sat under (threads only; '' when unknown). */
+	anchorHeading: string;
 };
 /** A thread with its replies. `anchored`: its quote is still found in the document's text. */
 export type DocThread = DocComment & { replies: DocComment[]; anchored: boolean };
@@ -50,7 +54,8 @@ const comment = (row: Record<string, unknown>): DocComment => ({
 	authorName: String(row.author_name ?? ''), authorEmail: String(row.author_email ?? ''), body: String(row.body ?? ''),
 	quote: String(row.quote ?? ''), quoteOccurrence: row.quote_occurrence == null ? null : Number(row.quote_occurrence),
 	status: row.status === 'resolved' ? 'resolved' : 'open', resolvedBy: String(row.resolved_by ?? ''), resolvedAt: iso(row.resolved_at),
-	source: String(row.source ?? 'portal'), createdAt: iso(row.created_at),
+	source: String(row.source ?? 'portal'), createdAt: iso(row.created_at), editedAt: iso(row.edited_at),
+	anchorHeading: String(row.anchor_heading ?? ''),
 });
 
 /** "v3": how a version is named everywhere. */
@@ -408,7 +413,8 @@ export async function docThreads(versionId: string, status: 'open' | 'resolved' 
 	const [target] = await db()`select body_markdown from document_versions where id = ${versionId}`;
 	if (!target) return [];
 	const rows = await db()`select * from document_comments where version_id = ${versionId} order by created_at`;
-	const text = docPlainText(String(target.body_markdown ?? ''));
+	const body = String(target.body_markdown ?? '');
+	const text = docPlainText(body);
 	const threads = new Map<string, DocThread & { at: number }>();
 	for (const row of rows) {
 		if (row.parent_id) continue;
@@ -417,10 +423,35 @@ export async function docThreads(versionId: string, status: 'open' | 'resolved' 
 		threads.set(item.id, { ...item, replies: [], anchored: at >= 0, at });
 	}
 	for (const row of rows) if (row.parent_id) threads.get(String(row.parent_id))?.replies.push(comment(row));
+	await fillAnchorHeadings(body, [...threads.values()], rows);
 	return [...threads.values()]
 		.filter((thread) => status === 'all' || thread.status === status)
 		.sort((a, b) => a.at - b.at || a.createdAt.localeCompare(b.createdAt))
 		.map(({ at, ...thread }) => thread);
+}
+
+/**
+ * Threads made before anchor_heading existed (or whose heading couldn't be told) get one, once: the
+ * heading above their passage in the body, else the title of the section the comment was first made on
+ * (section_id, from before documents were one body). Only empty ones are worked out and written, so
+ * after the first read this costs nothing. `threads` are changed in place.
+ */
+async function fillAnchorHeadings(body: string, threads: (DocThread & { at: number })[], rows: Record<string, unknown>[]): Promise<void> {
+	const missing = threads.filter((thread) => !thread.anchorHeading);
+	if (!missing.length) return;
+	const sql = db();
+	const locator = missing.some((thread) => thread.at >= 0) ? headingLocator(body) : null;
+	const sectionOf = new Map(rows.filter((row) => !row.parent_id && row.section_id).map((row) => [String(row.id), String(row.section_id)]));
+	const sectionIds = [...new Set(missing.map((thread) => sectionOf.get(thread.id)).filter((id): id is string => Boolean(id)))];
+	const titles = new Map(sectionIds.length
+		? (await sql`select id, title from document_sections where id in ${sql(sectionIds)}`).map((row) => [String(row.id), String(row.title ?? '').trim()])
+		: []);
+	for (const thread of missing) {
+		const heading = (thread.at >= 0 && locator ? locator.at(thread.at) : '') || titles.get(sectionOf.get(thread.id) ?? '') || '';
+		if (!heading) continue;
+		thread.anchorHeading = heading.slice(0, 200);
+		await sql`update document_comments set anchor_heading = ${thread.anchorHeading} where id = ${thread.id} and anchor_heading = ''`;
+	}
 }
 
 /**
@@ -456,15 +487,18 @@ export async function addDocComment(input: { versionId: string; parentId?: strin
 	}
 	const quote = parentId ? '' : clip(input.quote, 1000).replace(/\s+/g, ' ');
 	let occurrence: number | null = null;
+	let heading = '';
 	if (quote) {
-		const found = quoteIndexes(docPlainText(String(target.body_markdown ?? '')), quote);
+		const locator = headingLocator(String(target.body_markdown ?? ''));
+		const found = quoteIndexes(locator.text, quote);
 		if (!found.length) return { ok: false, error: 'That passage has changed. Select it again.' };
 		const asked = input.occurrence == null ? NaN : Math.trunc(Number(input.occurrence));
 		occurrence = asked >= 0 && asked < found.length ? asked : found.length === 1 ? 0 : null;
+		heading = locator.at(found[occurrence ?? 0]).slice(0, 200);
 	}
 	const id = randomUUID();
-	await sql`insert into document_comments (id, version_id, parent_id, author_name, author_email, body, quote, quote_occurrence)
-		values (${id}, ${input.versionId}, ${parentId}, ${clip(input.author.name, 120)}, ${clip(input.author.email, 200).toLowerCase()}, ${body}, ${quote}, ${occurrence})`;
+	await sql`insert into document_comments (id, version_id, parent_id, author_name, author_email, body, quote, quote_occurrence, anchor_heading)
+		values (${id}, ${input.versionId}, ${parentId}, ${clip(input.author.name, 120)}, ${clip(input.author.email, 200).toLowerCase()}, ${body}, ${quote}, ${occurrence}, ${heading})`;
 	if (parentId) await sql`update document_comments set status = 'open', resolved_by = '', resolved_at = null where id = ${parentId} and status = 'resolved'`;
 	return { ok: true, id, threadId: parentId ?? id };
 }
@@ -482,6 +516,56 @@ export async function setDocThreadStatus(id: string, status: 'open' | 'resolved'
 		from document_versions e
 		where c.id = ${id} and c.parent_id is null and e.id = c.version_id and e.status = 'draft' returning c.id`;
 	return rows.length ? { ok: true } : { ok: false, error: 'That thread can’t be changed.' };
+}
+
+/** The comment, its version's status and its thread, for edit and delete. Null when it isn't on that version. */
+async function commentFor(id: string, versionId: string) {
+	if (!UUID.test(id) || !UUID.test(versionId)) return null;
+	const [row] = await db()`select c.id, c.parent_id, c.author_email, c.body, e.status from document_comments c join document_versions e on e.id = c.version_id
+		where c.id = ${id} and c.version_id = ${versionId}`;
+	return row ? { id: String(row.id), parentId: row.parent_id ? String(row.parent_id) : '', authorEmail: String(row.author_email ?? ''), body: String(row.body ?? ''), status: String(row.status) } : null;
+}
+const sameEmail = (a: string, b: string) => Boolean(a.trim()) && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** May this person edit the comment? Its author only. */
+export const canEditDocComment = (item: Pick<DocComment, 'authorEmail'>, by: string) => sameEmail(item.authorEmail, by);
+/** May this person delete the comment? Its author, or an admin. */
+export const canDeleteDocComment = (item: Pick<DocComment, 'authorEmail'>, by: string, admin: boolean) => admin || sameEmail(item.authorEmail, by);
+
+/**
+ * Change a comment's (or reply's) text: its author only, on a draft only (`commentLock`), checked
+ * like a new comment (not empty, at most 5000 characters). Marks it edited; the same text changes nothing.
+ */
+export async function editDocComment(input: { id: string; versionId: string; body: string; by: string }): Promise<Result<{ threadId: string }>> {
+	await docsReady();
+	const body = clip(input.body, 5000);
+	if (!body) return { ok: false, error: 'Write a comment first.', fields: { body: 'Required' } };
+	const found = await commentFor(input.id, input.versionId);
+	if (!found) return { ok: false, error: 'That comment is gone.' };
+	const locked = commentLock(found.status);
+	if (locked) return { ok: false, error: locked };
+	if (!canEditDocComment(found, input.by)) return { ok: false, error: 'Only the person who wrote a comment can edit it.' };
+	const threadId = found.parentId || found.id;
+	if (body === found.body) return { ok: true, threadId };
+	const rows = await db()`update document_comments c set body = ${body}, edited_at = now() from document_versions e
+		where c.id = ${found.id} and lower(c.author_email) = ${input.by.trim().toLowerCase()} and e.id = c.version_id and e.status = 'draft' returning c.id`;
+	return rows.length ? { ok: true, threadId } : { ok: false, error: 'That comment can’t be changed.' };
+}
+
+/**
+ * Delete a comment: its author, or an admin; on a draft only (`commentLock`). A thread goes with its
+ * replies (on delete cascade); a reply goes alone. `threadId`: the thread a deleted reply was in ('' for a thread).
+ */
+export async function deleteDocComment(input: { id: string; versionId: string; by: string; admin: boolean }): Promise<Result<{ threadId: string }>> {
+	await docsReady();
+	const found = await commentFor(input.id, input.versionId);
+	if (!found) return { ok: false, error: 'That comment is gone.' };
+	const locked = commentLock(found.status);
+	if (locked) return { ok: false, error: locked };
+	if (!canDeleteDocComment(found, input.by, input.admin)) return { ok: false, error: 'Only the person who wrote a comment, or an admin, can delete it.' };
+	const rows = await db()`delete from document_comments c using document_versions e
+		where c.id = ${found.id} and e.id = c.version_id and e.status = 'draft' returning c.id`;
+	return rows.length ? { ok: true, threadId: found.parentId } : { ok: false, error: 'That comment can’t be deleted.' };
 }
 
 /**
