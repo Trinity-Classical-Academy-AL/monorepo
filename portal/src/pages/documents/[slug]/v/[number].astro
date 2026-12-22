@@ -21,7 +21,7 @@ if (!family) {
 }
 const roles = (family ? Astro.locals.roles ?? family.roles : []) as string[];
 if (!found || !canSee({ kind: 'page', audience: found.doc.audience }, family ? { id: family.id, roles } : null)) return new Response(null, { status: 404 });
-const { doc, version, sections } = found;
+const { doc, version } = found;
 const back = family && resolveArea(navSections({ roles }), '/documents', Astro.cookies.get(AREA_COOKIE)?.value) === 'admin' ? '/admin/documents' : '/documents';
 ---
-<DocReader doc={doc} version={version} sections={sections} family={family} staff={false} back={back} past />
+<DocReader doc={doc} version={version} family={family} staff={false} back={back} past />

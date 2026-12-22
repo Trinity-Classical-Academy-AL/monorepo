@@ -5,8 +5,7 @@ import ConfirmDialog from '../../../components/ui/ConfirmDialog.astro';
 import Toast from '../../../components/ui/Toast.astro';
 import PortalLayout from '../../../layouts/PortalLayout.astro';
 import { RouteTabs } from '../../../components/RouteTabs.tsx';
-import DocText from '../../../components/pages/docs/DocText.astro';
-import CommentRail from '../../../components/pages/docs/CommentRail.astro';
+import DocPage from '../../../components/pages/docs/DocPage.astro';
 import PublishEmail from '../../../components/pages/documents/PublishEmail.astro';
 import { publishSentence, visibilityLabel, ADMINS_SEE_EVERYTHING } from '@tca/school/document-access';
 import { formatChicago, versionName } from '@tca/school';
@@ -14,81 +13,57 @@ import { loadDocReview } from '../../../lib/pages/doc-review.ts';
 import { AREA_COOKIE, documentsHome } from '../../../lib/nav.ts';
 
 /**
- * One document's review workspace: the version as continuous text with comments in a
- * rail beside it (select text to comment). Tabs switch versions. Admins edit draft
- * sections in place, start a new draft and publish. Only a draft takes comments:
- * published and archived versions read clean, with a way to the open draft (or to start one). Only a draft takes comments:
- * published and archived versions read clean, with a way to the open draft (or to start one).
+ * One document's review workspace: every version is the same page (DocPage), with the version tabs
+ * above it. A draft has its comments beside it, and admins write in it in place (it saves itself).
+ * The header: Publish on a draft (or New draft when none is open), then admins' ⋯ menu: the version's
+ * date, Who can see it, Add/Edit label, Delete draft. Each opens a dialog below.
  */
 export const prerender = false;
 const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
 const page = await loadDocReview(Astro, family);
 if (page instanceof Response) return page;
-const { csrf, admin, editable, commenting, doc, versions, version, draft, published, sections, threads, counts, filter, changes, removed, href, edit, editingSection, confirm, toast, error, active, focus, labeling, recipients, visibilityOptions } = page;
+const { csrf, admin, editable, commenting, doc, versions, version, draft, published, threads, counts, filter, href, confirm, toast, error, active, focus, recipients, visibilityOptions } = page;
 // Back to the list of the area they're in: Admin's one list, or Teacher's review list.
 const home = documentsHome((Astro.locals.roles ?? family.roles) as string[], Astro.cookies.get(AREA_COOKIE)?.value);
 const STATUS = { draft: 'Draft', published: 'Published', archived: 'Archived' } as const;
-// One line about the open version: number, when, where it came from; the optional label after.
-const source = version?.createdFromId ? versions.find((item) => item.id === version.createdFromId) : null;
-const when = !version ? '' : version.status === 'draft' ? `Started ${formatChicago(version.createdAt)}` : `Published ${formatChicago(version.publishedAt)}`;
+// The ⋯ menu's quiet first line; the version tab's tooltip has the time too.
+const when = (item: { status: string; createdAt: string; publishedAt: string }, time = false) =>
+	item.status === 'draft' ? `Started ${formatChicago(item.createdAt, time)}` : `Published ${formatChicago(item.publishedAt, time)}`;
+const audience = visibilityLabel({ kind: 'page', audience: doc.audience });
 ---
 <PortalLayout title={`${doc.title} — TCA Portal`} current="/staff/documents" roles={family.roles} name={family.name} email={family.email}>
 	{toast && <Toast>{toast}</Toast>}
 	<PageHeader>
 		<div><a class="back" href={home}>Documents</a><h1>{doc.title}</h1></div>
 		<Fragment slot="actions">
-			{editable && <a class="btn btn-g btn-sm" href={href({ confirm: 'delete-draft' })}>Delete draft</a>}
-			{admin && !draft && !version && <form method="post"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="start-draft" /><button class="btn btn-s btn-sm" data-busy="Starting…">New draft</button></form>}
-			{editable && <a class="btn btn-s btn-sm" href={`${href({ edit: 'new' })}#s-new`}>Add section</a>}
 			{editable && <a class="btn btn-p btn-sm" href={href({ confirm: 'publish' })}>Publish</a>}
+			{admin && !draft && <form method="post"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="start-draft" /><button class="btn btn-p btn-sm" data-busy="Starting…">New draft</button></form>}
+			{admin && version && (
+				<details class="del-menu del-down sd-menu" data-doc-menu>
+					<summary class="btn btn-g btn-sm" aria-label="More actions" title="More actions">⋯</summary>
+					<div class="del-pop" role="menu">
+						<p class="sd-menu-when">{when(version)}</p>
+						<a role="menuitem" href={href({ confirm: 'visibility' })}>Who can see it: {audience}</a>
+						<a role="menuitem" href={href({ confirm: 'label' })}>{version.label ? 'Edit label' : 'Add label'}</a>
+						{editable && <a role="menuitem" class="del-all" href={href({ confirm: 'delete-draft' })}>Delete draft</a>}
+					</div>
+				</details>
+			)}
 		</Fragment>
-		{versions.length > 0 && <RouteTabs slot="tabs" client:load label="Versions" tabs={versions.map((item) => ({ href: `/staff/documents/${doc.slug}?version=${item.id}`, label: `${STATUS[item.status]} · ${versionName(item)}${item.label ? ` · ${item.label}` : ''}`, current: item.id === version?.id }))} />}
+		{version && (
+			<Fragment slot="tabs">
+				<RouteTabs client:load label="Versions" tabs={versions.map((item) => ({ href: `/staff/documents/${doc.slug}?version=${item.id}`, label: `${STATUS[item.status]} · ${versionName(item)}${item.label ? ` · ${item.label}` : ''}`, title: when(item, true), current: item.id === version.id }))} />
+			</Fragment>
+		)}
 	</PageHeader>
 	{error && <p class="alert alert-err" role="alert">{error}</p>}
 	{!version ? (
 		<EmptyState><p class="h3">No versions yet</p><p class="mute">{admin ? 'Start a draft to write the first version.' : 'An admin can start one.'}</p></EmptyState>
 	) : (
-		<div class="sd-work sd-scope" data-sd-root={commenting ? '' : undefined} data-sd-active={commenting ? active || undefined : undefined} data-sd-focus={commenting ? focus || undefined : undefined}>
-			{labeling ? (
-				<form method="post" class="sd-vline sd-vform">
-					<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="label" /><input type="hidden" name="version" value={version.id} />
-					<span>{versionName(version)} label</span>
-					<input class="sd-input" name="label" value={version.label} maxlength="80" placeholder="e.g. 2026–27 School Year" aria-label="Label" autofocus />
-					<button class="sd-btn sd-primary" data-busy="Saving…">Save</button><a class="sd-btn" href={href()}>Cancel</a>
-				</form>
-			) : (
-				<p class="sd-vline">
-					<span>{versionName(version)}</span><span>{when}</span>{source && <span>From {versionName(source)}</span>}
-					{version.label && <span class="sd-vlabel">{version.label}</span>}
-					{admin && <a class="sd-act" href={href({ label: '1' })}>{version.label ? 'Edit label' : 'Add label'}</a>}
-					<span data-doc-visibility>{visibilityLabel({ kind: 'page', audience: doc.audience })}</span>
-					{admin && <a class="sd-act" href={href({ confirm: 'visibility' })}>Who can see it</a>}
-				</p>
-			)}
-			{!commenting && (
-				<div class="sd-lock" data-sd-lock>
-					<p>{version.status === 'published' ? 'This is the published version. It’s read-only.' : 'This version is archived. It’s read-only.'} Comments go on a draft.</p>
-					{draft ? (
-						<a class="btn btn-p btn-sm" href={`/staff/documents/${doc.slug}?version=${draft.id}`}>Switch to the open draft</a>
-					) : admin ? (
-						<form method="post"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="start-draft" /><button class="btn btn-p btn-sm" data-busy="Starting…">Start new draft</button></form>
-					) : (
-						<span class="mute">An admin can start a new draft.</span>
-					)}
-				</div>
-			)}
-			{removed.length > 0 && <p class="sd-note">Removed since {published && versionName(published)}: {removed.map((item) => item.title).join(', ')}</p>}
-			<div class={commenting ? 'sd-grid' : 'sd-grid sd-solo'}>
-				<div class="sd-col">
-					{sections.length === 0 && !edit ? (
-						<EmptyState><p class="h3">No sections yet</p>{editable && <a class="btn btn-p btn-sm" href={`${href({ edit: 'new' })}#s-new`}>Add section</a>}</EmptyState>
-					) : (
-						<DocText title={doc.title} meta={[]} sections={sections} review={{ href, editable, changes, versionId: version.id, csrf, edit }} />
-					)}
-				</div>
-				{commenting && <CommentRail threads={threads} filter={filter} counts={counts} csrf={csrf} versionId={version.id} readOnly={false} href={href} />}
-			</div>
+		<div class="sd-work sd-scope">
+			<DocPage title={doc.title} body={version.body} editable={editable} commenting={commenting} versionId={version.id} csrf={csrf}
+				threads={threads} filter={filter} counts={counts} href={href} active={active} focus={focus} />
 		</div>
 	)}
 	{editable && version && (
@@ -101,6 +76,16 @@ const when = !version ? '' : version.status === 'draft' ? `Started ${formatChica
 				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="publish" /><input type="hidden" name="version" value={version.id} />
 				{recipients && <PublishEmail kind="page" counts={recipients} audience={doc.audience} />}
 				<div class="acts"><a class="btn btn-s" href={href()}>Cancel</a><button class="btn btn-p" data-busy="Publishing…">Publish</button></div>
+			</form>
+		</ConfirmDialog>
+	)}
+	{admin && version && (
+		<ConfirmDialog slot="overlay" overlay={{ hidden: confirm !== 'label' }} dialog={{ class: 'dlg sd-dlg', role: 'dialog', 'aria-label': 'Label' }} openUrl={href({ confirm: 'label' })} closeUrl={href()}>
+			<h2 class="h2">{version.label ? 'Edit the' : 'Add a'} label for {versionName(version)}</h2>
+			<form method="post">
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="label" /><input type="hidden" name="version" value={version.id} />
+				<label class="field"><span class="lbl">Label</span><input class="inp" name="label" value={version.label} maxlength="80" placeholder="e.g. 2026–27 School Year" /><span class="hint">Shown on the version’s tab and to readers. Leave it empty for none.</span></label>
+				<div class="acts"><a class="btn btn-s" href={href()}>Cancel</a><button class="btn btn-p" data-busy="Saving…">Save</button></div>
 			</form>
 		</ConfirmDialog>
 	)}
@@ -123,20 +108,10 @@ const when = !version ? '' : version.status === 'draft' ? `Started ${formatChica
 	{editable && version && (
 		<ConfirmDialog slot="overlay" overlay={{ hidden: confirm !== 'delete-draft' }} dialog={{ class: 'dlg sd-dlg', role: 'alertdialog' }} openUrl={href({ confirm: 'delete-draft' })} closeUrl={href()}>
 			<h2 class="h2">Delete this draft?</h2>
-			<p class="soft">Its sections and comments are deleted. The published version doesn’t change.</p>
+			<p class="soft">Its text and comments are deleted. The published version doesn’t change.</p>
 			<form method="post">
 				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="delete-draft" /><input type="hidden" name="version" value={version.id} />
 				<div class="acts"><a class="btn btn-s" href={href()}>Cancel</a><button class="btn btn-d">Delete draft</button></div>
-			</form>
-		</ConfirmDialog>
-	)}
-	{editable && version && editingSection && (
-		<ConfirmDialog slot="overlay" overlay={{ hidden: confirm !== 'delete-section' }} dialog={{ class: 'dlg sd-dlg', role: 'alertdialog' }} openUrl={href({ edit: editingSection.id, confirm: 'delete-section' })} closeUrl={href({ edit: editingSection.id })}>
-			<h2 class="h2">Delete “{editingSection.title}”?</h2>
-			<p class="soft">It’s removed from this draft with its comments. The published version doesn’t change.</p>
-			<form method="post">
-				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="delete-section" /><input type="hidden" name="version" value={version.id} /><input type="hidden" name="id" value={editingSection.id} />
-				<div class="acts"><a class="btn btn-s" href={href({ edit: editingSection.id })}>Cancel</a><button class="btn btn-d">Delete section</button></div>
 			</form>
 		</ConfirmDialog>
 	)}

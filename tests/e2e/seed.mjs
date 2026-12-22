@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 process.env.ADMISSIONS_STORE = 'file';
 process.env.FAMILY_SESSION_SECRET ||= 'ci-family-secret';
 
-const { db, dbReady, hashPassword, issueFamilySession, saveSchoolDocument, saveSchoolForm, addTourSlot, schoolYearOf, createDoc, saveDocSection, publishDocVersion, startDocDraft, addDocComment, docSections, setDocVersionLabel } = await import('@tca/school');
+const { db, dbReady, hashPassword, issueFamilySession, saveSchoolDocument, saveSchoolForm, addTourSlot, schoolYearOf, createDoc, saveDocDraft, publishDocVersion, startDocDraft, addDocComment, setDocVersionLabel } = await import('@tca/school');
 await dbReady();
 
 const stamp = Date.now();
@@ -94,10 +94,10 @@ if (!handbook.ok) throw new Error(handbook.error);
 async function published(title, audience, note = '') {
 	const doc = await createDoc({ title, description: '', audience, by: office.email });
 	if (!doc.ok) throw new Error(doc.error);
-	const section = await saveDocSection({ versionId: doc.versionId, title: 'Welcome', body: `${title}: the first section.`, by: office.email });
-	if (!section.ok) throw new Error(section.error);
+	const saved = await saveDocDraft({ versionId: doc.versionId, body: `# Welcome\n\n${title}: the first section.`, by: office.email });
+	if (!saved.ok) throw new Error(saved.error);
 	// A staff comment left while it was a draft: it must never reach readers or the published view.
-	if (note && !(await addDocComment({ sectionId: section.id, body: note, quote: 'the first section', author: { name: 'Office', email: office.email } })).ok) throw new Error('comment');
+	if (note && !(await addDocComment({ versionId: doc.versionId, body: note, quote: 'the first section', author: { name: 'Office', email: office.email } })).ok) throw new Error('comment');
 	const live = await publishDocVersion(doc.versionId, office.email);
 	if (!live.ok) throw new Error(live.error);
 	return doc;
@@ -127,8 +127,8 @@ for (const item of [publicFile, publicDraftFile, staffFile]) if (!item.ok) throw
 async function draftWith(title, audience) {
 	const doc = await createDoc({ title, description: '', audience, by: office.email });
 	if (!doc.ok) throw new Error(doc.error);
-	const section = await saveDocSection({ versionId: doc.versionId, title: 'Welcome', body: `${title}: the first section.`, by: office.email });
-	if (!section.ok) throw new Error(section.error);
+	const saved = await saveDocDraft({ versionId: doc.versionId, body: `# Welcome\n\n${title}: the first section.`, by: office.email });
+	if (!saved.ok) throw new Error(saved.error);
 	return doc;
 }
 // Previous years (documents-previous-years): the Public Student Handbook (/handbook points here) published
@@ -140,10 +140,8 @@ async function years(title, audience, labels, note) {
 	let versionId = doc.versionId;
 	const write = async (label, body) => {
 		await setDocVersionLabel(versionId, label);
-		const [existing] = await docSections(versionId);
-		const section = await saveDocSection({ versionId, id: existing?.id, title: 'Welcome', body, by: office.email });
-		if (!section.ok) throw new Error(section.error);
-		return section;
+		const saved = await saveDocDraft({ versionId, body: `# Welcome\n\n${body}`, by: office.email });
+		if (!saved.ok) throw new Error(saved.error);
 	};
 	for (const [index, label] of labels.entries()) {
 		if (index) {
@@ -159,8 +157,8 @@ async function years(title, audience, labels, note) {
 		const next = await startDocDraft(doc.id, office.email);
 		if (!next.ok) throw new Error(next.error);
 		versionId = next.id;
-		const section = await write('2027–28 School Year', `${title}: the next year's draft text.`);
-		if (!(await addDocComment({ sectionId: section.id, body: note, quote: 'draft text', author: { name: 'Office', email: office.email } })).ok) throw new Error('comment');
+		await write('2027–28 School Year', `${title}: the next year's draft text.`);
+		if (!(await addDocComment({ versionId, body: note, quote: 'draft text', author: { name: 'Office', email: office.email } })).ok) throw new Error('comment');
 	}
 	return doc;
 }

@@ -2,11 +2,12 @@
 import { type DocThread } from '@tca/school';
 
 /**
- * Comments beside the document (Google Docs style). On a wide screen the cards sit
- * next to the passage they quote (scripts/doc-review.ts lines them up); on a phone the
- * rail is a side sheet opened from the Comments button. The composer is filled in by
- * selecting text in the document. Only a draft shows the rail: published and archived
- * versions take no comments (school-docs commentLock).
+ * Comments beside a draft (Google Docs style). On a wide screen the cards sit next to the passage
+ * they quote (scripts/doc-review.ts lines them up); on a phone the rail is a side sheet. The header
+ * steps through open comments (↑/↓) and shows or hides resolved ones (`filter=all`). On a wide screen
+ * the rail always shows; on a phone it is a side sheet the Comments button opens and × closes. Selecting text in the document opens the composer.
+ * The active card shows Resolve/Reopen and a reply box. Only a draft shows the rail: published and
+ * archived versions take no comments (school-docs commentLock).
  */
 interface Props {
 	threads: DocThread[];
@@ -14,10 +15,9 @@ interface Props {
 	counts: { open: number; resolved: number };
 	csrf: string;
 	versionId: string;
-	readOnly: boolean;
 	href: (extra?: Record<string, string>) => string;
 }
-const { threads, filter, counts, csrf, versionId, readOnly, href } = Astro.props;
+const { threads, filter, counts, csrf, versionId, href } = Astro.props;
 const who = (item: { authorName: string; authorEmail: string }) => item.authorName || item.authorEmail || 'Someone';
 const back = href(filter !== 'open' ? { filter } : {});
 // "Nov 27" (this year) or "Nov 27, 2025"; the full time is in the title attribute.
@@ -27,58 +27,50 @@ const when = (iso: string) => {
 	return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', ...(date.getFullYear() === thisYear ? {} : { year: 'numeric' }), timeZone: 'America/Chicago' }).format(date);
 };
 const full = (iso: string) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Chicago' }).format(new Date(iso));
+const hidden = (fields: Record<string, string>) => Object.entries({ csrf, version: versionId, ...fields });
 ---
 <aside class="sd-rail" data-sd-rail aria-label="Comments">
 	<div class="sd-rail-h">
-		<h2 class="sd-rail-t">Comments</h2>
-		{counts.open > 0 && filter !== 'resolved' && <span class="sd-step"><button type="button" class="sd-act sd-ic" data-sd-step="-1" aria-label="Previous open comment" title="Previous">↑</button><span class="sd-step-n" data-sd-step-n></span><button type="button" class="sd-act sd-ic" data-sd-step="1" aria-label="Next open comment" title="Next">↓</button></span>}
-		<button type="button" class="sd-act sd-ic sd-x" data-sd-rail-close aria-label="Close comments">×</button>
+		<span class="sd-rail-t" data-sd-step-n>Comments</span>
+		{counts.open > 0 && <>
+			<button type="button" class="sd-act sd-ic" data-sd-step="-1" aria-label="Previous open comment" title="Previous">↑</button>
+			<button type="button" class="sd-act sd-ic" data-sd-step="1" aria-label="Next open comment" title="Next">↓</button>
+		</>}
+		{(counts.resolved > 0 || filter !== 'open') && <a class="sd-act sd-shown" href={filter === 'open' ? href({ filter: 'all' }) : href()}>{filter === 'open' ? `Show ${counts.resolved} resolved` : 'Hide resolved'}</a>}
+		<button type="button" class="sd-act sd-ic sd-x" data-sd-rail-close aria-label="Hide comments" title="Hide comments">×</button>
 	</div>
-	<nav class="sd-filter" aria-label="Show comments">
-		<a class:list={[filter === 'open' && 'on']} href={href()} aria-current={filter === 'open' ? 'true' : undefined}>Open{counts.open > 0 && <span>{counts.open}</span>}</a>
-		<a class:list={[filter === 'resolved' && 'on']} href={href({ filter: 'resolved' })} aria-current={filter === 'resolved' ? 'true' : undefined}>Resolved{counts.resolved > 0 && <span>{counts.resolved}</span>}</a>
-		<a class:list={[filter === 'all' && 'on']} href={href({ filter: 'all' })} aria-current={filter === 'all' ? 'true' : undefined}>All</a>
-	</nav>
+	{threads.length === 0 && <p class="sd-none">Select text in the document to comment.</p>}
 	<div class="sd-cards" data-sd-cards>
-		{!readOnly && <div class="sd-card sd-compose" data-sd-composer hidden>
-			<form method="post" id="sd-compose-f">
-				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="comment" /><input type="hidden" name="version" value={versionId} />
-				<input type="hidden" name="section" data-sd-f="section" /><input type="hidden" name="quote" data-sd-f="quote" /><input type="hidden" name="occurrence" data-sd-f="occurrence" />
-				<p class="sd-q" data-sd-f="preview"></p>
-				<textarea class="sd-input" name="body" rows="2" placeholder="Add a comment" aria-label="Comment" required data-sd-grow></textarea>
-			</form>
-			<div class="sd-btns"><button type="button" class="sd-btn" data-sd-cancel>Cancel</button><button class="sd-btn sd-primary" form="sd-compose-f" data-busy="Saving…">Comment</button></div>
-		</div>}
+		<form method="post" class="sd-card sd-compose" data-sd-composer hidden>
+			{hidden({ action: 'comment' }).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+			<input type="hidden" name="quote" data-sd-f="quote" /><input type="hidden" name="occurrence" data-sd-f="occurrence" />
+			<p class="sd-q" data-sd-f="preview"></p>
+			<textarea class="sd-input" name="body" rows="2" placeholder="Add a comment" aria-label="Comment" required data-sd-grow></textarea>
+			<div class="sd-btns"><button type="button" class="sd-btn" data-sd-cancel>Cancel</button><button class="sd-btn sd-primary" data-busy="Saving…">Comment</button></div>
+		</form>
 		{threads.map((thread) => (
-			<article class:list={['sd-card', thread.status === 'resolved' && 'done', !thread.anchored && 'loose']} id={`t-${thread.id}`} data-sd-thread={thread.id} data-sd-section={thread.sectionId} data-sd-quote={thread.quote} data-sd-occ={thread.quoteOccurrence ?? ''} data-sd-status={thread.status}>
-				<button type="button" class="sd-q" data-sd-goto>{thread.anchored ? thread.quote : `${thread.sectionTitle} · passage not found`}</button>
-				<div class="sd-c">
-					<p class="sd-c-h"><strong>{who(thread)}</strong><time datetime={thread.createdAt} title={full(thread.createdAt)}>{when(thread.createdAt)}</time>{thread.status === 'resolved' && <span class="sd-tag">Resolved</span>}</p>
-					<p class="sd-c-b">{thread.body}</p>
-				</div>
-				{thread.replies.map((reply) => (
-					<div class="sd-c sd-reply">
-						<p class="sd-c-h"><strong>{who(reply)}</strong><time datetime={reply.createdAt} title={full(reply.createdAt)}>{when(reply.createdAt)}</time></p>
-						<p class="sd-c-b">{reply.body}</p>
+			<article class:list={['sd-card', thread.status === 'resolved' && 'done', !thread.anchored && 'loose']} id={`t-${thread.id}`} data-sd-thread={thread.id} data-sd-quote={thread.quote} data-sd-occ={thread.quoteOccurrence ?? ''} data-sd-status={thread.status}>
+				<button type="button" class="sd-q" data-sd-goto>{thread.anchored ? thread.quote : 'Passage not found'}</button>
+				{[thread, ...thread.replies].map((item, index) => (
+					<div class="sd-c">
+						<div class="sd-c-h">
+							<strong>{who(item)}</strong><time datetime={item.createdAt} title={full(item.createdAt)}>{when(item.createdAt)}</time>
+							{index === 0 && thread.status === 'resolved' && <span>Resolved</span>}
+							{index === 0 && <form method="post" class="sd-on">
+								{hidden({ action: 'thread-status', id: thread.id, back }).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+								<button class="sd-act" name="status" value={thread.status === 'open' ? 'resolved' : 'open'}>{thread.status === 'open' ? 'Resolve' : 'Reopen'}</button>
+							</form>}
+						</div>
+						<p class="sd-c-b">{item.body}</p>
 					</div>
 				))}
-				{!readOnly && <div class="sd-card-acts">
-					<form method="post" id={`sd-reply-${thread.id}`}>
-						<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="comment" /><input type="hidden" name="version" value={versionId} /><input type="hidden" name="section" value={thread.sectionId} /><input type="hidden" name="parent" value={thread.id} />
-						<textarea class="sd-input" name="body" rows="1" placeholder="Reply" aria-label={`Reply to ${who(thread)}`} required data-sd-grow></textarea>
-					</form>
-					<div class="sd-btns">
-						<form method="post">
-							<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="thread-status" /><input type="hidden" name="version" value={versionId} /><input type="hidden" name="id" value={thread.id} /><input type="hidden" name="back" value={back} />
-							<button class="sd-btn" name="status" value={thread.status === 'open' ? 'resolved' : 'open'}>{thread.status === 'open' ? 'Resolve' : 'Reopen'}</button>
-						</form>
-						<button class="sd-btn sd-primary" form={`sd-reply-${thread.id}`} data-busy="Sending…">Reply</button>
-					</div>
-				</div>}
+				<form method="post" class="sd-on sd-reply">
+					{hidden({ action: 'comment', parent: thread.id }).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
+					<textarea class="sd-input" name="body" rows="1" placeholder="Reply" aria-label={`Reply to ${who(thread)}`} required data-sd-grow></textarea>
+					<button class="sd-btn sd-primary" data-busy="Sending…">Reply</button>
+				</form>
 			</article>
 		))}
-		{threads.length === 0 && <p class="sd-none" data-sd-none>{filter === 'resolved' ? 'No resolved comments.' : readOnly ? 'No comments on this version.' : 'Select text in the document to comment.'}</p>}
 	</div>
 </aside>
 <button type="button" class="sd-btn sd-rail-open" data-sd-rail-open>Comments{counts.open > 0 && <span class="sd-count">{counts.open}</span>}</button>
-<button type="button" class="sd-float" data-sd-float hidden>Comment</button>

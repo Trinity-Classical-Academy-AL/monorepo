@@ -22,9 +22,9 @@ if (!family) {
 const roles = (family ? Astro.locals.roles ?? family.roles : []) as string[];
 const staff = roles.includes('staff') || roles.includes('admin');
 if (!found || !canSee({ kind: 'page', audience: found.doc.audience }, family ? { id: family.id, roles } : null)) return new Response(null, { status: 404 });
-const { doc, version, sections } = found;
+const { doc, version } = found;
 const previous = await docPreviousYears(doc.id);
 // Back to Documents in the area they're reading from: Admin's list in Admin, the reading list elsewhere.
 const back = family && resolveArea(navSections({ roles }), '/documents', Astro.cookies.get(AREA_COOKIE)?.value) === 'admin' ? '/admin/documents' : '/documents';
 ---
-<DocReader doc={doc} version={version} sections={sections} family={family} staff={staff} back={back} previous={previous} />
+<DocReader doc={doc} version={version} family={family} staff={staff} back={back} previous={previous} />
