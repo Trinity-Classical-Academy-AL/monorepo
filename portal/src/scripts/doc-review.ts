@@ -1,118 +1,52 @@
-import { diffHtml, renderMarkdown } from '@tca/school/doc-text';
+import './doc-jump';
+import type { DocView } from './doc-editor';
 
 /**
- * The document review workspace (/staff/documents/<slug>):
- * - highlights each comment's quoted passage (the stored occurrence of the quote in its
- *   section's text, matched with whitespace collapsed exactly as the server does);
- * - lines the comment cards up beside their passages on wide screens (the phone copy
- *   shows the rail as a side sheet instead);
- * - clicking a highlight activates its card and vice versa; ↑/↓ step through open ones;
- * - selecting text in a section shows a Comment button that opens the composer with
- *   the quote and its occurrence filled in;
- * - the in-place section editor previews Markdown and diffs against the published text.
+ * Comments on a draft (components/pages/docs/DocPage.astro). The page is the whole document, a
+ * Tiptap editor (doc-editor.ts: editable for admins, read-only for staff), loaded only on a draft. A
+ * comment is anchored to a quote and which occurrence of it in the document's text (the server's
+ * docPlainText rule). The same page is read, commented on and (admins) edited, so:
+ * - each comment's passage is a decoration in the editor: nothing in the text, so nothing leaks into
+ *   what's saved, and the passages follow the edits;
+ * - the cards line up beside their passages on wide screens (the phone copy shows the rail
+ *   as a side sheet the Comments button opens and × closes); on a wide screen they always show;
+ * - clicking a passage activates its card and vice versa; ↑/↓ step through open ones;
+ * - selecting text shows a small bar over it: Comment, and for admins bold, italic, link, heading
+ *   and number first (doc-editor runs those). The server checks the quote against the saved text,
+ *   so typed changes save first.
  * The layout renders the page twice (desktop and phone shells), so everything is scoped
  * to its own [data-sd-root].
  */
 
-type Point = { node: Text; offset: number };
-type TextMap = { text: string; points: Point[] };
-
-/** The section body's text with whitespace collapsed, and where each character lives. */
-function textMap(body: HTMLElement): TextMap {
-	const points: Point[] = [];
-	let text = '';
-	const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-	for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-		const value = node.data;
-		for (let i = 0; i < value.length; i += 1) {
-			if (/\s/.test(value[i])) {
-				if (!text.length || text.endsWith(' ')) continue;
-				text += ' ';
-			} else text += value[i];
-			points.push({ node, offset: i });
-		}
-	}
-	return { text, points };
-}
-
-const collapse = (value: string) => value.replace(/\s+/g, ' ').trim();
-function indexes(text: string, quote: string): number[] {
-	const found: number[] = [];
-	if (!quote) return found;
-	for (let at = text.indexOf(quote); at !== -1; at = text.indexOf(quote, at + 1)) found.push(at);
-	return found;
-}
-/** Same rule as the server's findQuote: the stored occurrence, else the only match. */
-function locate(text: string, quote: string, occurrence: number | null): number {
-	const found = indexes(text, collapse(quote));
-	if (occurrence !== null && occurrence >= 0 && occurrence < found.length) return found[occurrence];
-	return found.length === 1 ? found[0] : -1;
-}
-
-/** Wrap text [start, end) of the map in <mark>s (one per text node), last node first. */
-function wrap(map: TextMap, start: number, end: number, threadId: string): HTMLElement[] {
-	const byNode = new Map<Text, { from: number; to: number }>();
-	for (let i = start; i < end; i += 1) {
-		const point = map.points[i];
-		if (!point) break;
-		const span = byNode.get(point.node);
-		if (span) span.to = point.offset + 1; else byNode.set(point.node, { from: point.offset, to: point.offset + 1 });
-	}
-	const marks: HTMLElement[] = [];
-	for (const [node, span] of [...byNode.entries()].reverse()) {
-		const middle = node.splitText(span.from);
-		middle.splitText(span.to - span.from);
-		const mark = document.createElement('mark');
-		mark.className = 'sd-hl';
-		mark.dataset.sdMark = threadId;
-		middle.replaceWith(mark);
-		mark.append(middle);
-		marks.unshift(mark);
-	}
-	return marks;
-}
-
-function bind(root: HTMLElement) {
-	if (root.dataset.sdBound) return;
-	root.dataset.sdBound = 'true';
+function bind(root: HTMLElement, doc: DocView) {
 	const phone = Boolean(root.closest('.shell-m'));
+	const page = root.querySelector<HTMLElement>('[data-sd-page]')!;
 	const rail = root.querySelector<HTMLElement>('[data-sd-rail]');
 	const cardsBox = root.querySelector<HTMLElement>('[data-sd-cards]');
 	const cards = [...root.querySelectorAll<HTMLElement>('[data-sd-thread]')];
 	const composer = root.querySelector<HTMLElement>('[data-sd-composer]');
-	const float = root.querySelector<HTMLButtonElement>('[data-sd-float]');
-	const sectionOf = (id: string) => root.querySelector<HTMLElement>(`[data-sd-section="${CSS.escape(id)}"].sd-sec`);
-	const marks = new Map<string, HTMLElement[]>();
+	const bar = root.querySelector<HTMLElement>('[data-sd-float]');
+	const commentButton = root.querySelector<HTMLButtonElement>('[data-sd-comment]');
+	const { editable } = doc;
 	let composerAt = 0;
+	let activeId = '';
 
-	// 1. Highlights. A quote that can't be found marks its section heading instead.
-	for (const card of cards) {
-		const section = sectionOf(card.dataset.sdSection ?? '');
-		const body = section?.querySelector<HTMLElement>('[data-sd-body]');
-		const quote = card.dataset.sdQuote ?? '';
-		const occurrence = card.dataset.sdOcc ? Number(card.dataset.sdOcc) : null;
-		let found: HTMLElement[] = [];
-		if (body && quote) {
-			const map = textMap(body);
-			const at = locate(map.text, quote, occurrence);
-			if (at >= 0) found = wrap(map, at, at + collapse(quote).length, card.dataset.sdThread!);
-		}
-		if (found.length) {
-			if (card.dataset.sdStatus === 'resolved') found.forEach((mark) => mark.classList.add('done'));
-			marks.set(card.dataset.sdThread!, found);
-		} else {
-			card.classList.add('loose');
-			section?.querySelector('[data-sd-head]')?.classList.add('sd-flag');
-		}
-	}
+	// 1. Highlights: each thread's passage, found the way the server finds it.
+	const found = doc.setThreads(cards.map((card) => ({
+		id: card.dataset.sdThread!, quote: card.dataset.sdQuote ?? '', occurrence: card.dataset.sdOcc ? Number(card.dataset.sdOcc) : null, done: card.dataset.sdStatus === 'resolved',
+	})));
+	for (const card of cards) card.classList.toggle('loose', !found.has(card.dataset.sdThread!));
+	const paintMine = () => doc.paint(activeId, false);
 
-	// 2. Cards beside their passages (wide screens). Each card goes as close to its anchor as the one above allows.
+	// 2. Cards beside their passages (wide screens). Each card goes as close to its anchor as the one above allows;
+	// a card whose passage is gone goes at the top.
 	const anchorTop = (card: HTMLElement) => {
-		const target = marks.get(card.dataset.sdThread ?? '')?.[0] ?? sectionOf(card.dataset.sdSection ?? '')?.querySelector<HTMLElement>('[data-sd-head]');
-		return target && cardsBox ? target.getBoundingClientRect().top - cardsBox.getBoundingClientRect().top : 0;
+		const top = doc.threadTop(card.dataset.sdThread ?? '');
+		return top !== null && cardsBox ? top - cardsBox.getBoundingClientRect().top : 0;
 	};
 	function layout() {
-		if (phone || !cardsBox || getComputedStyle(rail!).position === 'fixed') { cardsBox?.classList.remove('aligned'); return; }
+		if (!rail || !cardsBox) return;
+		if (phone || getComputedStyle(rail).position === 'fixed' || rail.offsetParent === null) { cardsBox.classList.remove('aligned'); return; }
 		cardsBox.classList.add('aligned');
 		const items = cards.map((card) => ({ card, top: anchorTop(card) }));
 		if (composer && !composer.hidden) items.push({ card: composer, top: composerAt });
@@ -142,42 +76,54 @@ function bind(root: HTMLElement) {
 		}
 		cardsBox.style.minHeight = `${floor}px`;
 	}
+	// Typing moves the passages: follow them.
+	let relayout = 0;
+	root.addEventListener('de:change', () => { clearTimeout(relayout); relayout = window.setTimeout(layout, 120); });
 
-	// 3. Activate: card <-> passage.
-	const openRail = () => rail?.classList.add('open');
-	function activate(id: string, scroll: 'card' | 'text' | 'none') {
-		for (const card of cards) card.classList.toggle('on', card.dataset.sdThread === id);
-		for (const [thread, list] of marks) list.forEach((mark) => mark.classList.toggle('on', thread === id));
+	// 3. On a wide screen the comments always show. On a phone the rail is a side sheet:
+	// the Comments button opens it, × closes it.
+	function setHidden(hidden: boolean) {
+		if (!phone) return;
+		rail?.classList.toggle('open', !hidden);
+		paintMine();
 		layout();
+	}
+	root.querySelector('[data-sd-rail-open]')?.addEventListener('click', () => setHidden(false));
+	root.querySelector('[data-sd-rail-close]')?.addEventListener('click', () => setHidden(true));
+	const showRail = () => setHidden(false);
+
+	// 4. Activate: card <-> passage.
+	function activate(id: string, scroll: 'card' | 'text' | 'none') {
+		activeId = id;
+		for (const card of cards) card.classList.toggle('on', card.dataset.sdThread === id);
 		const card = cards.find((item) => item.dataset.sdThread === id);
+		if (card) showRail();
+		paintMine();
+		layout();
 		if (!card) return;
-		if (phone) openRail();
-		if (scroll === 'text') {
-			const target = marks.get(id)?.[0] ?? sectionOf(card.dataset.sdSection ?? '')?.querySelector('[data-sd-head]');
-			target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-		} else if (scroll === 'card') card.scrollIntoView({ behavior: 'smooth', block: phone ? 'start' : 'nearest' });
+		if (scroll === 'text') doc.scrollToThread(id);
+		else if (scroll === 'card') card.scrollIntoView({ behavior: 'smooth', block: phone ? 'start' : 'nearest' });
 		stepLabel();
 	}
+	// A click on a highlighted passage (no selection made) opens its comment.
+	doc.onThreadClick((id) => activate(id, 'card'));
 	root.addEventListener('click', (event) => {
 		const target = event.target as HTMLElement;
-		const mark = target.closest<HTMLElement>('[data-sd-mark]');
-		if (mark) { activate(mark.dataset.sdMark!, 'card'); return; }
 		const goto = target.closest<HTMLElement>('[data-sd-goto]');
 		if (goto) { activate(goto.closest<HTMLElement>('[data-sd-thread]')!.dataset.sdThread!, 'text'); return; }
 		const card = target.closest<HTMLElement>('[data-sd-thread]');
 		if (card && !card.classList.contains('on') && !target.closest('form,button,textarea,a')) activate(card.dataset.sdThread!, 'text');
-		const jump = target.closest<HTMLAnchorElement>('[data-sd-jump]');
-		const anchor = jump && root.querySelector<HTMLElement>(`[data-sd-anchor="${CSS.escape(jump.dataset.sdJump ?? '')}"]`);
-		if (jump && anchor) { event.preventDefault(); anchor.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 	});
 
 	// Previous / next open comment.
 	const open = () => cards.filter((card) => card.dataset.sdStatus === 'open');
+	// The rail's title becomes "2 of 5" while an open comment is active.
 	const stepN = root.querySelector('[data-sd-step-n]');
+	const title = stepN?.textContent ?? '';
 	function stepLabel() {
 		if (!stepN) return;
 		const list = open(), at = list.findIndex((card) => card.classList.contains('on'));
-		stepN.textContent = at >= 0 ? `${at + 1} of ${list.length}` : '';
+		stepN.textContent = at >= 0 ? `${at + 1} of ${list.length}` : title;
 	}
 	for (const button of root.querySelectorAll<HTMLButtonElement>('[data-sd-step]')) button.addEventListener('click', () => {
 		const list = open();
@@ -188,88 +134,69 @@ function bind(root: HTMLElement) {
 	});
 	stepLabel();
 
-	// Phone: the rail is a side sheet.
-	root.querySelector('[data-sd-rail-open]')?.addEventListener('click', openRail);
-	root.querySelector('[data-sd-rail-close]')?.addEventListener('click', () => rail?.classList.remove('open'));
-
-	// 4. Select to comment.
-	const readOnly = !composer;
-	let pending: { section: string; quote: string; occurrence: number; top: number } | null = null;
-	function selectionInfo() {
-		const selection = document.getSelection();
-		if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
-		const range = selection.getRangeAt(0);
-		const start = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest<HTMLElement>('[data-sd-body]');
-		const end = (range.endContainer instanceof Element ? range.endContainer : range.endContainer.parentElement)?.closest<HTMLElement>('[data-sd-body]');
-		if (!start || start !== end || !root.contains(start)) return null;
-		const map = textMap(start);
-		// Character i is selected when both its start and end sit inside the range.
-		let from = -1, to = -1;
-		for (let i = 0; i < map.points.length; i += 1) {
-			const { node, offset } = map.points[i];
-			if (range.comparePoint(node, offset) === 0 && range.comparePoint(node, offset + 1) === 0) { if (from < 0) from = i; to = i + 1; }
-		}
-		if (from < 0) return null;
-		while (map.text[from] === ' ' && from < to) from += 1;
-		while (map.text[to - 1] === ' ' && to > from) to -= 1;
-		const quote = map.text.slice(from, to);
-		if (quote.length < 2) return null;
-		const occurrence = indexes(map.text, quote).filter((index) => index < from).length;
-		const rect = range.getBoundingClientRect();
+	// 5. The bar over a selection.
+	/** Where the editor's selection is on screen (null when nothing is selected). */
+	const selected = (): { left: number; width: number; top: number; bottom: number } | null => {
+		const { from, to, empty } = doc.editor.state.selection;
+		if (empty) return null;
+		const range = document.getSelection()?.rangeCount ? document.getSelection()!.getRangeAt(0) : null;
+		if (range && !range.collapsed && page.contains(range.commonAncestorContainer)) return range.getBoundingClientRect();
+		// The page hasn't drawn it yet (a selection made by a command): from the editor's own coordinates.
+		const start = doc.editor.view.coordsAtPos(from), end = doc.editor.view.coordsAtPos(to);
+		const left = start.top === end.top ? start.left : page.getBoundingClientRect().left;
+		const right = start.top === end.top ? end.right : page.getBoundingClientRect().right;
+		return { left, width: right - left, top: start.top, bottom: end.bottom };
+	};
+	// Admins get formatting in it too, over any selection; Comment shows only where a comment can go.
+	function showBar() {
+		if (!bar || !commentButton) return;
+		// Not over the whole document (⌘A): nothing to point at.
+		if (doc.editor.state.selection.toJSON().type === 'all') { bar.hidden = true; return; }
+		const rect = selected();
+		commentButton.hidden = !rect || !doc.passage();
+		bar.hidden = !rect || (commentButton.hidden && !editable);
+		if (bar.hidden || !rect) return;
 		const box = root.getBoundingClientRect();
-		return { section: start.closest<HTMLElement>('.sd-sec')!.dataset.sdSection!, quote, occurrence, rect, box };
+		const width = bar.offsetWidth, height = bar.offsetHeight;
+		const left = Math.max(0, Math.min(rect.left + rect.width / 2 - box.left - width / 2, box.width - width));
+		// Above the selection, or below it when there's no room under the sticky toolbar. On a touch screen always
+		// below, clear of the selection handles: the phone's own copy/paste menu sits above.
+		const touch = phone || matchMedia('(pointer: coarse)').matches;
+		const above = !touch && rect.top - height - 8 > 64;
+		bar.style.left = `${left}px`;
+		bar.style.top = `${(above ? rect.top - height - 8 : rect.bottom + (touch ? 28 : 8)) - box.top}px`;
 	}
-	function showFloat() {
-		if (readOnly || !float) return;
-		const info = selectionInfo();
-		if (!info) { float.hidden = true; pending = null; return; }
-		pending = { section: info.section, quote: info.quote, occurrence: info.occurrence, top: info.rect.top - (cardsBox?.getBoundingClientRect().top ?? 0) };
-		float.hidden = false;
-		float.style.top = `${info.rect.bottom - info.box.top + 6}px`;
-		float.style.left = `${Math.min(info.rect.right - info.box.left, info.box.width - 110)}px`;
-	}
-	document.addEventListener('selectionchange', () => { if (float && !float.hidden && !selectionInfo()) float.hidden = true; });
-	root.addEventListener('mouseup', () => setTimeout(showFloat, 0));
-	root.addEventListener('keyup', (event) => { if (event.shiftKey) showFloat(); });
-	root.addEventListener('touchend', () => setTimeout(showFloat, 300));
-	float?.addEventListener('mousedown', (event) => event.preventDefault());
-	float?.addEventListener('click', () => {
-		if (!pending || !composer) return;
+	// It follows the editor's selection (keyboard or mouse); while a mouse is selecting it waits for the button
+	// to come up. Typing collapses the selection, which hides it.
+	let pointerDown = false;
+	page.addEventListener('mousedown', () => { pointerDown = true; });
+	document.addEventListener('mouseup', () => { if (pointerDown) { pointerDown = false; setTimeout(showBar, 0); } });
+	doc.editor.on('selectionUpdate', () => { if (!selected()) { if (bar) bar.hidden = true; } else if (!pointerDown) showBar(); });
+	document.addEventListener('selectionchange', () => { if (bar && !bar.hidden && !page.contains(document.getSelection()?.anchorNode ?? null)) bar.hidden = true; });
+	root.addEventListener('touchend', () => setTimeout(showBar, 300));
+	// Escape puts the bar away (the selection stays).
+	page.addEventListener('keydown', (event) => { if (event.key === 'Escape' && bar) bar.hidden = true; });
+
+	commentButton?.addEventListener('click', async () => {
+		if (!composer || !bar) return;
+		// The server checks the quote against the saved text.
+		if (editable) await doc.flush();
+		const info = doc.passage();
+		if (!info) return;
 		const set = (key: string, value: string) => { const node = composer.querySelector<HTMLElement>(`[data-sd-f="${key}"]`); if (node instanceof HTMLInputElement) node.value = value; else if (node) node.textContent = value; };
-		set('section', pending.section); set('quote', pending.quote); set('occurrence', String(pending.occurrence)); set('preview', pending.quote);
-		composerAt = pending.top;
+		set('quote', info.quote); set('occurrence', String(info.occurrence)); set('preview', info.quote);
+		showRail();
+		composerAt = info.top - (cardsBox?.getBoundingClientRect().top ?? 0);
 		composer.hidden = false;
-		float.hidden = true;
+		bar.hidden = true;
+		activeId = '';
 		for (const card of cards) card.classList.remove('on');
-		if (phone) openRail();
+		stepLabel();
+		paintMine();
 		layout();
 		composer.querySelector('textarea')?.focus({ preventScroll: !phone });
 	});
 	composer?.querySelector('[data-sd-cancel]')?.addEventListener('click', () => { composer.hidden = true; layout(); });
-
-	// 5. In-place editor: live preview and changes.
-	const editor = root.querySelector<HTMLFormElement>('[data-sd-editor]');
-	if (editor) {
-		const source = editor.querySelector<HTMLTextAreaElement>('[data-sd-src]');
-		const before = editor.querySelector<HTMLTextAreaElement>('[data-sd-before]');
-		const preview = editor.querySelector<HTMLElement>('[data-sd-pane="preview"]');
-		const diff = editor.querySelector<HTMLElement>('[data-sd-diff]');
-		let timer = 0;
-		source?.addEventListener('input', () => {
-			clearTimeout(timer);
-			timer = window.setTimeout(() => {
-				if (preview) preview.innerHTML = renderMarkdown(source.value) || '<p class="sd-empty">Nothing written yet.</p>';
-				if (diff && before) diff.innerHTML = diffHtml(before.value, source.value);
-				layout();
-			}, 120);
-		});
-		for (const tab of editor.querySelectorAll<HTMLAnchorElement>('[data-sd-tab]')) tab.addEventListener('click', (event) => {
-			event.preventDefault();
-			for (const other of editor.querySelectorAll('[data-sd-tab]')) other.classList.toggle('on', other === tab);
-			for (const pane of editor.querySelectorAll<HTMLElement>('[data-sd-pane]')) pane.hidden = pane.dataset.sdPane !== tab.dataset.sdTab;
-			layout();
-		});
-	}
 
 	// Reply and comment boxes grow with their text; ⌘/Ctrl+Enter sends.
 	for (const box of root.querySelectorAll<HTMLTextAreaElement>('[data-sd-grow]')) {
@@ -278,16 +205,32 @@ function bind(root: HTMLElement) {
 		box.addEventListener('keydown', (event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && box.value.trim()) box.form?.requestSubmit(); });
 	}
 
+	paintMine();
 	layout();
 	window.addEventListener('resize', layout);
 	document.fonts?.ready.then(layout);
 	// Arriving from a new comment or a link (?thread=<id> or #t-<id>): open that thread.
 	const wanted = root.dataset.sdActive || (location.hash.startsWith('#t-') ? location.hash.slice(3) : '');
 	if (wanted && cards.some((card) => card.dataset.sdThread === wanted)) setTimeout(() => activate(wanted, phone ? 'none' : 'text'), 50);
-	// Back from saving, or opening the editor: bring that section into view.
-	else if (root.dataset.sdFocus) root.querySelector(`[data-sd-anchor="${CSS.escape(root.dataset.sdFocus)}"]`)?.scrollIntoView({ block: 'start' });
 }
 
-function bindAll() { document.querySelectorAll<HTMLElement>('[data-sd-root]').forEach(bind); }
+// The editor loads only where there's a draft to show (published versions are plain HTML).
+async function bindAll() {
+	const roots = [...document.querySelectorAll<HTMLElement>('[data-sd-root]')].filter((root) => !root.dataset.sdBound);
+	if (!roots.length) return;
+	for (const root of roots) root.dataset.sdBound = 'true';
+	const { mountDoc } = await import('./doc-editor');
+	for (const root of roots) bind(root, mountDoc(root));
+}
 bindAll();
 document.addEventListener('astro:page-load', bindAll);
+
+// The header's ⋯ menu (staff/documents/[slug]): closes on a click outside it, on choosing an item, or on Escape.
+document.addEventListener('click', (event) => {
+	const target = event.target as Element;
+	for (const menu of document.querySelectorAll<HTMLDetailsElement>('[data-doc-menu][open]')) if (!menu.contains(target) || target.closest('a')) menu.open = false;
+});
+document.addEventListener('keydown', (event) => {
+	if (event.key !== 'Escape') return;
+	for (const menu of document.querySelectorAll<HTMLDetailsElement>('[data-doc-menu][open]')) { menu.open = false; menu.querySelector('summary')?.focus(); }
+});

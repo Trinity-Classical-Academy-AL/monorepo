@@ -4,6 +4,7 @@ import Skeleton from '../components/ui/Skeleton.astro';
 import { cssHref } from '../lib/assets';
 import type { PortalRole } from '@tca/school';
 import { csrfToken } from '../lib/security.ts';
+import { mobileIds } from '../lib/mobile-ids.ts';
 import FontHead from '../components/FontHead.astro';
 import AccountMenu from '../components/AccountMenu.astro';
 import MobileMenu from '../components/MobileMenu.astro';
@@ -19,9 +20,7 @@ interface Props {
 const { title, current, roles, name, email } = Astro.props;
 const content = await Astro.slots.render('default');
 const overlay = await Astro.slots.render('overlay');
-// The phone copy gets its own ids. A button's form="…" must follow, or it would submit
-// (and confirm in) the hidden desktop copy's form.
-const mobileIds = (html: string) => html.replace(/\b(id|for)="([^"]+)"/g, '$1="$2-m"').replace(/(\s)form="([^"]+)"/g, '$1form="$2-m"');
+// The phone copy gets its own ids (lib/mobile-ids.ts).
 const mobileContent = mobileIds(content ?? '');
 const mobileOverlay = mobileIds(overlay ?? '');
 const initials = name.split(' ').filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'TCA';

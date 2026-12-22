@@ -1,70 +1,24 @@
 ---
-import SectionEditor from './SectionEditor.astro';
-import { renderMarkdown, type DocSection } from '@tca/school';
+import { docHeadings, renderDocHtml } from '@tca/school';
 
 /**
- * A document version as one continuous, numbered text: title block, contents, then
- * sections separated by light rules. The reader uses it as is. In review, each section
- * carries data hooks for highlights and select-to-comment, and admins on a draft get
- * Edit / ↑ / ↓ beside each heading; the section being edited (`edit.sectionId`, or
- * 'new' at the end) turns into a Markdown editor in place with preview and changes.
+ * A published version as readers see it: meta, a contents list (its Heading 1s, when there are two
+ * or more), then the whole body on the same paper as the staff page (DocPage): the same classes, so
+ * numbered headings, dividers and type match exactly. The title is the page's.
  */
 interface Props {
-	title: string;
 	meta: string[];
-	sections: DocSection[];
-	review?: {
-		href: (extra?: Record<string, string>) => string;
-		editable: boolean;
-		changes: Map<string, 'added' | 'changed' | 'removed'>;
-		versionId: string;
-		csrf: string;
-		edit: { sectionId: string; before: string | null; compareLabel: string; error: string; fieldError: string; cancelHref: string; deleteHref: string } | null;
-	};
+	body: string;
 }
-const { title, meta, sections, review } = Astro.props;
-const CHANGE = { added: 'New', changed: 'Changed', removed: 'Removed' } as const;
-const editing = (id: string) => review?.edit?.sectionId === id;
-const edit = review?.edit;
-const editor = (section: DocSection | null) => review && edit ? { section, versionId: review.versionId, csrf: review.csrf, before: edit.before, compareLabel: edit.compareLabel, error: edit.error, fieldError: edit.fieldError, cancelHref: edit.cancelHref, deleteHref: edit.deleteHref } : null;
+const { meta, body } = Astro.props;
+const headings = docHeadings(body);
 ---
-<article class="sd" data-sd-doc>
-	<header class="sd-top">
-		<h1 class="sd-title">{title}</h1>
-		{meta.length > 0 && <p class="sd-meta">{meta.join(' · ')}</p>}
-		<slot />
-	</header>
-	{sections.length > 1 && <nav class="sd-toc" aria-label="Contents">
+<article class="sd de-paper" data-dp>
+	{meta.length > 0 && <p class="sd-meta">{meta.join(' · ')}</p>}
+	<slot />
+	{headings.length > 1 && <nav class="sd-toc" aria-label="Contents">
 		<h2 class="sd-k">Contents</h2>
-		<ol>{sections.map((section) => <li><a href={`#s-${section.slug}`} data-sd-jump={section.slug}>{section.title}</a></li>)}</ol>
+		<ol>{headings.map((heading) => <li><a href={`#s-${heading.slug}`} data-sd-jump={heading.slug} data-n={heading.number || undefined}>{heading.title}</a></li>)}</ol>
 	</nav>}
-	{sections.map((section, index) => (
-		<section class="sd-sec" id={`s-${section.slug}`} data-sd-anchor={section.slug} data-sd-section={section.id}>
-			{review && editing(section.id) ? (
-				<Fragment>
-					<h2 class="sd-h" data-sd-head><span class="sd-n">{index + 1}.</span>{section.title}</h2>
-					<SectionEditor {...editor(section)!} />
-				</Fragment>
-			) : (
-				<Fragment>
-					<div class="sd-hrow">
-						<h2 class="sd-h" data-sd-head><span class="sd-n">{index + 1}.</span>{section.title}</h2>
-						{review?.changes.get(section.slug) && <span class="sd-tag">{CHANGE[review.changes.get(section.slug)!]}</span>}
-						{review?.editable && <div class="sd-tools">
-							<>
-								<a class="sd-act" href={`${review.href({ edit: section.id })}#s-${section.slug}`}>Edit</a>
-								<form method="post" class="sd-move">
-									<input type="hidden" name="csrf" value={review.csrf} /><input type="hidden" name="action" value="move-section" /><input type="hidden" name="version" value={review.versionId} /><input type="hidden" name="id" value={section.id} />
-									<button class="sd-act sd-ic" name="direction" value="up" aria-label={`Move ${section.title} up`} title="Move up" disabled={index === 0}>↑</button>
-									<button class="sd-act sd-ic" name="direction" value="down" aria-label={`Move ${section.title} down`} title="Move down" disabled={index === sections.length - 1}>↓</button>
-								</form>
-							</>
-						</div>}
-					</div>
-					<div class="sd-body" data-sd-body set:html={renderMarkdown(section.body)} />
-				</Fragment>
-			)}
-		</section>
-	))}
-	{review?.edit?.sectionId === 'new' && <section class="sd-sec" id="s-new" data-sd-anchor="new"><h2 class="sd-h"><span class="sd-n">{sections.length + 1}.</span>New section</h2><SectionEditor {...editor(null)!} /></section>}
+	<div class="de-page sd-body" set:html={renderDocHtml(body)} />
 </article>

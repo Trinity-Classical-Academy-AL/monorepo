@@ -1,0 +1,109 @@
+---
+import { docHeadings, docRevision, renderDocHtml, type DocThread } from '@tca/school';
+import CommentRail from './CommentRail.astro';
+
+/**
+ * One document version as a page, the same page whether it's read, written or commented on:
+ * an outline (its Heading 1s), the paper (the whole Markdown body; headings numbered where the author
+ * numbered them, dividers where the author put them; the title is the page header's), and on a draft the
+ * comments beside it (× hides them, the Comments button brings them back; the choice is remembered).
+ * - Published and archived versions: read only, no comments.
+ * - A draft, staff: read it, select text to comment (a Comment button pops up over the selection).
+ * - A draft, admins: the text is editable in place, like a Google Doc, with a toolbar along the top
+ *   (style: Normal text, Heading 1–3, Quote; bold, italic, link, lists, divider, number this heading
+ *   on/off) and the save status. A selection gets a small bar
+ *   too: bold, italic, link, heading on/off, number on/off, then Comment. It saves itself a moment after typing
+ *   stops (scripts/doc-editor.ts). A draft's page is a Tiptap editor (read-only for staff); published and
+ *   archived versions stay plain HTML.
+ * Highlights, cards and select-to-comment: scripts/doc-review.ts.
+ */
+interface Props {
+	title: string;
+	body: string;
+	editable: boolean;
+	commenting: boolean;
+	versionId: string;
+	csrf: string;
+	threads: DocThread[];
+	filter: 'open' | 'resolved' | 'all';
+	counts: { open: number; resolved: number };
+	href: (extra?: Record<string, string>) => string;
+	active?: string;
+	focus?: string;
+}
+const { title, body, editable, commenting, versionId, csrf, threads, filter, counts, href, active, focus } = Astro.props;
+const html = renderDocHtml(body);
+const headings = docHeadings(body);
+const icon = (d: string) => `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const ICONS = {
+	link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+	bullets: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/>',
+	numbers: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 5h1v4M4 9h2M4 14.5c0-.8 1.8-.8 1.8 0 0 .7-1.8 1.5-1.8 2.5h2" stroke-width="1.5"/>',
+	divider: '<path d="M3 12h18"/>',
+	comment: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+};
+---
+<div class:list={['dp', commenting && 'dp-comments']} data-dp
+	data-sd-root={commenting ? '' : undefined} data-sd-active={active || undefined} data-sd-focus={focus || undefined}
+	data-de-root={editable ? '' : undefined} data-de-version={editable ? versionId : undefined} data-de-rev={editable ? docRevision(body) : undefined} data-de-csrf={editable ? csrf : undefined}>
+	<nav class="de-outline" aria-label="Outline">
+		<ol data-de-outline>{headings.map((heading) => <li><a href={`#s-${heading.slug}`} data-sd-jump={heading.slug} data-n={heading.number || undefined}>{heading.title}</a></li>)}</ol>
+		<p class="de-outline-empty" data-de-outline-empty hidden={headings.length > 0}>{editable ? 'Headings you add appear here.' : 'Nothing written yet.'}</p>
+	</nav>
+	<div class="de-main">
+		{editable && (
+			<div class="de-bar" data-de-bar role="toolbar" aria-label="Formatting">
+				<select class="de-style" data-de-style aria-label="Text style">
+					<option value="p">Normal text</option>
+					<option value="h2">Heading 1</option>
+					<option value="h3">Heading 2</option>
+					<option value="h4">Heading 3</option>
+					<option value="blockquote">Quote</option>
+				</select>
+				<button type="button" class="de-num" data-de-cmd="number" title="Number this heading (or type 1. at its start)" aria-label="Number this heading">1.</button>
+				<button type="button" data-de-cmd="bold" title="Bold (⌘B)" aria-label="Bold"><strong>B</strong></button>
+				<button type="button" data-de-cmd="italic" title="Italic (⌘I)" aria-label="Italic"><em>I</em></button>
+				<button type="button" data-de-cmd="link" title="Link (⌘K)" aria-label="Link" set:html={icon(ICONS.link)} />
+				<button type="button" data-de-cmd="bullets" title="Bulleted list (⌘⇧8)" aria-label="Bulleted list" set:html={icon(ICONS.bullets)} />
+				<button type="button" data-de-cmd="numbers" title="Numbered list (⌘⇧7)" aria-label="Numbered list" set:html={icon(ICONS.numbers)} />
+				<button type="button" data-de-cmd="divider" title="Divider line (or type --- then Enter)" aria-label="Divider line" set:html={icon(ICONS.divider)} />
+				<span class="de-status" data-de-status data-state="saved" aria-live="polite">Saved</span>
+			</div>
+		)}
+		<article class="de-paper sd">
+			{editable ? (
+				<div class="de-page sd-body" aria-multiline="true" aria-label={`${title}, draft`} spellcheck="true"
+					data-sd-page data-placeholder="Start writing." set:html={html} />
+			) : (
+				<div class="de-page sd-body" data-sd-page data-placeholder="Nothing written yet." set:html={html || '<p class="de-nothing">Nothing written yet.</p>'} />
+			)}
+		</article>
+	</div>
+	{commenting && <CommentRail threads={threads} filter={filter} counts={counts} csrf={csrf} versionId={versionId} href={href} />}
+	{commenting && (
+		<div class="de-float" data-sd-float data-de-bar role="toolbar" aria-label="Selection" hidden>
+			{editable && <>
+				<button type="button" data-de-cmd="bold" title="Bold (⌘B)" aria-label="Bold"><strong>B</strong></button>
+				<button type="button" data-de-cmd="italic" title="Italic (⌘I)" aria-label="Italic"><em>I</em></button>
+				<button type="button" data-de-cmd="link" title="Link (⌘K)" aria-label="Link" set:html={icon(ICONS.link)} />
+				<button type="button" data-de-cmd="heading" title="Heading (⌘⌥1)" aria-label="Heading">H</button>
+				<button type="button" class="de-num" data-de-cmd="number" title="Number this heading" aria-label="Number this heading">1.</button>
+			</>}
+			<button type="button" class="de-float-c" data-sd-comment title="Comment"><Fragment set:html={icon(ICONS.comment)} />Comment</button>
+		</div>
+	)}
+	{editable && (
+		<div class="de-link" data-de-link hidden>
+			<input class="sd-input" type="url" placeholder="Paste a link" aria-label="Link address" data-de-link-url />
+			<button type="button" class="sd-btn sd-primary" data-de-link-apply>Apply</button>
+			<button type="button" class="sd-btn" data-de-link-remove>Remove</button>
+		</div>
+	)}
+	{editable && (
+		<div class="de-chip" data-de-chip hidden>
+			<a target="_blank" rel="noopener" title="Open link"></a>
+			<button type="button" data-de-chip-edit>Edit</button>
+			<button type="button" data-de-chip-remove>Remove</button>
+		</div>
+	)}
+</div>

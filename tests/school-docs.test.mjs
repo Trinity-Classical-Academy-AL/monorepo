@@ -20,12 +20,11 @@ test('document Markdown renders a safe subset', async () => {
 	assert.doesNotMatch(renderMarkdown('[x](https://a.org/-_b_-)'), /<em>/, 'emphasis never lands inside a link');
 });
 
-test('diffs and quote anchoring use the rendered text', async () => {
-	const { diffHtml, slugify, docPlainText, findQuote, quoteIndexes } = await school();
-	assert.equal(diffHtml('Doors open at 7:45 am.', 'Doors open at 7:30 am.'), 'Doors open at <del>7:45</del><ins>7:30</ins> am.');
+test('quote anchoring uses the rendered text', async () => {
+	const { slugify, docPlainText, findQuote, quoteIndexes } = await school();
 	assert.equal(slugify('Uniform & Dress Code'), 'uniform-and-dress-code');
 	const text = docPlainText('Call **the office**.\n\n- Tell the office\n- early');
-	assert.equal(text, 'Call the office. Tell the officeearly', 'tags drop out exactly as in the browser (no space between list items)');
+	assert.equal(text, 'Call the office. Tell the office early', 'tags drop out; every block (list items too) is a space, as the editor reads it');
 	assert.deepEqual(quoteIndexes(text, 'the  office'), [5, 22], 'whitespace is collapsed before matching');
 	assert.equal(findQuote(text, 'the office', 1), 22, 'the stored occurrence picks the match');
 	assert.equal(findQuote(text, 'the office', null), -1, 'an ambiguous quote without an occurrence is unanchored');
@@ -43,7 +42,7 @@ async function fresh(t) {
 
 dbtest('every document has the same lifecycle: draft, publish, new draft cloned as the next version, previous archived', async (t) => {
 	const sql = await fresh(t);
-	const { createDoc, startDocDraft, publishDocVersion, saveDocSection, docSections, docChanges, publishedDoc, docVersions, deleteDocDraft, moveDocSection, deleteDocSection, listDocs, listPublishedDocs } = await school();
+	const { createDoc, startDocDraft, publishDocVersion, saveDocDraft, publishedDoc, docVersions, deleteDocDraft, listDocs, listPublishedDocs } = await school();
 	const handbook = await createDoc({ title: 'Family Handbook', audience: 'families', by: 'a' });
 	const trips = await createDoc({ title: 'Field Trip Policy', audience: 'families', by: 'a' });
 	const staff = await createDoc({ title: 'Staff Procedures', audience: 'staff', by: 'a' });
@@ -53,30 +52,22 @@ dbtest('every document has the same lifecycle: draft, publish, new draft cloned 
 	assert.equal((await startDocDraft(handbook.id, 'a')).ok, false, 'a new document starts with its draft; only one draft at a time');
 	assert.equal((await publishDocVersion(handbook.versionId, 'a')).ok, false, 'an empty draft can’t be published');
 
+	const v1 = '# Attendance & Schedule\n\nDoors open at 7:45 am.\n\n# Uniform\n\nNavy pants.';
 	for (const doc of [handbook, trips, staff]) {
-		const a = await saveDocSection({ versionId: doc.versionId, title: 'Attendance & Schedule', body: 'Doors open at 7:45 am.', by: 'a' });
-		const b = await saveDocSection({ versionId: doc.versionId, title: 'Uniform', body: 'Navy pants.', by: 'a' });
-		assert.ok(a.ok && b.ok); assert.equal(a.slug, 'attendance-and-schedule');
+		assert.ok((await saveDocDraft({ versionId: doc.versionId, body: v1, by: 'a' })).ok);
 		assert.ok((await publishDocVersion(doc.versionId, 'admin@example.com')).ok, 'each document publishes on its own');
 	}
 	const [row] = await sql`select version_number, label, status from document_versions where id = ${handbook.versionId}`;
 	assert.deepEqual([row.version_number, row.label, row.status], [1, '', 'published'], 'v1, no label required');
-	const [first] = await docSections(handbook.versionId);
-	assert.equal((await saveDocSection({ versionId: handbook.versionId, id: first.id, title: 'X', body: 'Y', by: 'x' })).ok, false, 'published text is frozen');
-	assert.equal((await moveDocSection(first.id, 'down')).ok, false);
-	assert.equal((await deleteDocSection(first.id)).ok, false);
+	assert.equal((await saveDocDraft({ versionId: handbook.versionId, body: 'Y', by: 'x' })).ok, false, 'published text is frozen');
 
 	const next = await startDocDraft(handbook.id, 'a');
 	assert.ok(next.ok);
-	const draft = await docSections(next.id);
-	assert.deepEqual(draft.map((item) => [item.slug, item.body]), [['attendance-and-schedule', 'Doors open at 7:45 am.'], ['uniform', 'Navy pants.']], 'the draft copies every section');
+	assert.equal((await docVersions(handbook.id)).find((item) => item.id === next.id).body, v1, 'the draft copies the published text');
 	const [draftRow] = await sql`select version_number, created_from_version_id from document_versions where id = ${next.id}`;
 	assert.deepEqual([draftRow.version_number, String(draftRow.created_from_version_id)], [2, handbook.versionId], 'the next number, copied from the published version');
-	assert.ok((await saveDocSection({ versionId: next.id, id: draft[0].id, title: draft[0].title, body: 'Doors open at 7:30 am.', by: 'a' })).ok);
-	assert.ok((await moveDocSection(draft[0].id, 'down')).ok);
-	assert.ok((await saveDocSection({ versionId: next.id, title: 'Technology', body: 'Phones off.', by: 'a' })).ok);
-	assert.deepEqual((await docChanges(next.id)).map((item) => `${item.slug}:${item.kind}`).sort(), ['attendance-and-schedule:changed', 'technology:added']);
-	assert.equal((await publishedDoc('family-handbook')).sections[0].body, 'Doors open at 7:45 am.', 'readers never see the draft');
+	assert.ok((await saveDocDraft({ versionId: next.id, body: '# Uniform\n\nNavy pants.\n\n# Attendance & Schedule\n\nDoors open at 7:30 am.\n\n# Technology\n\nPhones off.', by: 'a' })).ok);
+	assert.equal((await publishedDoc('family-handbook')).version.body, v1, 'readers never see the draft');
 	const summary = (await listDocs()).find((doc) => doc.id === handbook.id);
 	assert.equal(summary.published.id, handbook.versionId); assert.equal(summary.draft.id, next.id);
 	// Drafting the handbook leaves the field trip policy alone.
@@ -101,21 +92,20 @@ dbtest('every document has the same lifecycle: draft, publish, new draft cloned 
 
 dbtest('versions follow any cadence: many drafts and publishes in a row, labels optional', async (t) => {
 	await fresh(t);
-	const { createDoc, saveDocSection, publishDocVersion, startDocDraft, docVersions, setDocVersionLabel, publishedDoc, versionName, listPublishedDocs } = await school();
+	const { createDoc, saveDocDraft, publishDocVersion, startDocDraft, docVersions, setDocVersionLabel, publishedDoc, versionName, listPublishedDocs } = await school();
 	const doc = await createDoc({ title: 'Lunch Menu', audience: 'families', by: 'a' });
-	await saveDocSection({ versionId: doc.versionId, title: 'Monday', body: 'Soup.', by: 'a' });
+	await saveDocDraft({ versionId: doc.versionId, body: '# Monday\n\nSoup.', by: 'a' });
 	assert.ok((await publishDocVersion(doc.versionId, 'a')).ok);
 	// Five more versions the same day: no school year, no date in the way.
 	for (let i = 2; i <= 6; i += 1) {
 		const draft = await startDocDraft(doc.id, 'a');
 		assert.ok(draft.ok, `draft ${i}`);
-		const [section] = await (await school()).docSections(draft.id);
-		assert.ok((await saveDocSection({ versionId: draft.id, id: section.id, title: 'Monday', body: `Soup ${i}.`, by: 'a' })).ok);
+		assert.ok((await saveDocDraft({ versionId: draft.id, body: `# Monday\n\nSoup ${i}.`, by: 'a' })).ok);
 		assert.ok((await publishDocVersion(draft.id, 'a')).ok, `publish ${i}`);
 	}
 	const versions = await docVersions(doc.id);
 	assert.deepEqual(versions.map((item) => `${versionName(item)}:${item.status}`), ['v6:published', 'v5:archived', 'v4:archived', 'v3:archived', 'v2:archived', 'v1:archived']);
-	assert.equal((await publishedDoc('lunch-menu')).sections[0].body, 'Soup 6.');
+	assert.equal((await publishedDoc('lunch-menu')).version.body, '# Monday\n\nSoup 6.');
 	assert.equal(versions[0].label, '', 'labels are blank unless set');
 	assert.ok((await setDocVersionLabel(versions[0].id, '  Spring 2027  ')).ok);
 	assert.ok((await setDocVersionLabel(versions[3].id, '2026–27 School Year')).ok, 'any version can carry a label, archived too');
@@ -127,72 +117,69 @@ dbtest('versions follow any cadence: many drafts and publishes in a row, labels 
 
 dbtest('comments anchor to a passage, follow the text, and import idempotently', async (t) => {
 	await fresh(t);
-	const { createDoc, saveDocSection, publishDocVersion, startDocDraft, docSections, addDocComment, setDocThreadStatus, docThreads, importDocComment } = await school();
+	const { createDoc, saveDocDraft, publishDocVersion, startDocDraft, addDocComment, setDocThreadStatus, docThreads, importDocComment, listDocs } = await school();
 	const doc = await createDoc({ title: 'Family Handbook', audience: 'families', by: 'a' });
-	await saveDocSection({ versionId: doc.versionId, title: 'Attendance', body: 'Call **the office** by 8:30.\n\n- Sign in at the office\n- Bring a note', by: 'a' });
+	await saveDocDraft({ versionId: doc.versionId, body: '# Attendance\n\nCall **the office** by 8:30.\n\n- Sign in at the office\n- Bring a note', by: 'a' });
 	await publishDocVersion(doc.versionId, 'a');
 	const draft = await startDocDraft(doc.id, 'a');
-	const [section] = await docSections(draft.id);
-	const [oldSection] = await docSections(doc.versionId);
 	const author = { name: 'Claire Bennett', email: 'Staff@Example.com' };
 
-	assert.equal((await addDocComment({ sectionId: section.id, body: '  ', author })).ok, false);
-	assert.equal((await addDocComment({ sectionId: section.id, body: 'Hm', quote: 'not in the text', author })).ok, false, 'a quote must be in the section');
-	const second = await addDocComment({ sectionId: section.id, body: 'Which office?', quote: 'the office', occurrence: 1, author });
+	assert.equal((await addDocComment({ versionId: draft.id, body: '  ', author })).ok, false);
+	assert.equal((await addDocComment({ versionId: draft.id, body: 'Hm', quote: 'not in the text', author })).ok, false, 'a quote must be in the text');
+	const second = await addDocComment({ versionId: draft.id, body: 'Which office?', quote: 'the office', occurrence: 1, author });
 	assert.ok(second.ok);
-	const unique = await addDocComment({ sectionId: section.id, body: 'Earlier?', quote: 'by 8:30', occurrence: 7, author });
+	const unique = await addDocComment({ versionId: draft.id, body: 'Earlier?', quote: 'by 8:30', occurrence: 7, author });
 	assert.ok(unique.ok);
 	let threads = await docThreads(draft.id);
 	assert.deepEqual(threads.map((item) => [item.quote, item.quoteOccurrence, item.anchored]), [['by 8:30', 0, true], ['the office', 1, true]], 'ordered by position; a bad occurrence falls back to the only match');
 	assert.equal(threads[1].authorEmail, 'staff@example.com');
 
-	const reply = await addDocComment({ sectionId: section.id, parentId: second.id, body: 'The front office.', author: { name: 'Morgan Ellis', email: 'admin@example.com' } });
+	const reply = await addDocComment({ versionId: draft.id, parentId: second.id, body: 'The front office.', author: { name: 'Morgan Ellis', email: 'admin@example.com' } });
 	assert.ok(reply.ok); assert.equal(reply.threadId, second.id);
-	assert.equal((await docSections(draft.id))[0].openComments, 2, 'a reply isn’t its own thread');
+	assert.equal((await listDocs()).find((item) => item.id === doc.id).openComments, 2, 'a reply isn’t its own thread');
 	assert.ok((await setDocThreadStatus(second.id, 'resolved', 'admin@example.com')).ok);
 	assert.equal((await docThreads(draft.id, 'open')).length, 1);
 	assert.equal((await setDocThreadStatus(reply.id, 'resolved', 'x')).ok, false, 'status lives on the thread');
-	await addDocComment({ sectionId: section.id, parentId: second.id, body: 'One more thing', author });
+	await addDocComment({ versionId: draft.id, parentId: second.id, body: 'One more thing', author });
 	assert.equal((await docThreads(draft.id, 'open')).length, 2, 'replying reopens a resolved thread');
 
-	// Editing the passage away leaves the thread unanchored (shown at the section heading).
-	await saveDocSection({ versionId: draft.id, id: section.id, title: 'Attendance', body: 'Email the front desk by 8:30.', by: 'a' });
+	// Editing the passage away leaves the thread unanchored ("Passage not found", at the top).
+	await saveDocDraft({ versionId: draft.id, body: '# Attendance\n\nEmail the front desk by 8:30.', by: 'a' });
 	threads = await docThreads(draft.id);
-	assert.deepEqual(threads.map((item) => [item.quote, item.anchored]), [['the office', false], ['by 8:30', true]], 'an unanchored thread sits at the top of its section');
+	assert.deepEqual(threads.map((item) => [item.quote, item.anchored]), [['the office', false], ['by 8:30', true]], 'an unanchored thread sits at the top');
 
-	const item = { documentSlug: 'family-handbook', sectionSlug: 'attendance', externalId: 'gdoc-1', source: 'gdoc', authorName: 'Reviewer', body: 'Imported', quote: 'front desk', createdAt: '2026-11-01T15:00:00Z', resolved: true, resolvedBy: 'Reviewer' };
+	const item = { documentSlug: 'family-handbook', externalId: 'gdoc-1', source: 'gdoc', authorName: 'Reviewer', body: 'Imported', quote: 'front desk', createdAt: '2026-11-01T15:00:00Z', resolved: true, resolvedBy: 'Reviewer' };
 	const first = await importDocComment(item);
 	assert.ok(first.ok && first.created);
 	const again = await importDocComment(item);
 	assert.ok(again.ok && !again.created); assert.equal(again.id, first.id, 'importing twice doesn’t duplicate');
 	assert.ok((await importDocComment({ ...item, externalId: 'gdoc-1-r1', parentExternalId: 'gdoc-1', body: 'Imported reply' })).ok);
-	assert.equal((await importDocComment({ ...item, externalId: 'gdoc-2', sectionSlug: 'missing' })).ok, false);
+	assert.equal((await importDocComment({ ...item, externalId: 'gdoc-2', documentSlug: 'missing' })).ok, false);
 	assert.equal((await importDocComment({ ...item, externalId: 'gdoc-3', parentExternalId: 'nope' })).ok, false, 'replies need their thread first');
 	const imported = (await docThreads(draft.id, 'resolved')).find((row) => row.id === first.id);
 	assert.equal(imported.replies.length, 1); assert.equal(imported.anchored, true); assert.equal(imported.createdAt.slice(0, 10), '2026-11-01');
 
 	await publishDocVersion(draft.id, 'a');
-	assert.equal((await addDocComment({ sectionId: oldSection.id, body: 'Late note', author })).ok, false, 'archived versions take no comments');
+	assert.equal((await addDocComment({ versionId: doc.versionId, body: 'Late note', author })).ok, false, 'archived versions take no comments');
 });
 
 dbtest('only a draft takes comments: published and archived versions refuse every comment change', async (t) => {
 	await fresh(t);
-	const { createDoc, saveDocSection, publishDocVersion, startDocDraft, docSections, addDocComment, setDocThreadStatus, docThreads, importDocComment, commentLock, db } = await school();
+	const { createDoc, saveDocDraft, publishDocVersion, startDocDraft, addDocComment, setDocThreadStatus, docThreads, importDocComment, commentLock, db } = await school();
 	const doc = await createDoc({ title: 'Family Handbook', audience: 'families', by: 'a' });
-	await saveDocSection({ versionId: doc.versionId, title: 'Attendance', body: 'Call the office by 8:30.', by: 'a' });
+	await saveDocDraft({ versionId: doc.versionId, body: '# Attendance\n\nCall the office by 8:30.', by: 'a' });
 	const author = { name: 'Claire Bennett', email: 'staff@example.com' };
 	// A thread made while v1 was a draft, then v1 is published with it.
-	const early = await addDocComment({ sectionId: (await docSections(doc.versionId))[0].id, body: 'Before publishing', author });
+	const early = await addDocComment({ versionId: doc.versionId, body: 'Before publishing', author });
 	assert.ok(early.ok, 'a draft takes comments');
 	assert.ok((await publishDocVersion(doc.versionId, 'a')).ok);
-	const [published] = await docSections(doc.versionId);
-	const item = { documentSlug: doc.slug, sectionSlug: 'attendance', externalId: 'gdoc-p1', source: 'gdoc', authorName: 'Reviewer', body: 'Imported', quote: 'the office' };
+	const item = { documentSlug: doc.slug, externalId: 'gdoc-p1', source: 'gdoc', authorName: 'Reviewer', body: 'Imported', quote: 'the office' };
 
-	const refuses = async (sectionId, threadId, versionId, state) => {
+	const refuses = async (threadId, versionId, state) => {
 		const reason = new RegExp(`${state === 'published' ? 'Published' : 'Archived'} versions are read-only`);
-		const fresh = await addDocComment({ sectionId, body: 'Late note', quote: 'the office', author });
+		const fresh = await addDocComment({ versionId, body: 'Late note', quote: 'the office', author });
 		assert.equal(fresh.ok, false, `${state}: no new comment`); assert.match(fresh.error, reason);
-		const reply = await addDocComment({ sectionId, parentId: threadId, body: 'Late reply', author });
+		const reply = await addDocComment({ versionId, parentId: threadId, body: 'Late reply', author });
 		assert.equal(reply.ok, false, `${state}: no reply`); assert.match(reply.error, reason);
 		for (const status of ['resolved', 'open']) {
 			const change = await setDocThreadStatus(threadId, status, 'admin@example.com');
@@ -203,20 +190,19 @@ dbtest('only a draft takes comments: published and archived versions refuse ever
 	};
 
 	// Published: nothing changes, and no draft means an import by slug has nowhere to go.
-	await refuses(published.id, early.id, doc.versionId, 'published');
+	await refuses(early.id, doc.versionId, 'published');
 	const noDraft = await importDocComment(item);
 	assert.equal(noDraft.ok, false); assert.match(noDraft.error, /Start a draft/);
 
 	// Resolved on the published version stays as it was (the refused reopen didn't land).
-	const [{ count }] = await db()`select count(*)::int as count from document_comments where section_id = ${published.id}`;
+	const [{ count }] = await db()`select count(*)::int as count from document_comments where version_id = ${doc.versionId}`;
 	assert.equal(count, 1, 'refused comments and replies wrote nothing');
 
 	// A new draft takes comments; by slug, imports go to the draft.
 	const draft = await startDocDraft(doc.id, 'a');
-	const [draftSection] = await docSections(draft.id);
-	const onDraft = await addDocComment({ sectionId: draftSection.id, body: 'On the draft', quote: 'the office', author });
+	const onDraft = await addDocComment({ versionId: draft.id, body: 'On the draft', quote: 'the office', author });
 	assert.ok(onDraft.ok);
-	assert.ok((await addDocComment({ sectionId: draftSection.id, parentId: onDraft.id, body: 'Reply', author })).ok);
+	assert.ok((await addDocComment({ versionId: draft.id, parentId: onDraft.id, body: 'Reply', author })).ok);
 	assert.ok((await setDocThreadStatus(onDraft.id, 'resolved', 'admin@example.com')).ok);
 	assert.ok((await setDocThreadStatus(onDraft.id, 'open', 'admin@example.com')).ok, 'a draft thread reopens');
 	const toDraft = await importDocComment(item);
@@ -225,8 +211,8 @@ dbtest('only a draft takes comments: published and archived versions refuse ever
 
 	// Archived (v1 after v2 is published): still nothing changes.
 	assert.ok((await publishDocVersion(draft.id, 'a')).ok);
-	await refuses(published.id, early.id, doc.versionId, 'archived');
-	await refuses(draftSection.id, onDraft.id, draft.id, 'published');
+	await refuses(early.id, doc.versionId, 'archived');
+	await refuses(onDraft.id, draft.id, 'published');
 
 	assert.equal(commentLock('draft'), null);
 	assert.match(commentLock('published'), /read-only/);
@@ -241,17 +227,23 @@ test('the review page enforces draft-only comments on the server and shows publi
 	assert.match(loader, /const allThreads = version && commenting \? await docThreads\(version\.id\) : \[\];/, 'published and archived versions don’t load comments');
 	const page = read('portal/src/pages/staff/documents/[slug].astro');
 	assert.doesNotMatch(page, /Reader view/);
-	assert.match(page, /\{commenting && <CommentRail /);
-	assert.match(page, /Switch to the open draft/);
-	assert.match(page, /Start new draft/);
-	assert.match(page, /data-sd-root=\{commenting \? '' : undefined\}/, 'the select-to-comment script binds only on a draft');
+	assert.match(page, /RouteTabs [^\n]*label="Versions"/, 'the version tabs lead from a published version to the open draft');
+	assert.match(page, /\{admin && !draft && <form method="post">[^\n]*value="start-draft"[^\n]*>New draft<\/button>/, 'admins start a draft from the header when none is open');
+	assert.match(page, /<DocPage [^>]*editable=\{editable\} commenting=\{commenting\}/, 'every version is the same page; only a draft is editable or commented on');
+	const docPage = read('portal/src/components/pages/docs/DocPage.astro');
+	assert.match(docPage, /\{commenting && <CommentRail /);
+	assert.match(docPage, /data-sd-root=\{commenting \? '' : undefined\}/, 'the select-to-comment script binds only on a draft');
+	assert.match(docPage, /data-de-root=\{editable \? '' : undefined\}/, 'only an editable draft carries the editor’s root');
+	assert.doesNotMatch(docPage, /contenteditable/, 'the page is made editable by the editor, not the markup');
+	assert.match(read('portal/src/scripts/doc-editor.ts'), /const editable = root\.hasAttribute\('data-de-root'\);/, 'the editor is editable only on that root (staff get a read-only one)');
 });
 
 test('only admins change documents; staff comment; families read published family documents', () => {
 	const loader = read('portal/src/lib/pages/doc-review.ts');
-	for (const action of ['start-draft', 'label', 'publish', 'delete-draft', 'save-section', 'move-section', 'delete-section']) {
+	for (const action of ['start-draft', 'label', 'publish', 'delete-draft']) {
 		assert.match(loader, new RegExp(`'?${action}'?: async \\([^)]*\\) => \\{\\n\\t\\t\\tif \\(!admin\\) return needAdmin\\(\\);`), `${action} checks admin first`);
 	}
+	assert.match(loader, /'save-doc': async \(form\) => \{\n[^\n]+\n\t\t\tif \(!admin\) return json\(\{ ok: false, error: 'Only admins can change documents\.' \}, 403\);/, 'the editor’s autosave checks admin first');
 	assert.match(loader, /status: 403/);
 	assert.match(loader, /const editable = admin && version\?\.status === 'draft'/, 'the editor opens only for admins on the draft');
 	assert.match(loader, /versions0\.some\(\(item\) => item\.id === id\)/, 'actions only touch this document’s versions');

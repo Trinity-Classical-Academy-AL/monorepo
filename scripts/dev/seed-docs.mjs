@@ -12,7 +12,9 @@ import { fixtureId } from './seed-rich.mjs';
  *   v3 draft (no label) with edits and anchored comment threads
  * - Field Trip Policy & Guidelines: v1 published, a small v2 draft
  * - Staff Procedures: staff-only, v1 published
- * Replaces only document rows. Runs inside seedRich, or alone: node scripts/dev/seed-docs.mjs
+ * Written as sections (the old shape), then converted to one body per version by convertSectionDocs,
+ * the same conversion real data goes through. Replaces only document rows. Runs inside seedRich, or
+ * alone: node scripts/dev/seed-docs.mjs
  */
 const HANDBOOK = [
   ['mission-and-philosophy', 'Mission & Philosophy', `Trinity Classical Academy exists to help families raise children who love what is true, good and beautiful, and who see all of it as belonging to Christ.
@@ -103,7 +105,7 @@ const STAFF = [
 
 export async function seedSchoolDocs(sql) {
   assertLocalDev();
-  const { docPlainText, quoteIndexes } = await import('@tca/school');
+  const { docPlainText, quoteIndexes, convertSectionDocs } = await import('@tca/school');
   const at = (daysAgo) => new Date(Date.now() - daysAgo * 86400000);
   await sql`delete from documents`;
   const make = async (slug, title, description, audience) => {
@@ -166,6 +168,7 @@ export async function seedSchoolDocs(sql) {
   const procedures = await make('staff-procedures', 'Staff Procedures', 'Daily procedures for teachers and staff.', 'staff');
   const sp1 = await version(procedures, 'staff-v1', 1, 'published');
   await sections(sp1, 'staff-v1', STAFF);
+  await convertSectionDocs(sql);
   return { handbook, trips, procedures };
 }
 

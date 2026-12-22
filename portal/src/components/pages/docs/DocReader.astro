@@ -4,11 +4,11 @@ import PortalLayout from '../../../layouts/PortalLayout.astro';
 import SignLayout from '../../../layouts/SignLayout.astro';
 import DocText from './DocText.astro';
 import PreviousYears from './PreviousYears.astro';
-import { formatChicago, pastVersionNote, type DocSection, type DocVersion, type FamilyRow, type SchoolDoc } from '@tca/school';
+import { formatChicago, pastVersionNote, type DocVersion, type FamilyRow, type SchoolDoc } from '@tca/school';
 
 /**
- * A published document as readers see it (the reader and its previous years): one continuous
- * numbered text with contents, ready to print or save as PDF. Signed out (`family` null), a plain
+ * A published document as readers see it (the reader and its previous years): the version's whole
+ * body with contents, ready to print or save as PDF. Signed out (`family` null), a plain
  * public page with no portal sidebar and no staff links; signed in, the portal page. The pages
  * decide who may read it (canSee) before rendering this. Never drafts, never comments.
  *
@@ -18,14 +18,13 @@ import { formatChicago, pastVersionNote, type DocSection, type DocVersion, type 
 interface Props {
 	doc: SchoolDoc;
 	version: DocVersion;
-	sections: DocSection[];
 	family: FamilyRow | null;
 	staff: boolean;
 	back: string;
 	past?: boolean;
 	previous?: DocVersion[];
 }
-const { doc, version, sections, family, staff, back, past = false, previous = [] } = Astro.props;
+const { doc, version, family, staff, back, past = false, previous = [] } = Astro.props;
 const canonical = `/documents/${doc.slug}`;
 const here = past ? `${canonical}/v/${version.number}` : canonical;
 const meta = [version.label, `Version ${version.number}`, `Published ${formatChicago(version.publishedAt, false)}`].filter(Boolean);
@@ -43,7 +42,7 @@ const title = past ? `${doc.title}${version.label ? ` (${version.label})` : ` (v
 		<main class="sd-read sd-scope pub-doc-main">
 			{past && <p class="alert alert-info sd-past" role="note" data-doc-past>{pastVersionNote(doc.title, version)} <a href={canonical}>See the current one.</a></p>}
 			<h1 class="pub-doc-h">{doc.title}</h1>
-			<DocText title={doc.title} meta={meta} sections={sections}>{previous.length > 0 && <PreviousYears slug={doc.slug} versions={previous} />}</DocText>
+			<DocText meta={meta} body={version.body}>{previous.length > 0 && <PreviousYears slug={doc.slug} versions={previous} />}</DocText>
 		</main>
 	</div>
 </SignLayout>
@@ -58,25 +57,8 @@ const title = past ? `${doc.title}${version.label ? ` (${version.label})` : ` (v
 	</PageHeader>
 	<div class="sd-read sd-scope">
 		{past && <p class="alert alert-info sd-past" role="note" data-doc-past>{pastVersionNote(doc.title, version)} <a href={canonical}>See the current one.</a></p>}
-		<DocText title={doc.title} meta={meta} sections={sections}>{previous.length > 0 && <PreviousYears slug={doc.slug} versions={previous} />}</DocText>
+		<DocText meta={meta} body={version.body}>{previous.length > 0 && <PreviousYears slug={doc.slug} versions={previous} />}</DocText>
 	</div>
 </PortalLayout>
 )}
-<script>
-	// Contents links scroll within the copy they're in (the phone copy's ids are renamed).
-	function bindJumps() {
-		for (const root of document.querySelectorAll<HTMLElement>('.sd-read')) {
-			if (root.dataset.sdBound) continue;
-			root.dataset.sdBound = 'true';
-			root.addEventListener('click', (event) => {
-				const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('[data-sd-jump]');
-				const target = link && root.querySelector<HTMLElement>(`[data-sd-anchor="${CSS.escape(link.dataset.sdJump ?? '')}"]`);
-				if (!link || !target) return;
-				event.preventDefault();
-				target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-			});
-		}
-	}
-	bindJumps();
-	document.addEventListener('astro:page-load', bindJumps);
-</script>
+<script>import '../../../scripts/doc-jump';</script>
