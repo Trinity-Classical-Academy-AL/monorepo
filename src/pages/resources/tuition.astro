@@ -1,27 +1,37 @@
 ---
+import { Image } from 'astro:assets';
 import Layout from '../../layouts/Layout.astro';
 import Header from '../../components/Header.astro';
 import Footer from '../../components/Footer.astro';
+import page1 from '../../assets/tuition/policy-2027-2028-page-1.webp';
+import page2 from '../../assets/tuition/policy-2027-2028-page-2.webp';
+import page3 from '../../assets/tuition/policy-2027-2028-page-3.webp';
 
 const title = 'Tuition — Trinity Classical Academy';
 const description =
-	'Tuition and fee policy for Trinity Classical Academy, including enrollment fees and payment schedules.';
+	'Tuition and fee policy for Trinity Classical Academy for the 2027-2028 school year, including enrollment fees and payment schedules.';
 
-// Issuu flipbook published by concordiseducationpartners.
-//
-// IMPORTANT: must use the `e.issuu.com` subdomain — the bare
-// `issuu.com/embed.html` endpoint sends `X-Frame-Options: SAMEORIGIN`
-// which blocks third-party iframe embedding entirely. `e.issuu.com` is
-// Issuu's dedicated embed subdomain that omits that header (this is
-// the same approach Squarespace uses).
-//
-// The publication was embedded in the original Squarespace site with
-// only the internal pubId hash exposed (no human-readable document
-// slug), so the embed URL and the "View fullscreen" URL are the same
-// renderer endpoint.
-const issuuEmbedUrl =
+const policyPdfUrl = '/TCA-Tuition-and-Fee-Policy-2027-2028.pdf';
+const policyPdfDownloadName = 'Trinity-Classical-Academy-Tuition-and-Fee-Policy-2027-2028.pdf';
+
+// Last year's board policy remains available for families enrolled in 2026-2027.
+const priorYearIssuuUrl =
 	'https://e.issuu.com/embed.html?backgroundColor=%23dadada&pubId=c9ee76dac49eb9ec373f369b391aa6cd';
-const issuuFullscreenUrl = issuuEmbedUrl;
+
+const policyPages = [
+	{
+		src: page1,
+		alt: 'Cover of the Trinity Classical Academy Tuition and Fee Policy for the 2027-2028 school year.',
+	},
+	{
+		src: page2,
+		alt: 'Tuition amounts, registration fee, and payment schedule for 2027-2028.',
+	},
+	{
+		src: page3,
+		alt: 'CHOOSE Act information and the early withdrawal and delayed entry schedule for 2027-2028.',
+	},
+];
 ---
 
 <Layout {title} {description}>
@@ -71,8 +81,8 @@ const issuuFullscreenUrl = issuuEmbedUrl;
 			<div class="mt-12 max-w-[640px]">
 				<p class="font-sans text-[18px] font-semibold leading-[1.2] tracking-[-0.01em] text-ink-soft">
 					A complete overview of tuition, enrollment fees, and payment
-					schedules for the upcoming school year. Flip through below or
-					open the full document on Issuu.
+					schedules for the 2027-2028 school year. Read the policy below,
+					or open the full document.
 				</p>
 			</div>
 		</section>
@@ -88,7 +98,7 @@ const issuuFullscreenUrl = issuuEmbedUrl;
 				</p>
 				<p class="mt-6 font-sans text-base leading-snug text-ink-soft">
 					Families may pay tuition in full, biannually, or monthly. Here are the
-					essential details for the upcoming school year:
+					essential details for the 2027-2028 school year:
 				</p>
 				<ul class="mt-4 flex flex-col gap-3">
 					<li class="flex gap-3 font-sans text-base leading-snug text-ink-soft">
@@ -97,52 +107,74 @@ const issuuFullscreenUrl = issuuEmbedUrl;
 					</li>
 					<li class="flex gap-3 font-sans text-base leading-snug text-ink-soft">
 						<span class="mt-1 shrink-0 text-forest">—</span>
-						<span><strong class="font-semibold text-ink">$200 discount for payment in full by May 1.</strong> Pay the full year's tuition by that date and the discount is automatically applied.</span>
+						<span><strong class="font-semibold text-ink">$200 discount for payment in full by May 1.</strong> Pay the full year's tuition by that date and the discount is applied. The discount does not apply when tuition is paid with CHOOSE Act funds.</span>
 					</li>
 					<li class="flex gap-3 font-sans text-base leading-snug text-ink-soft">
 						<span class="mt-1 shrink-0 text-forest">—</span>
-						<span><strong class="font-semibold text-ink">Payment options:</strong> full pay (by May 1), biannual (two installments), or monthly. Details for each plan are in the policy document below.</span>
+						<span><strong class="font-semibold text-ink">Payment options:</strong> full pay (by May 1), biannual (May 1 and October 1), or monthly. Details for each plan are in the policy document below.</span>
 					</li>
 				</ul>
 			</div>
 		</section>
 
-		<!-- ====== FLIPBOOK ====== -->
+		<!-- ====== POLICY DOCUMENT ====== -->
 		<section
-			aria-labelledby="tuition-flipbook-heading"
+			aria-labelledby="tuition-document-heading"
 			class="relative z-10 px-6 pb-24 pt-16 sm:px-10 sm:pb-32 sm:pt-20 lg:px-12 lg:pb-40 lg:pt-24"
 		>
-			<h2 id="tuition-flipbook-heading" class="sr-only">Flipbook viewer</h2>
+			<h2 id="tuition-document-heading" class="sr-only">2027-2028 tuition and fee policy</h2>
 
-			<!-- Iframe frame.
-			     Aspect ratios shift across breakpoints because Issuu's embed
-			     renders a single portrait page on narrow viewports and a
-			     two-page landscape spread on wide ones. The max-w cap keeps
-			     the spread from getting absurdly tall at xl+. -->
+			<!-- Same framed viewer as before: rounded border, shadow, and width.
+			     Pages are images so phones can read them without a PDF plugin.
+			     Scroll inside the frame to see every page. -->
 			<div class="mx-auto max-w-[1120px]">
 				<div
-					class="relative aspect-[3/4] w-full overflow-hidden rounded-card border border-ink/10 bg-white shadow-2xl sm:aspect-[4/3] lg:aspect-[16/10]"
+					id="tuition-document-frame"
+					class="relative aspect-[3/4] w-full overflow-hidden rounded-card border border-ink/10 bg-[#dadada] shadow-2xl sm:aspect-[4/3] lg:aspect-[16/10]"
 				>
-					<iframe
-						src={issuuEmbedUrl}
-						title="Trinity Classical Academy — Tuition & Fee Policy"
-						loading="lazy"
-						allow="clipboard-write; fullscreen"
-						allowfullscreen
-						sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads allow-top-navigation-by-user-activation"
-						class="absolute inset-0 h-full w-full border-0"
-					></iframe>
+					<div class="absolute inset-0 overflow-y-auto overscroll-contain px-3 py-4 sm:px-8 sm:py-6">
+						<div class="mx-auto flex w-full max-w-[640px] flex-col gap-4">
+							{policyPages.map((page, index) => (
+								<Image
+									src={page.src}
+									alt={page.alt}
+									widths={[390, 640, 960, 1280]}
+									sizes="(min-width: 640px) 640px, calc(100vw - 3rem)"
+									class="h-auto w-full bg-white shadow-md"
+									loading={index === 0 ? 'eager' : 'lazy'}
+								/>
+							))}
+						</div>
+					</div>
 				</div>
 
-				<!-- Action row: primary fullscreen CTA + tertiary back link. -->
+				<!-- Action row: fullscreen + download, then secondary links. -->
 				<div class="mt-10 flex flex-col items-center gap-4">
+					<div class="flex flex-col items-center gap-3 sm:flex-row">
+						<a
+							id="tuition-fullscreen"
+							href={policyPdfUrl}
+							target="_blank"
+							rel="noopener noreferrer"
+							class="rounded-pill bg-gold px-6 py-2.5 font-mono text-[11px] font-medium uppercase tracking-eyebrow text-ink transition hover:opacity-90"
+						>
+							View Fullscreen ↗
+						</a>
+						<a
+							href={policyPdfUrl}
+							download={policyPdfDownloadName}
+							class="rounded-pill bg-gold px-6 py-2.5 font-mono text-[11px] font-medium uppercase tracking-eyebrow text-ink transition hover:opacity-90"
+						>
+							Download PDF
+						</a>
+					</div>
 					<a
-						href={issuuFullscreenUrl}
+						href={priorYearIssuuUrl}
 						target="_blank"
 						rel="noopener noreferrer"
-						class="rounded-pill bg-gold px-6 py-2.5 font-mono text-[11px] font-medium uppercase tracking-eyebrow text-ink transition hover:opacity-90"
+						class="font-mono text-[10px] font-medium uppercase tracking-eyebrow text-ink-mute transition hover:text-forest"
 					>
-						View Fullscreen ↗
+						2026-2027
 					</a>
 					<a
 						href="/resources"
@@ -157,3 +189,35 @@ const issuuFullscreenUrl = issuuEmbedUrl;
 
 	<Footer />
 </Layout>
+
+<style>
+	#tuition-document-frame:fullscreen,
+	#tuition-document-frame:-webkit-full-screen {
+		aspect-ratio: auto;
+		width: 100%;
+		height: 100%;
+		max-width: none;
+		border-radius: 0;
+		background: #dadada;
+	}
+</style>
+
+<script>
+	const frame = document.getElementById('tuition-document-frame');
+	const fullscreenLink = document.getElementById('tuition-fullscreen');
+
+	fullscreenLink?.addEventListener('click', (event) => {
+		if (!frame) return;
+		const fullscreenFrame = frame as HTMLElement & {
+			webkitRequestFullscreen?: () => Promise<void> | void;
+		};
+		const requestFullscreen =
+			fullscreenFrame.requestFullscreen?.bind(fullscreenFrame) ??
+			fullscreenFrame.webkitRequestFullscreen?.bind(fullscreenFrame);
+		if (!requestFullscreen) return;
+		event.preventDefault();
+		Promise.resolve(requestFullscreen()).catch(() => {
+			window.open(fullscreenLink.getAttribute('href') ?? '', '_blank', 'noopener,noreferrer');
+		});
+	});
+</script>

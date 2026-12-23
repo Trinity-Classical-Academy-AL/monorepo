@@ -230,9 +230,9 @@ These can wait until after deployment:
 - [ ] Build a Contact form thank-you page with the inline UX handled
       on the current contact page
 - [ ] Add photos + bios to the People page
-- [ ] Get the actual Issuu embed URLs for Tuition & Fee Policy and
-      Uniform Policy (currently the Resources page links to the old
-      Squarespace versions)
+- [x] Tuition & Fee Policy is hosted at `/resources/tuition` from
+      `/TCA-Tuition-and-Fee-Policy-2027-2028.pdf`
+- [ ] Uniform Policy still uses its Issuu embed on `/resources/uniform`
 - [ ] 301 redirects from old URL structure to new
       (`/our-philosophy` → `/our-vision`,
       `/enrollment-process` → `/admissions`,
