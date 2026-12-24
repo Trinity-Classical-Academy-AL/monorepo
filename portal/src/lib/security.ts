@@ -18,6 +18,12 @@ export function csrfOk(cookies: import('astro').AstroCookies, form: FormData): b
 	return Boolean(expected) && tokensMatch(provided, expected);
 }
 
+/** The same check for a JSON request, which sends its token in the x-csrf-token header (or, for feedback, the body). */
+export function csrfTokenOk(cookies: import('astro').AstroCookies, provided: unknown): boolean {
+	const expected = cookies.get(COOKIE)?.value ?? '';
+	return Boolean(expected) && typeof provided === 'string' && tokensMatch(provided, expected);
+}
+
 export function clientKey(request: Request): string {
 	const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
 	return forwarded || 'local';
@@ -26,9 +32,9 @@ export function clientKey(request: Request): string {
 const AFTER_LOGIN = 'tca_after_login';
 
 /** Where someone lands after signing in: Admin, else Staff, else their family home. */
-/** What a student's own sign-in can open: their pages, their badges, and signing out. */
+/** What a student's own sign-in can open: their pages, their badges, sending feedback, and signing out. */
 export function studentPathAllowed(path: string): boolean {
-	return path === '/s' || path.startsWith('/s/') || path === '/sign-out' || path === '/api/badges';
+	return path === '/s' || path.startsWith('/s/') || path === '/sign-out' || path === '/api/badges' || path === '/api/feedback';
 }
 
 export function roleHome(roles: string[], sessionEmail = ''): string {

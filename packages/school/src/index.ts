@@ -203,3 +203,7 @@ export * from './school-docs.ts';
 export { recipientPool, documentRecipientCounts, notifyDocument, type RecipientCounts } from './document-notify.ts';
 export { canSee as canSeeDocument, inReadingList, visibilityLabel, VISIBILITY_OPTIONS, isPublic, isStaffOnly, readersSentence, publishSentence, emailChoiceLabel, recipientsPhrase, pickRecipients, recipientCount, pageAudience, fileAudience, type RecipientCount, DOC_CATEGORIES, CATEGORY_LABELS, PAGE_CATEGORY, categoryLabel, categoryValue, formatTag, ADMINS_SEE_EVERYTHING, type DocKind, type DocViewer, type AccessDoc, type DocCategoryLabel } from './document-access.ts';
 export { renderMarkdown, docRevision, markdownToPlain, slugify, docPlainText, findQuote, headingLocator, quoteIndexes, normalizeSpace, docHeadings, renderDocHtml, docJsonToMarkdown, renumberMarkdown, headingNumberer, splitHeadingNumber, type DocHeading, type DocJson } from './doc-text.ts';
+export {
+	FEEDBACK_MESSAGE_MAX, FEEDBACK_SCREENSHOT_MAX, FEEDBACK_STATUSES, createPortalFeedback, getPortalFeedback, getPortalFeedbackScreenshot, isFeedbackStatus, listPortalFeedback, readFeedbackScreenshot,
+	sanitizeFeedbackMetadata, sanitizeFeedbackUrl, updatePortalFeedbackStatus, type FeedbackDbOptions, type FeedbackScreenshotStatus, type FeedbackStatus, type NewPortalFeedback, type PortalFeedback,
+} from './feedback.ts';

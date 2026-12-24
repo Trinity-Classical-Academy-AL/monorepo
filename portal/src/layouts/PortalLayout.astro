@@ -7,6 +7,7 @@ import { mobileIds } from '../lib/mobile-ids.ts';
 import FontHead from '../components/FontHead.astro';
 import AccountMenu from '../components/AccountMenu.astro';
 import MobileMenu from '../components/MobileMenu.astro';
+import FeedbackWidget from '../components/FeedbackWidget.astro';
 import { AREA_COOKIE, globalItems, inItem, navSections, resolveArea, type NavItem } from '../lib/nav.ts';
 
 interface Props {
@@ -118,6 +119,7 @@ const sideCollapsed = Astro.cookies.get('side')?.value === 'collapsed';
 		</div>
 		</div>
 		<template data-sheet-skeleton><div class="ov ov-side" data-loading-sheet><div class="ssheet" aria-busy="true"><div class="sh-h"><span class="skeleton-shape" style="width:180px;height:24px"></span></div><div class="sh-b"></div></div></div></template>
+		<FeedbackWidget csrf={csrf} person={sessionEmail} />
 		<div class="interaction-toasts" data-interaction-toasts aria-live="polite" aria-atomic="true"></div>
 		<script>
 			import '../scripts/portal-shell.ts';
