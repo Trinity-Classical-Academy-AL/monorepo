@@ -220,7 +220,7 @@ test('public RSVP: JSON/HTML statuses, drafts, exact 303 return, no new guest ro
  assert.equal((await db()`select count(*)::int as n from event_guest_rsvps where event_id=${id}`)[0].n,guestsBefore);
  const anon=client('none'); const denied=await anon(path,{csrf}, {accept:'application/json'}); assert.equal(denied.status,401); assert.deepEqual(JSON.parse(denied.html),{ok:false,error:'Sign in to RSVP.'});
 });
-// A booked tour opens the same tour sheet as a request: admins move it (one email) or cancel it (no email). Parents never reach it.
+// A booked tour opens the same tour form as a request, on the family's sheet: admins move it (one email) or cancel it (no email). Parents never reach it.
 test('tour sheet: admins move or cancel a booked tour; families are turned away', async () => {
  const family={id:randomUUID(),email:`r1-tour-${randomUUID()}@example.com`}, slot=randomUUID(), hold=randomUUID();
  await db()`insert into families (id, name, email, phone, password_hash, roles) values (${family.id}, 'R1 Tour Family', ${family.email}, '', '', ${['prospect']})`;
@@ -230,19 +230,22 @@ test('tour sheet: admins move or cancel a booked tour; families are turned away'
  const statusOf=async()=>(await db()`select h.kind, h.status, s.slot_date::text as date, s.start_time from tour_holds h left join tour_slots s on s.id=h.slot_id where h.id=${hold}`)[0];
  // A parent posting the admin actions is sent away before anything runs.
  const parent=client('ada'); const {csrf:parentCsrf}=await parent('/tour');
- for(const data of [{action:'tour-cancel',id:hold},{action:'tour-reply',id:hold,mode:'confirmed',date:'2028-06-07',start:'09:00',end:'10:00'}]) {
-  const denied=await parent('/admin/calendar/rsvps',{csrf:parentCsrf,...data}); assert.equal(denied.status,302); assert.match(denied.location,/\/no-access$/);
+ for(const target of ['/admin/calendar/rsvps',`/admin/families?family=${family.id}&tour=1`]) for(const data of [{action:'tour-cancel',id:hold},{action:'tour-reply',id:hold,mode:'confirmed',date:'2028-06-07',start:'09:00',end:'10:00'}]) {
+  const denied=await parent(target,{csrf:parentCsrf,...data}); assert.equal(denied.status,302); assert.match(denied.location,/\/no-access$/);
  }
  assert.deepEqual({...await statusOf()},{kind:'slot',status:'confirmed',date:'2028-06-06',start_time:'09:00'});
- const c=client(); const path=`/admin/calendar/rsvps?reply=${hold}`; const view=await c(path); assert.equal(view.status,200);
- assert.equal(view.doc.querySelector('.ssheet input[name="date"]').getAttribute('value'),'2028-06-06','starts from the booked time');
- assert.ok([...view.doc.querySelectorAll('.ssheet button')].some(button=>button.textContent.trim()==='Move tour'));
- assert.match(view.doc.querySelector('form#cancel-tour[data-confirm]').getAttribute('data-confirm'),/No email is sent/);
+ // The old RSVPs link opens the tour form on the family's sheet.
+ const c=client(); const path=`/admin/families?family=${family.id}&tour=1`; await redirect(c,`/admin/calendar/rsvps?reply=${hold}`,undefined,path);
+ const view=await c(path); assert.equal(view.status,200);
+ assert.equal(view.doc.querySelector('.ssheet-stack input[name="id"]').getAttribute('value'),hold);
+ assert.equal(view.doc.querySelector('.ssheet-stack input[name="date"]').getAttribute('value'),'2028-06-06','starts from the booked time');
+ assert.ok([...view.doc.querySelectorAll('.ssheet-stack button .tt-if-book')].some(label=>label.textContent.trim()==='Move tour'));
+ assert.match(view.doc.querySelector(`form[id="tour-side-${hold}"][data-confirm]`).getAttribute('data-confirm'),/No email is sent/);
  await rejected(c,path,{action:'tour-cancel',id:hold});
- await redirect(c,path,{csrf:view.csrf,action:'tour-reply',id:hold,booked:'1',mode:'confirmed',date:'2028-06-08',start:'10:00',end:'11:00',message:''},'/admin/calendar/rsvps?tour-sent=moved','Tour moved. They were emailed the new time.');
+ await redirect(c,path,{csrf:view.csrf,action:'tour-reply',id:hold,booked:'1',mode:'confirmed',date:'2028-06-08',start:'10:00',end:'11:00',message:''},`/admin/families?family=${family.id}&tour-sent=moved`,'Tour moved. They were emailed the new time.');
  assert.deepEqual({...await statusOf()},{kind:'slot',status:'confirmed',date:'2028-06-08',start_time:'10:00'});
  assert.equal((await db()`select id from tour_slots where id=${slot}`).length,0,'the old private time is removed');
- await redirect(c,path,{csrf:view.csrf,action:'tour-cancel',id:hold},'/admin/calendar/rsvps?tour-sent=cancelled','Tour cancelled. No email was sent.');
+ await redirect(c,path,{csrf:view.csrf,action:'tour-cancel',id:hold},`/admin/families?family=${family.id}&tour-sent=cancelled`,'Tour cancelled. No email was sent.');
  assert.equal((await statusOf()).status,'cancelled');
  await rejected(c,path,{csrf:view.csrf,action:'tour-cancel',id:hold},'That tour can’t be cancelled: it has already happened or was cancelled.');
 });

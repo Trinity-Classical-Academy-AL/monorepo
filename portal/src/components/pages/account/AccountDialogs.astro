@@ -5,6 +5,8 @@ import ConfirmDialog from '../../ui/ConfirmDialog.astro';
 import { ArkDialog } from '../../ArkDialog.tsx';
 
 import type { AccountView } from '../../../lib/pages/account.ts';
+// client:visible, not client:load: the layout renders a desktop and a phone copy, and only the shown one may become the
+// active modal. When the concealed copy hydrated last it took the modal layer and the shown dialog ignored every click.
 interface Props { view: AccountView }
 const { notifyCategory, emailOwner, routes, verified, adminChoices, csrf, back, dialog, verifyAddress, error, notice, focus, fresh, myName, householdName, removing } = Astro.props.view;
 const lastName = (fresh?.lastName || myName.split(' ').slice(1).join(' ')).trim();
@@ -14,7 +16,7 @@ const lastName = (fresh?.lastName || myName.split(' ').slice(1).join(' ')).trim(
 		const route = routes[category];
 		const titles = { announcements: 'School announcements', tours: 'Tours and events', admin: 'Admin alerts' };
 		const choices = (category === 'admin' ? adminChoices : verified).map((item) => item.email);
-		return <ArkDialog client:load label={titles[category]} closeHref="/account">
+		return <ArkDialog client:visible label={titles[category]} closeHref="/account">
 			<h2 class="h2">{titles[category]}</h2>
 			<p class="soft">Who gets these emails.</p>
 			{error && <p class="alert alert-err" role="alert">{error}</p>}
@@ -29,7 +31,7 @@ const lastName = (fresh?.lastName || myName.split(' ').slice(1).join(' ')).trim(
 		</ArkDialog>;
 	})()}
 	{dialog === 'family-name' && (
-		<ArkDialog client:load label="Family name" closeHref="/account">
+		<ArkDialog client:visible label="Family name" closeHref="/account">
 			<h2 class="h2">Family name</h2>
 			<p class="soft">How your household appears to the school, like “The Brooks family”. Any guardian can change it.</p>
 			<form class="form" method="post" data-enhance data-optimistic="close-sheet">
@@ -40,7 +42,7 @@ const lastName = (fresh?.lastName || myName.split(' ').slice(1).join(' ')).trim(
 		</ArkDialog>
 	)}
 	{dialog === 'add-guardian' && (
-		<ArkDialog client:load label="Add a guardian" closeHref="/account">
+		<ArkDialog client:visible label="Add a guardian" closeHref="/account">
 			<h2 class="h2">Add a guardian</h2>
 			<p class="soft">A parent or guardian in your household. They’ll sign in with their own email and see the same tours, forms and children.</p>
 			{error && <p class="alert alert-err" role="alert">{error}</p>}
@@ -53,7 +55,7 @@ const lastName = (fresh?.lastName || myName.split(' ').slice(1).join(' ')).trim(
 		</ArkDialog>
 	)}
 	{dialog === 'remove-guardian' && removing && (
-		<ArkDialog client:load label="Remove guardian" closeHref="/account">
+		<ArkDialog client:visible label="Remove guardian" closeHref="/account">
 			<h2 class="h2">Remove {removing.name || removing.emails[0]?.email}?</h2>
 			<p class="soft">They’ll no longer be able to sign in to your family’s account with {removing.emails.map((item) => item.email).join(', ')}. Their name and emails are removed from the family.</p>
 			<form class="form" method="post" data-enhance data-optimistic="close-sheet">
@@ -63,7 +65,7 @@ const lastName = (fresh?.lastName || myName.split(' ').slice(1).join(' ')).trim(
 		</ArkDialog>
 	)}
 	{dialog === 'join' && (
-		<ArkDialog client:load label="Join another family" closeHref="/account">
+		<ArkDialog client:visible label="Join another family" closeHref="/account">
 			<h2 class="h2">Join another family</h2>
 			{error && <p class="alert alert-err" role="alert">{error}</p>}
 			<form class="form" method="post" data-enhance data-optimistic="close-sheet">
@@ -74,7 +76,7 @@ const lastName = (fresh?.lastName || myName.split(' ').slice(1).join(' ')).trim(
 		</ArkDialog>
 	)}
 	{dialog === 'add' && (
-		<ArkDialog client:load label="Add one of your emails" closeHref="/account">
+		<ArkDialog client:visible label="Add one of your emails" closeHref="/account">
 			<h2 class="h2">Add one of your emails</h2>
 			<p class="soft">Another address you use, like a work email. For a spouse or another parent, use <a href="/account?dialog=add-guardian">Add a guardian</a>.</p>
 			{error && <p class="alert alert-err" role="alert">{error}</p>}
@@ -86,7 +88,7 @@ const lastName = (fresh?.lastName || myName.split(' ').slice(1).join(' ')).trim(
 		</ArkDialog>
 	)}
 	{dialog === 'verify' && (
-		<ArkDialog client:load label="Check your email" closeHref="/account">
+		<ArkDialog client:visible label="Check your email" closeHref="/account">
 			<h2 class="h2">Check your email</h2>
 			<p class="soft">We sent a code to {verifyAddress}. It expires in 10 minutes.</p>
 			{error && <p class="errm" role="alert">{error}</p>}
@@ -110,14 +112,14 @@ const lastName = (fresh?.lastName || myName.split(' ').slice(1).join(' ')).trim(
 		</ConfirmDialog>
 	)}
 	{dialog === 'unlink-blocked' && focus && (
-		<ArkDialog client:load label="Turn on password first" closeHref="/account">
+		<ArkDialog client:visible label="Turn on password first" closeHref="/account">
 			<h2 class="h2">Turn on password first</h2>
 			<p class="soft">Google is the only way to sign in with {focus.email}. Turn on password sign-in for it, then unlink Google.</p>
 			<a class="btn btn-s" href="/account">Close</a>
 		</ArkDialog>
 	)}
 	{dialog === 'unlink' && focus && (
-		<ArkDialog client:load label="Unlink Google" closeHref="/account">
+		<ArkDialog client:visible label="Unlink Google" closeHref="/account">
 			{error && !focus.password ? (
 				<>
 					<h2 class="h2">Turn on password first</h2>
@@ -136,7 +138,7 @@ const lastName = (fresh?.lastName || myName.split(' ').slice(1).join(' ')).trim(
 		</ArkDialog>
 	)}
 	{dialog === 'password-on' && focus && (
-		<ArkDialog client:load label="Turn on password" closeHref="/account">
+		<ArkDialog client:visible label="Turn on password" closeHref="/account">
 			<h2 class="h2">Turn on password for {focus.email}</h2>
 			{error && <p class="errm" role="alert">{error}</p>}
 			<form class="form" method="post" data-enhance data-optimistic="close-sheet">
@@ -147,7 +149,7 @@ const lastName = (fresh?.lastName || myName.split(' ').slice(1).join(' ')).trim(
 		</ArkDialog>
 	)}
 	{dialog === 'password' && (
-		<ArkDialog client:load label="Change password" closeHref="/account">
+		<ArkDialog client:visible label="Change password" closeHref="/account">
 			<h2 class="h2">Change password</h2>
 			{error && <p class="errm" role="alert">{error}</p>}
 			<form class="form" method="post" data-enhance data-optimistic="close-sheet">
@@ -159,7 +161,7 @@ const lastName = (fresh?.lastName || myName.split(' ').slice(1).join(' ')).trim(
 		</ArkDialog>
 	)}
 	{dialog === 'name' && (
-		<ArkDialog client:load label="Your name" closeHref="/account">
+		<ArkDialog client:visible label="Your name" closeHref="/account">
 			<h2 class="h2">Your name</h2>
 			<p class="soft">Your own name, as the school sees it. To rename the family, use Rename on the Family section.</p>
 			{error && <p class="errm" role="alert">{error}</p>}

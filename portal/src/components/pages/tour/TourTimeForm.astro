@@ -1,0 +1,73 @@
+---
+import { chicagoToday, formatChicago, type OpenTourRequest } from '@tca/school';
+import type { NewTour } from '../../../lib/pages/tour-request.ts';
+
+/**
+ * A family's tour time, edited in place at the head of the Families sheet's Timeline (?tour=1):
+ * it stands in for the request's details (TourAsk.astro) and starts from what they asked for,
+ * the first requested weekday on or after their "not before" date. Cancel goes back to the details.
+ * Same actions as TourRequestSheet (lib/pages/tour-request.ts): propose or book a time, start one
+ * for a family with no tour (tour-start), move or cancel a booked tour, decline a request.
+ */
+interface Props { request: OpenTourRequest | NewTour; csrf: string; cancelUrl: string; draft?: Record<string, string> }
+const { request, csrf, cancelUrl, draft = {} } = Astro.props;
+const { proposed, booked, state } = request;
+const fresh = state === 'new';
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const LONG: Record<string, string> = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday' };
+// The first day they asked for, from tomorrow or their "not before" date, whichever is later.
+const suggested = (() => {
+	if (!request.days.length && !request.earliest) return '';
+	const today = chicagoToday();
+	const from = request.earliest && request.earliest > today ? request.earliest : today;
+	const day = new Date(`${from}T12:00:00Z`);
+	if (from === today) day.setUTCDate(day.getUTCDate() + 1);
+	for (let i = 0; i < 28; i++, day.setUTCDate(day.getUTCDate() + 1)) {
+		if (!request.days.length || request.days.includes(DAYS[day.getUTCDay()])) return day.toISOString().slice(0, 10);
+	}
+	return '';
+})();
+const value = (key: 'date' | 'start' | 'end', fallback: string) => draft[key] || proposed?.[key] || booked?.[key] || fallback;
+const asked = [
+	[request.days.map((day) => LONG[day] ?? day).join(', '), request.dayParts.join(', ').toLowerCase()].filter(Boolean).join(' ') || request.otherTime,
+	request.earliest && `not before ${formatChicago(`${request.earliest}T17:00:00Z`, false)}`,
+].filter(Boolean).join(', ');
+const propose = state === 'proposed' || state === 'booked' ? 'Propose new time' : 'Propose time';
+const side = `tour-side-${request.id || 'new'}`;
+---
+<form method="post" data-enhance class="tt-form">
+	<div class="tt-body">
+		<input type="hidden" name="csrf" value={csrf} />
+		{fresh ? <><input type="hidden" name="action" value="tour-start" /><input type="hidden" name="family" value={(request as NewTour).familyKey} /></>
+			: <><input type="hidden" name="action" value="tour-reply" /><input type="hidden" name="id" value={request.id} /></>}
+		{state === 'booked' && <input type="hidden" name="booked" value="1" />}
+		{(proposed || (booked && state === 'booked')) && <p class="tt-now">{state === 'booked' ? `Booked for ${booked!.when}` : `We proposed ${proposed!.when}`}</p>}
+		<div class="tt-row">
+			<label class="field"><span class="lbl">Date</span><input class="inp" type="date" name="date" value={value('date', suggested)} required /></label>
+			<label class="field"><span class="lbl">Starts</span><input class="inp" type="time" name="start" value={value('start', request.time.start)} required /></label>
+			<label class="field"><span class="lbl">Ends</span><input class="inp" type="time" name="end" value={value('end', request.time.end)} required /></label>
+		</div>
+		{asked && <p class="tt-hint">They asked for {asked}{request.headCount > 1 ? ` · ${request.headCount} people` : ''}.</p>}
+		<label class="field"><span class="lbl">Message <span class="mute">(optional)</span></span><textarea class="inp" name="message" rows="2">{draft.message ?? ''}</textarea></label>
+		{request.note && <p class="tt-hint">Their note: “{request.note}”</p>}
+		{/* One send button. Booking outright (they already agreed by email) is the rarer choice: a checkbox, not a
+		   second button. The checkbox comes before the fallback so the form's first `mode` is the one that counts. */}
+		<label class="tt-book chk"><input type="checkbox" name="mode" value="confirmed" checked={state === 'booked' || draft.mode === 'confirmed'} /><span>{state === 'booked' ? 'Keep it booked: move it now' : 'They’ve already agreed: book it now'}</span></label>
+		<input type="hidden" name="mode" value="proposed" />
+		<p class="tt-hint">
+			<span class="tt-if-propose">Emails {request.email} the time to accept in the portal{proposed ? ', replacing the one we proposed' : fresh && !request.familyId ? ' (they sign in with this email)' : ''}{state === 'booked' ? '. The booked time is freed until they do' : ''}.</span>
+			<span class="tt-if-book">{state === 'booked' ? 'Moves the tour to this time now and emails them the new time.' : 'Confirms the tour now and emails them the confirmation.'}</span>
+		</p>
+	</div>
+	{/* The sheet footer pattern (SheetFooter): destructive on the left, then Cancel (outline), then the primary action. */}
+	<div class="tt-acts">
+		{state === 'booked' ? <button class="btn btn-gd" form={side}>Cancel tour</button>
+			: state === 'request' && <button class="btn btn-gd" form={side}>Decline</button>}
+		<span class="grow"></span>
+		<a class="btn btn-s" href={cancelUrl}>Cancel</a>
+		<button class="btn btn-p" data-busy="Sending…"><span class="tt-if-propose">{propose}</span><span class="tt-if-book">{state === 'booked' ? 'Move tour' : 'Book tour'}</span></button>
+	</div>
+</form>
+{state === 'booked'
+	? <form id={side} method="post" data-enhance hidden data-confirm={`Cancel this tour${booked ? ` on ${booked.when}` : ''}? The time opens up. No email is sent. Let them know yourself.`} data-confirm-yes="Cancel tour" data-confirm-danger><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="tour-cancel" /><input type="hidden" name="id" value={request.id} /></form>
+	: state === 'request' && <form id={side} method="post" data-enhance hidden data-confirm={`Decline this request? We email ${request.email} that the time doesn’t work.`} data-confirm-yes="Decline and email" data-confirm-danger><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="tour-decline" /><input type="hidden" name="id" value={request.id} /></form>}

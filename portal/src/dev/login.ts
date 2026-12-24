@@ -41,10 +41,16 @@ export async function devLogin(context: APIContext): Promise<Response> {
 export async function withDevTools(context: APIContext, next: () => Promise<Response>): Promise<Response> {
   if (!isLocalDev()) return context.url.pathname === '/dev/login' ? new Response('Not found',{status:404}) : next();
   if(context.url.pathname === '/dev/login') return devLogin(context);
+  const menuOn = process.env.DEV_ROLES_MENU !== "off"; // CI e2e: keep local mode, hide the menu
+  // Signed in: a "Dev: switch role" submenu inside the account menu (AccountMenu, MobileMenu render it).
+  if(menuOn) context.locals.devMenu = `<details class="ap-dev" data-dev-roles><summary><span>Dev: switch role</span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></summary><form action="/dev/login" method="post" data-astro-reload>${[...Object.keys(DEV_ACCOUNTS),'fresh','signed-out'].map(role=>`<button name="role" value="${role}" role="menuitem"${role in DEV_ACCOUNTS?` title="${DEV_ACCOUNTS[role as keyof typeof DEV_ACCOUNTS].email}"`:''}>${role}</button>`).join('')}</form></details>`;
   const response = await next();
-  if(process.env.DEV_ROLES_MENU === "off")return response; // CI e2e: keep local mode, hide the floating menu
+  if(!menuOn)return response;
   if(!response.headers.get('content-type')?.includes('text/html'))return response;
+  const text = await response.text();
+  // No account menu on the page (signed out): the floating menu, bottom left.
+  if(text.includes('data-dev-roles'))return new Response(text,{status:response.status,headers:response.headers});
   const buttons = [...Object.keys(DEV_ACCOUNTS),'fresh','signed-out'].map(role=>`<button name="role" value="${role}" style="padding:4px 8px;font:12px system-ui;cursor:pointer">${role}</button>`).join(' ');
-  const markup = `<details data-dev-roles style="position:fixed;bottom:8px;right:8px;z-index:2147483647;background:#fff;color:#222;border:1px solid #aaa;border-radius:8px;padding:6px;font:12px system-ui"><summary style="cursor:pointer">Dev roles</summary><form action="/dev/login" method="post" data-astro-reload style="display:flex;gap:4px;margin-top:6px">${buttons}</form></details>`;
-  return new Response((await response.text()).replace('</body>',markup+'</body>'),{status:response.status,headers:response.headers});
+  const markup = `<details data-dev-roles style="position:fixed;bottom:8px;left:8px;z-index:2147483647;background:#fff;color:#222;border:1px solid #aaa;border-radius:8px;padding:6px;font:12px system-ui"><summary style="cursor:pointer">Dev roles</summary><form action="/dev/login" method="post" data-astro-reload style="display:flex;gap:4px;margin-top:6px">${buttons}</form></details>`;
+  return new Response(text.replace('</body>',markup+'</body>'),{status:response.status,headers:response.headers});
 }

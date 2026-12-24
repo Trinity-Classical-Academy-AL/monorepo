@@ -3,7 +3,7 @@ import {
 	addFamilyNote, addIncomingNote, deleteFamilyNote, deleteIncomingNote, editFamilyNote, editIncomingNote, mayChangeNote, type NoteActor, csvResponse, formatChicago, incomingActivity, incomingDate, listFamilyAccounts, listFamilyActivity, listIncoming, listJoinRequests,
 	listUpdateSignups, listHiddenFamilies, markContacted, markProspectEmailed, toCsv,
 	listApplications, syncApplications, type Application, type FamilyAccount, type IncomingRow,
-	createTeacherApplication, db, resendClassReachLink, setApplicationStatus, getTourRequest, enrollmentDraft, markFamilyEnrolled,
+	createTeacherApplication, db, resendClassReachLink, setApplicationStatus, getTourRequest, markFamilyEnrolled,
 	enrollmentGrade, listProspectChildren, prospectChildYears, removeProspectChild, saveProspectChild, type ProspectChild, boardMemberName, contactedNote,
 } from '@tca/school';
 import { newTour, tourRequestActions, withParams } from './tour-request.ts';
@@ -295,14 +295,37 @@ export async function saveProspectChildFrom(Astro: AstroGlobal, form: FormData, 
 		by, roles: Astro.locals.roles ?? [],
 	});
 }
+/**
+ * The Families sheet's child form with Status "Enrolled" (ChildForm.astro, `enroll-child`): enrolls that
+ * one child for the school year (markFamilyEnrolled, as Mark as enrolled does), and the family with them.
+ * A child already on file keeps what was typed (name, grade) first; a new one is added as a student. No email.
+ */
+export async function enrollChildFrom(Astro: AstroGlobal, form: FormData, by: string) {
+	const draft = childDraftFrom(form), familyId = String(form.get('family') || '');
+	if (draft.id) {
+		const saved = await saveProspectChildFrom(Astro, form, familyId, by);
+		if (!saved.ok) return saved;
+	}
+	return markFamilyEnrolled({
+		familyId, schoolYear: draft.schoolYear,
+		children: draft.id ? [{ id: draft.id, grade: draft.grade }] : [],
+		added: draft.id ? [] : [{ name: `${draft.first} ${draft.last}`.trim(), grade: draft.grade }],
+		by, roles: Astro.locals.roles ?? [],
+	});
+}
 export async function removeProspectChildFrom(Astro: AstroGlobal, form: FormData, familyId: string, by: string) {
 	return removeProspectChild({ familyId, id: String(form.get('id') || ''), by, roles: Astro.locals.roles ?? [] });
 }
 
-/** What the child sheet shows: the child being edited (or a new one), with what was typed on an error. */
-export function childSheetView(child: ProspectChild | null, draft: ChildDraft | null, years: string[]) {
+/**
+ * What the child form shows: the child being edited (or a new one), with what was typed on an error.
+ * enrolling: Status is Enrolled, which takes only this school year or next (years, either order), so a
+ * child on file for a past year starts from this one.
+ */
+export function childSheetView(child: ProspectChild | null, draft: ChildDraft | null, years: string[], enrolling = false) {
 	const [first = '', ...rest] = (child?.firstName ?? '').split(' ');
-	const schoolYear = draft?.schoolYear || child?.schoolYear || years[0];
+	const own = draft?.schoolYear || child?.schoolYear || years[0];
+	const schoolYear = enrolling && !draft && !years.includes(own) ? [...years].sort()[0] : own;
 	return {
 		id: child?.id ?? '', name: child?.firstName ?? '',
 		first: draft ? draft.first : first, last: draft ? draft.last : rest.join(' '),
@@ -312,12 +335,25 @@ export function childSheetView(child: ProspectChild | null, draft: ChildDraft | 
 }
 export type ChildSheetView = ReturnType<typeof childSheetView>;
 
+/** "Kindergarten", "Grade 4"; a grade we can't read (a sentence typed into an inquiry) is left off, unless it's short. */
+export const gradeText = (grade: string) => { const value = enrollmentGrade(grade); return value === 'K' ? 'Kindergarten' : value ? `Grade ${value}` : grade.length <= 12 ? grade : ''; };
+/** Where a child stands, for the Families sheet's Children row: "Grade 4 · Enrolled 2026–27", "Kindergarten · Prospective 2027–28". */
+export const childStatus = (kid: { grade: string; schoolYear: string; enrolled: boolean }) =>
+	[gradeText(kid.grade), `${kid.enrolled ? 'Enrolled' : 'Prospective'} ${kid.schoolYear}`.trim()].filter(Boolean).join(' · ');
+
 /** Each family's booked interview (latest), by family id. */
 export async function interviewDates(): Promise<Map<string, { date: string; when: string }>> {
 	return new Map((await db()`
 		select distinct on (h.family_id) h.family_id, s.slot_date::text as day from tour_holds h join tour_slots s on s.id = h.slot_id
 		where s.slot_type = 'interview' and h.status <> 'cancelled' and h.family_id is not null order by h.family_id, s.slot_date desc`)
 		.map((row) => [String(row.family_id), { date: String(row.day), when: formatChicago(`${row.day}T17:00:00Z`, false) }]));
+}
+
+/** A family's open tour request (waiting on a time, or on their answer to ours), with what they asked for; else null. */
+export async function openTourAsk(row: DirectoryFamily | null) {
+	if (!row?.account?.tourId || !/^Time (requested|proposed)/.test(row.tour)) return null;
+	const request = await getTourRequest(row.account.tourId);
+	return request && (request.state === 'request' || request.state === 'proposed') ? request : null;
 }
 
 export const findFamily = (rows: DirectoryFamily[], key: string | null) => key
@@ -332,7 +368,7 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 	const saved = <T extends object>(result: T | { error: string } | { skipped: string }) =>
 		'error' in result ? { error: result.error } : 'skipped' in result ? { error: 'Contact updates are available in production.' } : { redirect: closeUrl };
 	const tourDraft: Record<string, string> = {};
-	let childDraft = null as ChildDraft | null, childFailed = false;
+	let childDraft = null as ChildDraft | null, childFailed = false, childEnrolling = false;
 	const viewer: NoteActor = { email: by, roles: Astro.locals.roles ?? [] };
 	const result = await runActions(Astro, boardActions(Astro.locals.roles ?? [], {
 		...noteChangeActions(viewer, () => Astro.url.pathname + Astro.url.search),
@@ -358,6 +394,13 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 			childDraft = childDraftFrom(form); childFailed = true;
 			const outcome = await saveProspectChildFrom(Astro, form, String(form.get('family') || ''), by);
 			return outcome.ok ? { redirect: withParams(Astro.url, { child: '', 'child-saved': '1' }) } : { error: outcome.error };
+		},
+		// The same form with Status "Enrolled": that child (and the family) to Enrolled, as Mark as enrolled lands.
+		'enroll-child': async (form) => {
+			childDraft = childDraftFrom(form); childFailed = true; childEnrolling = true;
+			const outcome = await enrollChildFrom(Astro, form, by);
+			if (!outcome.ok) return { error: outcome.error };
+			return { redirect: `/admin/families?${new URLSearchParams({ tab: 'enrolled', family: String(form.get('family')), enrolled: ('warnings' in outcome ? outcome.warnings.join(' ') : '') || '1' })}` };
 		},
 		'remove-child': async (form) => {
 			childFailed = true;
@@ -419,14 +462,24 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 	const tourId = params.get('tour') === '1' ? selected?.account?.tourId : null;
 	const tourRequest = tourId ? await getTourRequest(tourId)
 		: params.get('tour') === '1' && selected && canProposeTour(selected) ? await newTour(selected) : null;
-	// "Mark as enrolled" (?family=…&enroll=1) opens its form in place of the sheet. Needs a portal account to hold the children.
-	const enrollDraft = params.get('enroll') === '1' && selected?.account && selected.stage !== 'enrolled' ? await enrollmentDraft(selected.account.id) : null;
-	// A prospective family's children by hand: listed in the sheet, ?child=new adds one, ?child=<id> edits one.
+	// What the family asked for (days, time of day, who's coming, their note): shown under "Tour requested" on their sheet.
+	const askedTour = !tourRequest ? await openTourAsk(selected) : null;
+	// A prospective family's children by hand: listed in the sheet, ?child=new adds one, ?child=<id> edits one (in place, under the Children row).
+	// Its Status choice enrolls the child; the accepted step's "Mark as enrolled" (?enroll=1) opens it set to Enrolled, on the first child.
+	// Needs a portal account to hold the children.
 	const prospect = selected?.account && selected.stage !== 'enrolled' ? selected.account : null;
 	const kids = prospect ? (await listProspectChildren(prospect.id)).children : [];
-	const childParam = prospect ? params.get('child') : null;
+	const enrollParam = !!prospect && params.get('enroll') === '1';
+	const childParam = prospect ? params.get('child') || (enrollParam ? kids[0]?.id ?? 'new' : null) : null;
+	childEnrolling ||= enrollParam && !childFailed;
+	// An enrolled family's children, read-only on the sheet: name, grade, the year, and whether they're a student
+	// (enrolling one child enrolls the family; a sibling still on file as prospective stays so).
+	const students = selected?.account && selected.stage === 'enrolled'
+		? (await db()`select id, name, grade, school_year, kind from children where kind in ('student', 'prospective') and family_id = ${selected.account.id} order by kind desc, position, name`)
+			.map((row) => ({ id: String(row.id), name: String(row.name), grade: String(row.grade ?? ''), schoolYear: String(row.school_year ?? ''), enrolled: row.kind === 'student' }))
+		: [];
 	const editingChild = childParam && childParam !== 'new' ? kids.find((kid) => kid.id === childParam) ?? null : null;
-	const childSheet = childParam === 'new' || editingChild ? childSheetView(editingChild, childDraft, prospectChildYears()) : null;
+	const childSheet = childParam === 'new' || editingChild ? childSheetView(editingChild, childDraft, prospectChildYears(), childEnrolling) : null;
 	const href = (changes: Record<string, string>) => {
 		const url = new URL(base);
 		for (const [key, value] of Object.entries(changes)) value ? url.searchParams.set(key, value) : url.searchParams.delete(key);
@@ -434,7 +487,7 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 	};
 	return {
 		csrf, error: result.error, by, tab, status, filter, activity, q,
-		visible, selected, focus, feed, href, closeUrl, joining, tourRequest, tourDraft, enrollDraft, kids, childSheet, childFailed,
+		visible, selected, focus, feed, href, closeUrl, joining, tourRequest, askedTour, tourDraft, kids, students, childSheet, editingChild, childDraft, childFailed, childEnrolling, enrollParam,
 		stepOf: (row: DirectoryFamily) => steps.get(row.key)!,
 		milestoneOf: (row: DirectoryFamily) => milestones.get(row.key)!,
 		// The Status filter: each milestone with how many families on this tab and date range are at it.
@@ -457,15 +510,16 @@ export const searchText = (row: DirectoryFamily) => `${row.name} ${row.emails.jo
 export type FamilyDirectoryView = Exclude<Awaited<ReturnType<typeof loadFamilyDirectory>>, Response>;
 
 /**
- * The Contacted button (ActivityFeed): one click adds "Contacted by <name> on <date>" to the family's
- * notes (or the inquiry's, while it is only an inquiry) and marks its open inquiries contacted.
- * Notes it adds are ordinary notes: Edit and Delete work as usual. No email.
+ * Mark contacted (ActivityFeed's note box): adds "Contacted by <name> on <date>", then whatever was
+ * typed, to the family's notes (or the inquiry's, while it is only an inquiry) and marks its open
+ * inquiries contacted. A contact is a note with a fact attached: Edit and Delete work as usual. No email.
  */
 export function contactedActions(Astro: AstroGlobal, by: string, done: () => string) {
 	return {
 		'contacted-note': async (form: FormData) => {
 			const name = await boardMemberName(by) || Astro.locals.family?.name || feedActor(by);
-			const note = contactedNote(name), familyId = String(form.get('family') || ''), inquiryId = String(form.get('id') || '');
+			const typed = String(form.get('note') || '').trim();
+			const note = typed ? `${contactedNote(name)} · ${typed}` : contactedNote(name), familyId = String(form.get('family') || ''), inquiryId = String(form.get('id') || '');
 			const added = familyId ? await addFamilyNote(familyId, by, note) : await addIncomingNote(inquiryId, by, note);
 			if ('error' in added && added.error) return { error: String(added.error) };
 			if ('skipped' in added) return { error: 'Contact updates are available in production.' };

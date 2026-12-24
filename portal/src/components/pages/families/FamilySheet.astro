@@ -2,21 +2,22 @@
 import ContactEmail from './ContactEmail.astro';
 import ActivityFeed from './ActivityFeed.astro';
 import NextStepCard from './NextStepCard.astro';
-import EnrollSheet from './EnrollSheet.astro';
-import ChildSheet from './ChildSheet.astro';
+import TourAsk from './TourAsk.astro';
+import TourTimeForm from '../tour/TourTimeForm.astro';
+import ChildForm from './ChildForm.astro';
 import Timeline, { type TimelineEntry } from '../../ui/Timeline.astro';
 import Sheet from '../../ui/Sheet.astro';
+import StackSheet from '../../ui/StackSheet.astro';
 import SheetHeader from '../../ui/SheetHeader.astro';
 import SheetBody from '../../ui/SheetBody.astro';
 import Icon from '../../ui/Icon.astro';
-import { formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, type IncomingRow } from '@tca/school';
-import { type FamilyDirectoryView } from '../../../lib/pages/families.ts';
+import { applicationStatusLabel, formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, type IncomingRow } from '@tca/school';
+import { childStatus, stageLabel, type FamilyDirectoryView } from '../../../lib/pages/families.ts';
 import { canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
 import { boardOnly } from '../../../lib/board-access.ts';
 interface Props { view: FamilyDirectoryView }
-const { selected: row, focus, feed, by, csrf, error, closeUrl, href, contactedLabel, stepOf, milestoneOf, enrollDraft, kids, childSheet, childFailed } = Astro.props.view;
+const { selected: row, focus, feed, by, csrf, error, closeUrl, href, contactedLabel, stepOf, kids, students, childSheet, editingChild: kidOnFile, childDraft, childFailed, childEnrolling, enrollParam, askedTour, tourRequest, tourDraft } = Astro.props.view;
 const step = row ? stepOf(row) : null;
-const status = row ? milestoneOf(row) : null;
 const cap = (text: string) => text ? text[0].toUpperCase() + text.slice(1) : text;
 // Where an inquiry came in, in plain words (row.source is an internal form name).
 const channel = (inquiry: IncomingRow) => inquiry.externalSource === 'formaloo' ? 'Formaloo'
@@ -28,13 +29,35 @@ const profile = row?.account ? `/admin/families/${row.account.id}` : null;
 // Board (lib/board-access.ts): notes and Contacted only, so the editing links are hidden.
 const limited = boardOnly(Astro.locals.roles ?? []);
 const canEnroll = !limited && !!row?.account && row.stage !== 'enrolled';
-// A settled step (nothing to do) isn't shown: the header's status already says where they are.
-const showStep = !!step && !!row && row.stage !== 'enrolled' && (step.tone !== 'done' || !!step.extra);
+// Where the family is always heads the Timeline (the header holds only the name). A settled
+// step (nothing to do) shows just that: its buttons stay in the Details rows below.
+const settled = !!row && !!step && (row.stage === 'enrolled' || (step.tone === 'done' && !step.extra));
+const showStep = !!step && !!row && !settled;
+// Forms open in a panel stacked over this sheet (StackSheet), which stays rendered beneath, unchanged,
+// so Back returns to it instantly. ?tour=1: propose or change the tour time.
+const editingTour = !limited && !!row && tourRequest;
+// ?child=new|<id> (and ?enroll=1, the accepted step's Mark as enrolled): one child form whose Status
+// (Prospective / Enrolled) also enrolls the child. Admin only, and only for a family with a portal account.
+const editingChild = canEnroll ? childSheet : null;
+// An error from a stacked form sits in that form, not at the top of the sheet.
+const formError = editingChild && childFailed ? error : undefined;
+const node = step && settled ? { ...step, primary: undefined, secondary: undefined } : step;
 // No tour to change: the Tour row offers one (unless the shown next step's button already does).
 const offerTour = !limited && !!row && canProposeTour(row) && !(showStep && stepProposesTour(step));
-// Mark as enrolled, unless the next step's own button already is it (accepted families).
-const offerEnroll = canEnroll && !(showStep && step?.primary?.kind === 'link' && step.primary.href === '?enroll=1');
-// Status: the current state heads the track (the step node says what's open, so entries carry no badge), history below, newest first.
+const familyUrl = row ? href({ family: row.key }) : '';
+const familyName = row ? row.name || row.emails[0] : '';
+const tourTitle = !editingTour ? '' : editingTour.state === 'booked' ? 'Change the tour' : editingTour.state === 'proposed' ? 'Propose a new time' : 'Propose a tour time';
+// Each child with where they stand: a prospective family's children (editable here), an enrolled family's
+// students, else just the names we know. The family's Stage is a derived rollup, never set by hand.
+const children = !row ? [] : kids.length || canEnroll ? kids.map((kid) => ({ id: kid.id, name: kid.firstName, status: childStatus({ ...kid, enrolled: false }) }))
+	: students.length ? students.map((kid) => ({ id: '', name: kid.name, status: childStatus(kid) }))
+	: row.children.map((name) => ({ id: '', name, status: row.stage === 'enrolled' ? 'Enrolled' : '' }));
+// The application: the open one (the one the next step acts on), else the latest. Its link is the step's
+// Review / Open application target, so it's left off when the step's button already is it.
+const app = row ? [...row.applications].sort((a, b) => Number(['declined', 'withdrawn'].includes(a.status)) - Number(['declined', 'withdrawn'].includes(b.status)) || b.updatedAt.localeCompare(a.updatedAt))[0] : undefined;
+const appHref = app && `/admin/applications?app=${app.id}`;
+const offerApp = !!appHref && !(showStep && step?.primary?.kind === 'link' && step.primary.href === appHref);
+// Timeline: the current state heads the track (the step node says what's open, so entries carry no badge), history below, newest first.
 const history: TimelineEntry[] = row ? [
 	...row.inquiries.map((inquiry) => ({ at: inquiry.createdAt, when: incomingDate(inquiry.createdAt), icon: ({ inquiry: 'message', interview: 'application', visit: 'map-pin', teaching: 'student', newsletter: 'announcement' } as Record<string, string>)[inquiry.contactType] ?? 'message',
 		title: cap(inquiry.contactType), preview: inquiry.message || channel(inquiry), meta: inquiry.status === 'new' ? channel(inquiry) : `${cap(inquiry.status)} · ${channel(inquiry)}`,
@@ -43,19 +66,17 @@ const history: TimelineEntry[] = row ? [
 	...(row.account && row.account.claimed !== false ? [{ at: row.account.createdAt, when: incomingDate(row.account.createdAt), icon: 'home', title: 'Created a portal account', preview: '' }] : []),
 ] : [];
 ---
-{row && childSheet && row.account && !limited ? <ChildSheet child={childSheet} familyId={row.account.id} name={row.name || row.emails[0]} csrf={csrf} error={childFailed ? error : undefined} openUrl={href({ family: row.key, child: childSheet.id || 'new' })} closeUrl={href({ family: row.key })} />
-: row && enrollDraft && row.account && !limited ? <EnrollSheet familyId={row.account.id} name={row.name || row.emails[0]} csrf={csrf} error={error} draft={enrollDraft} openUrl={href({ family: row.key, enroll: '1' })} closeUrl={href({ family: row.key })} />
-: row && <Sheet openUrl={href({ family: row.key })} closeUrl={closeUrl} dialog={{ class: 'ssheet fd-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Family details' }}>
+{row && <Sheet openUrl={href({ family: row.key })} closeUrl={closeUrl} dialog={{ class: 'ssheet fd-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Family details' }}>
 	<SheetHeader closeHref={closeUrl}>
-		<div class="sh-tt sh-tt-row"><h2 class="h2" title={row.name || row.emails[0]}>{row.name || row.emails[0]}</h2>{status && <span class:list={['badge', status.tone === 'done' ? 'b-green' : 'b-gray']}>{status.label}</span>}{row.priorYear && <span class="badge b-gray">Prior year</span>}</div>
-		{profile && <a class="sh-ic sh-open" href={profile} aria-label="Open full family page" title="Open full family page"><Icon name="expand" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></a>}
+		{/* Status is the first item under TIMELINE, so the header holds only the name and the way to the full page. */}
+		<div class="sh-tt sh-tt-row"><h2 class="h2" title={row.name || row.emails[0]}>{row.name || row.emails[0]}</h2>{profile && <a class="sh-ic sh-open" href={profile} aria-label="Open full family page" title="Open full family page"><Icon name="expand" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></a>}{row.priorYear && <span class="badge b-gray">Prior year</span>}</div>
 	</SheetHeader>
 	<SheetBody>
-		{error && <p class="alert alert-err" role="alert">{error}</p>}
-		{(showStep || history.length > 0) && <section class="sh-sec">
-			<h3 class="sh-k">Status</h3>
+		{error && !formError && <p class="alert alert-err" role="alert">{error}</p>}
+		{(node || history.length > 0) && <section class="sh-sec">
+			<h3 class="sh-k">Timeline</h3>
 			<Timeline limit={4} entries={history}>
-				{showStep && step && <NextStepCard slot="now" flat step={step} csrf={csrf} rowKey={row.key} contactedLabel={contactedLabel} limited={limited} />}
+				{node && <NextStepCard slot="now" flat step={node} csrf={csrf} rowKey={row.key} contactedLabel={contactedLabel} limited={limited}>{askedTour && <TourAsk request={askedTour} />}</NextStepCard>}
 			</Timeline>
 		</section>}
 		<section class="sh-sec">
@@ -64,13 +85,20 @@ const history: TimelineEntry[] = row ? [
 				<div><dt>Email</dt><dd>{emailId ? <ContactEmail id={emailId} email={row.emails[0]} csrf={csrf} label={contactedLabel} account={!!row.account} /> : <a href={`mailto:${row.emails[0]}`}>{row.emails[0]}</a>}</dd></div>
 				{row.emails.slice(1).map((email, index) => <div><dt>{index === 0 ? 'Other emails' : ''}</dt><dd>{emailId ? <ContactEmail id={emailId} email={email} csrf={csrf} label={contactedLabel} account={!!row.account} /> : <a href={`mailto:${email}`}>{email}</a>}</dd></div>)}
 				{row.phone && <div><dt>Phone</dt><dd><a href={`tel:${row.phone}`}>{row.phone}</a></dd></div>}
-				{canEnroll ? <div><dt>Children</dt><dd class="kv-kids">{kids.length === 0 ? 'None' : kids.map((kid, index) => <>{index > 0 && ', '}<a href={href({ family: row.key, child: kid.id })} title={`Edit ${kid.firstName}`}>{kid.firstName}</a></>)} · <a href={href({ family: row.key, child: 'new' })}>Add child</a></dd></div>
-				: row.children.length > 0 && <div><dt>Children</dt><dd class="kv-wrap">{row.children.join(', ')}</dd></div>}
+				{/* Each thing the family has: its state, then its next actions as quiet links that open a form in place. */}
+				{(canEnroll || children.length > 0) && <div><dt>Children</dt><dd class="kv-kids">
+					{children.length === 0 ? <span class="mute">None yet</span> : <ul class="fd-kids">{children.map((kid) => <li>
+						{canEnroll && kid.id ? <a href={href({ family: row.key, child: kid.id })} title={`Edit ${kid.name}`}>{kid.name}</a> : <span>{kid.name}</span>}
+						{kid.status && <span class="fd-kid-s">{kid.status}</span>}
+					</li>)}</ul>}
+					{canEnroll && <p class="fd-acts"><a href={href({ family: row.key, child: 'new' })}>Add child</a></p>}
+				</dd></div>}
 				{(row.tour || offerTour) && <div><dt>Tour</dt><dd class="kv-wrap">{row.tour || 'None'}{offerTour && <> · <a href={href({ family: row.key, tour: '1' })}>Propose a tour time</a></>}</dd></div>}
+				{app && <div><dt>Application</dt><dd class="kv-wrap">{[applicationStatusLabel(app.status), app.schoolYear].filter(Boolean).join(' · ')}{offerApp && <> · <a href={appHref}>Open application</a></>}</dd></div>}
+				<div><dt>Stage</dt><dd class="kv-wrap">{stageLabel(row.stage)}</dd></div>
 				{row.contactedAt && <div><dt>Last contacted</dt><dd>{incomingDate(row.contactedAt)} · {row.contactedBy || 'Staff'}</dd></div>}
 				<div><dt>First seen</dt><dd>{formatChicago(row.firstAt, false)}</dd></div>
 			</dl>
-			{offerEnroll && <p class="fd-sh-acts"><a class="btn btn-s btn-sm" href={href({ family: row.key, enroll: '1' })}>Mark as enrolled</a></p>}
 		</section>
 		{(row.account || focus) && <section class="sh-sec">
 			<h3 class="sh-k">Notes & activity</h3>
@@ -78,3 +106,18 @@ const history: TimelineEntry[] = row ? [
 		</section>}
 	</SheetBody>
 </Sheet>}
+{row && editingTour && <StackSheet openUrl={href({ family: row.key, tour: '1' })} backUrl={familyUrl} closeUrl={closeUrl} back={familyName} title={tourTitle}>
+	<TourTimeForm request={editingTour} csrf={csrf} draft={tourDraft} cancelUrl={familyUrl} />
+</StackSheet>}
+{row && editingChild && row.account && <StackSheet openUrl={href({ family: row.key, ...(enrollParam ? { enroll: '1' } : { child: editingChild.id ?? 'new' }) })} backUrl={familyUrl} closeUrl={closeUrl} back={familyName} title={editingChild.id ? `Edit ${kidOnFile?.firstName ?? 'child'}` : enrollParam ? 'Mark as enrolled' : 'Add child'}>
+	<ChildForm familyId={row.account.id} child={kidOnFile} draft={childDraft} csrf={csrf} error={formError} enrolled={childEnrolling} backUrl={familyUrl} />
+</StackSheet>}
+
+<style>
+	/* Children: one line per child, its status quiet beside the name. */
+	.fd-kids { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+	.fd-kids li { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+	.fd-kids a[aria-current] { font-weight: 600; }
+	.fd-kid-s { font-size: 13px; color: var(--mute); }
+	.fd-acts { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
+</style>

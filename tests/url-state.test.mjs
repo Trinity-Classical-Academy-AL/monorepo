@@ -45,3 +45,14 @@ test('typed client state (search) still carries through instant dialogs and back
 	// A link that sets its own value wins.
 	assert.equal(closeTo('/admin/people?q=bea'), '/admin/people?q=bea');
 });
+
+test('Forward to a rendered sheet, then Escape before that navigation swaps: it still closes', () => {
+	navigate('/admin/families?tab=prospects&family=one');
+	navigate('/admin/families?tab=prospects');
+	// Forward moves the address bar and shows the sheet at once; its swap has not run yet.
+	go('/admin/families?tab=prospects&family=one');
+	assert.equal(closeTo('/admin/families?tab=prospects'), '/admin/families?tab=prospects');
+	// A search typed meanwhile is still kept.
+	go('/admin/families?tab=prospects&family=one&q=ada');
+	assert.equal(closeTo('/admin/families?tab=prospects'), '/admin/families?tab=prospects&q=ada');
+});

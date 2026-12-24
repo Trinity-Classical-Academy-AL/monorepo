@@ -14,7 +14,7 @@ export async function loadOverview() {
 	const interviews = upcomingApps.filter((app) => app.status === 'requested').length;
 	const toDecide = upcomingApps.filter((app) => app.status === 'interview').length;
 	const needs = [
-		tourReplies && { count: tourReplies, text: `${plural(tourReplies, 'family wants', 'families want')} a different tour time`, href: '/admin/calendar/rsvps?show=reply' },
+		tourReplies && { count: tourReplies, text: `${plural(tourReplies, 'family wants', 'families want')} a different tour time`, href: '/admin/calendar' },
 		interviews && { count: interviews, text: `${plural(interviews, 'interview request', 'interview requests')} to schedule`, href: '/admin/applications?status=requested' },
 		toDecide && { count: toDecide, text: `${plural(toDecide, 'family', 'families')} to approve after the interview`, href: '/admin/applications?status=interview' },
 		classroom.missingAttendance.length && { count: classroom.missingAttendance.length, text: `${plural(classroom.missingAttendance.length, 'homeroom hasn’t', 'homerooms haven’t')} taken attendance today`, href: `/staff/attendance?class=${classroom.missingAttendance[0].id}` },

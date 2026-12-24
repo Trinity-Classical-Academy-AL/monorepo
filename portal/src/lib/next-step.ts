@@ -174,7 +174,7 @@ function stepFor(row: DirectoryFamily, where: Milestone, interview: { date: stri
 	}
 
 	// The family's tour (requested, proposed, booked or cancelled): staff propose, book, move or cancel it from the tour sheet, opened on this page (?tour=1).
-	const tourSheet = row.account?.tourId ? '?tour=1' : '/admin/calendar/rsvps?show=reply';
+	const tourSheet = row.account?.tourId ? '?tour=1' : '/admin/calendar';
 	const when = (prefix: RegExp) => row.tour.replace(prefix, '');
 	if (row.tour === 'Time requested') return {
 		key: 'propose', tone: 'act',

@@ -3,6 +3,7 @@ import ContactEmail from '../../../components/pages/families/ContactEmail.astro'
 import Timeline, { type TimelineEntry } from '../../../components/ui/Timeline.astro';
 import ActivityFeed from '../../../components/pages/families/ActivityFeed.astro';
 import NextStepCard from '../../../components/pages/families/NextStepCard.astro';
+import TourAsk from '../../../components/pages/families/TourAsk.astro';
 import EmptyState from '../../../components/ui/EmptyState.astro';
 import EnrollSheet from '../../../components/pages/families/EnrollSheet.astro';
 import PageHeader from '../../../components/ui/PageHeader.astro';
@@ -27,7 +28,7 @@ const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
 const page = await loadFamily(Astro, family);
 if (page instanceof Response) return page;
-const { guardians, subject, householdName, displayName, self, csrf, error, students, emails, kids, tours, requests, directory, focus, feed, step, status, toast, contactedLabel, enrollDraft, enrolling, activity } = page;
+const { guardians, subject, householdName, displayName, self, csrf, error, students, emails, kids, tours, requests, directory, focus, feed, step, status, toast, contactedLabel, enrollDraft, enrolling, activity, askedTour } = page;
 const enrolled = subject.roles.includes('guardian');
 // Board (lib/board-access.ts): notes and Contacted only; the editing buttons are hidden (and refused by the server).
 const limited = boardOnly(Astro.locals.roles ?? []);
@@ -74,7 +75,7 @@ const events: TimelineEntry[] = [
 				<div class="panel-h"><h2 class="h2">Status</h2></div>
 				<div class="panel-b">
 					<Timeline entries={events}>
-						{showStep && step && <NextStepCard slot="now" flat step={step} csrf={csrf} limited={limited} />}
+						{showStep && step && <NextStepCard slot="now" flat step={step} csrf={csrf} limited={limited}>{askedTour && <TourAsk request={askedTour} />}</NextStepCard>}
 					</Timeline>
 				</div>
 			</section>

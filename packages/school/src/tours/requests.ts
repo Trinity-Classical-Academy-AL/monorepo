@@ -61,6 +61,8 @@ const tourTime = (date: unknown, start: unknown, end: unknown): TourTime => {
 export type OpenTourRequest = {
 	id: string; familyId: string; name: string; email: string; phone: string; headCount: number; note: string;
 	otherTime: string; createdAt: string; status: 'new' | 'contacted' | 'proposed' | 'confirmed' | 'cancelled';
+	/** What the family asked for on /tour (Request a different time): weekdays (Mon…Fri), parts of the day (Morning, Midday, Afternoon), not before (YYYY-MM-DD), grades. */
+	days: string[]; dayParts: string[]; earliest: string | null; grades: string[];
 	/** request: needs a time; proposed: waiting on the family; booked: an upcoming tour; cancelled: an upcoming tour that was cancelled. */
 	state: TourState;
 	/** The time staff proposed (YYYY-MM-DD, HH:MM), when status is 'proposed'. */
@@ -82,6 +84,7 @@ async function findTour(sql: Sql, id: string, lock = false) {
 	if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
 	const [row] = await sql`
 		select h.id, h.family_id, h.kind, h.status, h.family_name, h.email, h.phone, h.head_count, h.grades, h.note, h.other_time, h.created_at, h.slot_id,
+			h.days, h.day_parts, h.earliest_date::text as earliest_date,
 			h.proposed_date::text as proposed_date, h.proposed_start, h.proposed_end,
 			s.slot_date::text as slot_date, s.start_time, s.end_time, s.slot_type,
 			exists (select 1 from tour_holds o left join tour_slots t on t.id = o.slot_id
@@ -119,6 +122,7 @@ export async function getTourRequest(id: string): Promise<OpenTourRequest | null
 		headCount: Number(row.head_count ?? 1), note: String(row.note ?? ''), otherTime: String(row.other_time ?? ''),
 		createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at ?? ''),
 		status: String(row.status) as OpenTourRequest['status'], state,
+		days: (row.days as string[] | null) ?? [], dayParts: (row.day_parts as string[] | null) ?? [], earliest: row.earliest_date ? String(row.earliest_date) : null, grades: (row.grades as string[] | null) ?? [],
 		proposed, booked,
 		time: current ? { start: current.start, end: current.end } : await defaultTourTime(),
 	};

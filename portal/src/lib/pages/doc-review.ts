@@ -89,7 +89,10 @@ export async function loadDocReview(Astro: AstroGlobal, family: NonNullable<Astr
 			if (typeof body !== 'string') return json({ ok: false, error: 'That save didn’t come through. Try again.' }, 400);
 			// The revisions this editor last knew the draft at (a tab whose last save's answer was lost knows two).
 			const base = form.has('base') ? String(form.get('base')).split(',').filter(Boolean).slice(0, 8) : undefined;
-			const outcome = await saveDocDraft({ versionId: own(form), body, by: email, base });
+			// Where each comment's passage is now (doc-editor.ts): kept with the body so comments stay found.
+			let anchors: { id: string; quote: string; occurrence: number }[] = [];
+			try { const parsed = JSON.parse(String(form.get('anchors') ?? '[]')); if (Array.isArray(parsed)) anchors = parsed; } catch { /* none */ }
+			const outcome = await saveDocDraft({ versionId: own(form), body, by: email, base, anchors });
 			return outcome.ok ? json({ ok: true, revision: outcome.revision }) : json({ ok: false, error: outcome.error, conflict: outcome.conflict }, 409);
 		},
 		comment: async (form) => {
@@ -158,6 +161,8 @@ export async function loadDocReview(Astro: AstroGlobal, family: NonNullable<Astr
 	return {
 		recipients, visibilityOptions: VISIBILITY_OPTIONS.page,
 		family, csrf, admin, me: email, editable, commenting, doc, versions, version, draft, published, threads, counts, filter,
+		// Every thread's passage, shown or not: the editor follows them all through edits (resolved ones too).
+		anchors: allThreads.map((thread) => ({ id: thread.id, quote: thread.quote, occurrence: thread.quoteOccurrence, done: thread.status === 'resolved' })),
 		href, confirm: confirmParam, toast, error: result.error, active: params.get('thread') ?? '', focus: params.get('at') ?? '',
 	};
 }

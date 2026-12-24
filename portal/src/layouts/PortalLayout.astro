@@ -1,6 +1,5 @@
 ---
 import Icon from '../components/ui/Icon.astro';
-import Skeleton from '../components/ui/Skeleton.astro';
 import { cssHref } from '../lib/assets';
 import type { PortalRole } from '@tca/school';
 import { csrfToken } from '../lib/security.ts';
@@ -23,6 +22,7 @@ const overlay = await Astro.slots.render('overlay');
 // The phone copy gets its own ids (lib/mobile-ids.ts).
 const mobileContent = mobileIds(content ?? '');
 const mobileOverlay = mobileIds(overlay ?? '');
+// Overlays sit in their own box per copy: opening another sheet swaps only these (scripts/interactions.ts).
 const initials = name.split(' ').filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'TCA';
 // The page's roles come from middleware: the household's stage (prospect or
 // guardian) plus this person's access (staff, admin, developer).
@@ -87,7 +87,7 @@ const sideCollapsed = Astro.cookies.get('side')?.value === 'collapsed';
 						</div>
 					</aside>
 					<main class="main portal-main"><div class="awrap" set:html={content} /></main>
-					<Fragment set:html={overlay} />
+					<div class="ov-root" data-portal-overlays><Fragment set:html={overlay} /></div>
 				</div>
 			</div>
 		</div>
@@ -112,13 +112,12 @@ const sideCollapsed = Astro.cookies.get('side')?.value === 'collapsed';
 					</nav>
 					</MobileMenu>
 					<main class="mwrap"><div class="awrap" set:html={mobileContent} /></main>
-					<Fragment set:html={mobileOverlay} />
+					<div class="ov-root" data-portal-overlays><Fragment set:html={mobileOverlay} /></div>
 				</div>
 			</div>
 		</div>
 		</div>
-		<template data-page-skeleton><Skeleton /></template>
-		<template data-sheet-skeleton><div class="ov ov-side" data-loading-sheet><div class="ssheet" aria-busy="true"><div class="sh-h"><span class="skeleton-shape" style="width:180px;height:24px"></span></div><div class="sh-b"><Skeleton kind="sheet" /></div></div></div></template>
+		<template data-sheet-skeleton><div class="ov ov-side" data-loading-sheet><div class="ssheet" aria-busy="true"><div class="sh-h"><span class="skeleton-shape" style="width:180px;height:24px"></span></div><div class="sh-b"></div></div></div></template>
 		<div class="interaction-toasts" data-interaction-toasts aria-live="polite" aria-atomic="true"></div>
 		<script>
 			import '../scripts/portal-shell.ts';

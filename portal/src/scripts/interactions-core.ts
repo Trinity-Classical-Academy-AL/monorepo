@@ -37,7 +37,10 @@ export function optimisticUpdate(form: HTMLFormElement, data: FormData): () => v
 		if (mode === 'remove') rows.forEach(rememberHidden);
 		if (mode === 'append-note') {
 			// Show the note at the top of the sheet's activity (both responsive copies) and clear the box.
-			const note = String(data.get('note') || '').trim();
+			// Mark contacted (action contacted-note) leads with the contact stamp; an empty Add note shows nothing (the server refuses it).
+			const text = String(data.get('note') || '').trim(), stamp = data.get('action') === 'contacted-note' ? form.dataset.contactStamp || 'Contacted' : '';
+			const note = stamp ? (text ? `${stamp} · ${text}` : stamp) : text;
+			if (!note) continue;
 			const field = form.querySelector<HTMLTextAreaElement>('textarea[name="note"]');
 			const typed = field?.value ?? '';
 			if (field) { field.value = ''; undo.push(() => { field.value = typed; }); }

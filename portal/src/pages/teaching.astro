@@ -120,11 +120,13 @@ const fileLabel = (kind: string) => APPLICANT_FILE_KINDS.find((item) => item.val
 		</form>}
 	</section>}
 
-	{applying && <section class="panel">
+	{applying && <section class="panel teach-apply">
 		<div class="panel-h"><div class="panel-tt"><h2 class="h2">Apply to teach</h2></div></div>
-		<p class="soft">Tell us about yourself and add your CV. We’ll review it and be in touch about next steps, which you can follow here.</p>
+		<div class="panel-b">
+		<p class="soft teach-intro">Tell us about yourself and add your CV. We’ll review it and be in touch about next steps, which you can follow here.</p>
 		<form class="form" method="post" enctype="multipart/form-data" data-astro-reload novalidate>
 			<input type="hidden" name="csrf" value={csrf} />
+			<h3 class="sh-k">About you</h3>
 			<div class="f2">
 				<label class="field"><span class="lbl">Full name</span><input class="inp" name="name" autocomplete="name" required value={value('name', family.name)} aria-invalid={fields.name ? 'true' : undefined} />{fields.name && <span class="errm">{fields.name}</span>}</label>
 				<label class="field"><span class="lbl">Phone <span class="opt">(optional)</span></span><input class="inp" name="phone" type="tel" autocomplete="tel" value={value('phone', family.phone)} /></label>
@@ -132,13 +134,16 @@ const fileLabel = (kind: string) => APPLICANT_FILE_KINDS.find((item) => item.val
 			<p class="mute small">We’ll write to {email}.</p>
 			<label class="field"><span class="lbl">What would you like to teach? <span class="opt">(optional)</span></span><input class="inp" name="position" value={value('position')} /><span class="mute small">Grades or subjects, e.g. “Grammar school, grades 1–4” or “Latin”</span></label>
 			<label class="field"><span class="lbl">Home church <span class="opt">(optional)</span></span><input class="inp" name="church" value={value('church')} /></label>
+			<h3 class="sh-k teach-sec">Files</h3>
 			<div class="field"><span class="lbl">CV or résumé</span><FileDrop id="teach-cv" name="cv" accept="application/pdf,.doc,.docx,image/*" invalid={Boolean(fields.cv)} />{fields.cv && <span class="errm">{fields.cv}</span>}</div>
 			<div class="field"><span class="lbl">Cover letter <span class="opt">(optional)</span></span><FileDrop id="teach-cover" name="cover" accept="application/pdf,.doc,.docx,image/*" invalid={Boolean(fields.cover)} />{fields.cover && <span class="errm">{fields.cover}</span>}</div>
 			<div class="field"><span class="lbl">Anything else <span class="opt">(optional)</span></span><FileDrop id="teach-other" name="other" accept="application/pdf,.doc,.docx,image/*" invalid={Boolean(fields.other)} /><span class="mute small">Certifications, references or a writing sample. 15 MB or smaller each.</span></div>
+			<h3 class="sh-k teach-sec">In your words</h3>
 			<label class="field"><span class="lbl">Teaching experience <span class="opt">(optional)</span></span><textarea class="inp" name="experience" rows="4">{value('experience')}</textarea></label>
 			<label class="field"><span class="lbl">Why classical Christian education? <span class="opt">(optional)</span></span><textarea class="inp" name="statement" rows="5">{value('statement')}</textarea></label>
 			{error && <p class="alert alert-err" role="alert">{error}</p>}
 			<div><button class="btn btn-p btn-pill" data-busy="Sending…">Send application</button></div>
 		</form>
+		</div>
 	</section>}
 </PortalLayout>

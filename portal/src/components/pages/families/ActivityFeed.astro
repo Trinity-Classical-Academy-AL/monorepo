@@ -1,5 +1,5 @@
 ---
-import { incomingDate } from '@tca/school';
+import { contactedNote, incomingDate } from '@tca/school';
 import { feedActor, type FeedItem } from '../../../lib/pages/families.ts';
 /**
  * One notes-and-activity log for a family: staff notes, contact history from every
@@ -11,18 +11,13 @@ import { feedActor, type FeedItem } from '../../../lib/pages/families.ts';
  * text only when it says something the label doesn't.
  * Staff notes the viewer may change get pencil / trash icon buttons (note-edit, note-delete),
  * hidden until hover or focus on a fine pointer and always shown on touch.
- * Contacted (contacted-note): one click adds "Contacted by <name> on <date>" as an ordinary note
- * and marks `openInquiries` contacted.
+ * The note box has two buttons: Add note (note), and the quieter Mark contacted (contacted-note),
+ * which adds "Contacted by <name> on <date>" plus anything typed as an ordinary note and marks
+ * `openInquiries` contacted. A contact is a note with a fact attached, so it shares the box.
  */
 interface Props { items: FeedItem[]; csrf: string; by: string; familyId?: string; inquiryId?: string; openInquiries?: string[] }
 const { items, csrf, by, familyId, inquiryId, openInquiries = [] } = Astro.props;
 ---
-{(familyId || inquiryId) && <form class="feed-contacted" method="post" data-enhance data-success="Contacted note added.">
-	<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="contacted-note" />
-	{familyId ? <input type="hidden" name="family" value={familyId} /> : <input type="hidden" name="id" value={inquiryId} />}
-	{openInquiries.map((id) => <input type="hidden" name="open" value={id} />)}
-	<button class="btn btn-s btn-sm" data-busy="Saving…">Log contact</button>
-</form>}
 <ul class="feed" data-note-feed>{items.map((item) => {
 	const meta = <>{item.who && <><span title={item.by}>{item.who}</span> · </>}{incomingDate(item.at)}{item.editedAt && <span title={`Edited ${incomingDate(item.editedAt)}`}> · edited</span>}</>;
 	return item.kind === 'note' ? <li class="feed-n" data-row={`note-${item.id}`}>
@@ -48,12 +43,19 @@ const { items, csrf, by, familyId, inquiryId, openInquiries = [] } = Astro.props
 </li>;
 })}</ul>
 {items.length === 0 && <p class="mute" data-note-empty>No notes yet.</p>}
-{(familyId || inquiryId) && <form class="sh-note-f" method="post" data-enhance data-optimistic="append-note" data-note-by={feedActor(by)} data-success="Note added.">
-	<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="note" />
+{(familyId || inquiryId) && <form class="sh-note-f" method="post" data-enhance data-optimistic="append-note" data-note-by={feedActor(by)} data-contact-stamp={contactedNote(feedActor(by))} data-success="Saved.">
+	<input type="hidden" name="csrf" value={csrf} />
 	{familyId ? <input type="hidden" name="family" value={familyId} /> : <input type="hidden" name="id" value={inquiryId} />}
-	<textarea class="inp" name="note" rows="3" maxlength="2000" required aria-label="Add a note" placeholder="Add a note"></textarea>
-	<button class="btn btn-s btn-sm">Add note</button>
+	{openInquiries.map((id) => <input type="hidden" name="open" value={id} />)}
+	{/* Not `required`: Mark contacted may go with no text. An empty Add note is refused ("Write a note first."). */}
+	<textarea class="inp" name="note" rows="3" maxlength="1900" aria-label="Add a note" placeholder="Add a note"></textarea>
+	<div class="feed-send">
+		<button class="btn btn-s btn-sm" name="action" value="note">Add note</button>
+		<button class="feed-log" name="action" value="contacted-note" data-busy="Saving…" title="Adds “Contacted by you on today’s date”, with anything typed above">Mark contacted</button>
+	</div>
 </form>}
 <style>
-	.feed-contacted { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+	.feed-send { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+	.feed-log { background: none; border: 0; padding: 0; font: inherit; font-size: 14px; color: var(--mute); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+	.feed-log:hover, .feed-log:focus-visible { color: var(--ink); }
 </style>

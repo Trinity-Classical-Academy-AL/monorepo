@@ -364,7 +364,7 @@ try {
 		assert.deepEqual(await page.locator('.shell-d .de-float button:visible').evaluateAll((buttons) => buttons.map((b) => b.dataset.deCmd || 'comment')), ['bold', 'italic', 'link', 'heading', 'comment'], 'heading numbers only on a heading');
 		await comment.click();
 		await page.locator('.shell-d [data-sd-composer] textarea').fill('Battery comment');
-		await Promise.all([page.waitForURL(/thread=/), page.locator('.shell-d [data-sd-composer] button.sd-primary').click()]);
+		await Promise.all([page.waitForURL(/thread=/), page.locator('.shell-d [data-sd-composer] button.btn-p').click()]);
 		await page.waitForFunction(() => document.querySelector('.shell-d .sd-hl'));
 		const [thread] = await sql`select id, quote, quote_occurrence from document_comments where version_id = ${doc.versionId} and parent_id is null`;
 		assert.deepEqual([thread.quote, thread.quote_occurrence], ['brown fox', 0]);

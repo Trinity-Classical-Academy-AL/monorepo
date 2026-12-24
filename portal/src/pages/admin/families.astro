@@ -1,7 +1,6 @@
 ---
 import FamilyTable from '../../components/pages/families/FamilyTable.astro';
 import FamilySheet from '../../components/pages/families/FamilySheet.astro';
-import TourRequestSheet from '../../components/pages/tour/TourRequestSheet.astro';
 import PageHeader from '../../components/ui/PageHeader.astro';
 import EmptyState from '../../components/ui/EmptyState.astro';
 import Icon from '../../components/ui/Icon.astro';
@@ -68,9 +67,8 @@ const sorts = [['', 'Default order'], ['-last-activity', 'Newest activity'], ['l
 	<FamilyTable view={page} />
 	<EmptyState data-search-empty hidden><p class="h3">No families match your search</p></EmptyState>
 	{!limited && <SelectionBar><button type="button" class="btn btn-gd btn-sm" data-selection-action="/admin/families/remove" title="Remove from the Families list">Remove…</button><button type="button" class="btn btn-p btn-sm" data-selection-action="/admin/families/merge" data-min="2" title="Select two or more families to merge">Merge families…</button></SelectionBar>}
-	{page.tourRequest && page.selected && !limited
-		? <TourRequestSheet slot="overlay" request={page.tourRequest} csrf={page.csrf} error={page.error} draft={page.tourDraft} openUrl={page.href({ family: page.selected.key, tour: '1' })} closeUrl={page.href({ family: page.selected.key })} />
-		: <FamilySheet slot="overlay" view={page} />}
+	{/* ?tour=1, ?child= and ?enroll=1 edit in place inside the family's sheet (TourTimeForm, ChildForm). */}
+	<FamilySheet slot="overlay" view={page} />
 </PortalLayout>
 <script>
 	// Narrow toolbar: the Filters button shows or hides the pills and sort (portal.css, "Families directory").
