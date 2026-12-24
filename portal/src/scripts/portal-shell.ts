@@ -24,6 +24,8 @@ function closeAccounts(returnFocus = false) {
 document.addEventListener('click', (event) => {
   if (!(event.target instanceof Element)) return;
   const toggle = event.target.closest<HTMLButtonElement>('[data-mobile-toggle]');
+  // Choosing a page closes the menu at once, so its loading skeleton shows instead of the menu.
+  if (event.target.closest('#mmenu a[href]')) closeMobileMenu();
   if (toggle) {
     const open = toggle.getAttribute('aria-expanded') !== 'true';
     closeAccounts();

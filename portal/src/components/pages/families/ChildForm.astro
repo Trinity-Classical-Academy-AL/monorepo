@@ -1,0 +1,47 @@
+---
+import ChildFields from './ChildFields.astro';
+import { prospectChildYears, type ProspectChild } from '@tca/school';
+import { childSheetView, type ChildDraft } from '../../../lib/pages/families.ts';
+
+/**
+ * Add child / Edit child for a prospective family, with the child's Status: a standalone form, mounted
+ * wherever the Families page opens it (today the family sheet, ?child=new|<id>; ?enroll=1 opens it set to
+ * Enrolled). Server-rendered; Back is a link (data-dialog-refresh, so the page re-renders rather than only
+ * closing a dialog); an error re-renders it from `draft`, what was typed.
+ * Status picks the action: Prospective saves the child (`child`, saveProspectChildFrom); Enrolled enrolls
+ * them, and the family, for the school year (`enroll-child`, enrollChildFrom). The hint and button follow
+ * the choice in CSS, so it needs no script. Nobody is emailed.
+ */
+interface Props {
+	/** The family's portal account id (the actions' `family`). */
+	familyId: string; child: ProspectChild | null; csrf: string; draft?: ChildDraft | null; backUrl: string;
+	error?: string; enrolled?: boolean;
+}
+const { familyId, child, csrf, draft = null, backUrl, error, enrolled = false } = Astro.props;
+const view = childSheetView(child, draft, prospectChildYears(), enrolled);
+const title = view.id ? `Edit ${view.name}` : 'Add child';
+---
+<form method="post" data-enhance class="tt-form child-form" aria-label={title}>
+	<div class="tt-body">
+		<strong class="child-form-t">{title}</strong>
+		{error && <p class="alert alert-err" role="alert">{error}</p>}
+		<ChildFields part="fields" child={view} familyId={familyId} csrf={csrf} status={enrolled ? 'enrolled' : 'prospective'} />
+		<p class="tt-hint if-pro">This records a prospective child on the family. It does not enroll them or send any email.</p>
+		<p class="tt-hint if-enr">This enrolls them for that school year and moves the family to Enrolled. <strong>No email is sent to the family.</strong></p>
+	</div>
+	<div class="tt-acts">
+		{view.id && <button class="btn btn-gd if-pro" type="button" data-submit-action="remove-child">Remove</button>}
+		<span class="grow"></span>
+		<a class="btn btn-s" href={backUrl}>Cancel</a>
+		<button class="btn btn-p" data-busy="Saving…"><span class="if-pro">Save</span><span class="if-enr">Save and enroll</span></button>
+	</div>
+</form>
+<ChildFields part="remove" child={view} familyId={familyId} csrf={csrf} />
+<style>
+	.child-form-t { font-size: 14px; font-weight: 600; color: var(--ink); }
+	.child-form :global(.f2 + .f2) { margin-top: 0; }
+	/* A legend sits outside the fieldset's flex gap: space it like the other labels. */
+	.child-form :global(legend.lbl) { padding: 0; margin-bottom: 8px; }
+	.child-form :global(.child-status .att-opts) { align-self: flex-start; }
+	.child-form:has(input[value="enroll-child"]:checked) .if-pro, .child-form:not(:has(input[value="enroll-child"]:checked)) .if-enr { display: none; }
+</style>

@@ -171,3 +171,17 @@ test('incoming contacted feedback updates both responsive rows and rolls back id
  assert.deepEqual([...document.querySelectorAll('[data-contacted]')].map(n=>n.textContent),['office@example.com · 11/19/2026','office@example.com · 11/19/2026']);
  undo();assert.deepEqual([...document.querySelectorAll('[data-contacted]')].map(n=>n.textContent),['Not yet','Not yet']);
 });
+
+test('the note box: Mark contacted leads with the stamp, an empty Add note adds nothing', () => {
+ const doc = dom('<ul data-note-feed></ul><form data-optimistic="append-note" data-note-by="Ann" data-contact-stamp="Contacted by Ann on Dec 21, 2026"><textarea name="note"></textarea></form>');
+ const form = doc.querySelector('form'), field = doc.querySelector('textarea'), feed = doc.querySelector('[data-note-feed]');
+ const send = (action, note) => { field.value = note; const data = new FormData(); data.set('action', action); data.set('note', note); return optimisticUpdate(form, data); };
+ send('note', '  ');
+ assert.equal(feed.children.length, 0, 'empty Add note shows nothing');
+ const restore = send('contacted-note', 'Left a voicemail');
+ assert.equal(feed.querySelector('.feed-t').textContent, 'Contacted by Ann on Dec 21, 2026 · Left a voicemail');
+ assert.equal(field.value, '');
+ restore(); assert.equal(feed.children.length, 0); assert.equal(field.value, 'Left a voicemail');
+ send('contacted-note', '');
+ assert.equal(feed.querySelector('.feed-t').textContent, 'Contacted by Ann on Dec 21, 2026');
+});

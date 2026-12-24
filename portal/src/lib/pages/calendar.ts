@@ -1,6 +1,7 @@
 import type { AstroGlobal } from 'astro';
 import { runActions, toastFrom } from '../actions.ts';
 import { csrfToken } from '../security.ts';
+import { TOUR_REQUEST_TOASTS, tourRequestHref } from './tour-request.ts';
 import {
 	AUDIENCES, CALENDAR_TYPES, CAMPUS, FALLBACK_TOUR_TIME, TYPE_DEFAULTS, defaultTourTime, addTourSlot, staffCancelHold, calendarPeople, chicagoToday, deleteEvent, deleteTourSeries, deleteTourSeriesFrom, deleteTourSlot, skipTourSeriesDate, listCalendar, listSeries, listSignups, saveCalendarEvent, saveFlyerBytes, UPLOAD_MAX_BYTES, saveSeries, updateTourSlot,
 	adoptIntoSeries, createEventSeries, deleteEventOccurrence, deleteEventSeriesFrom, detachEventOccurrence, detachSeriesOccurrence, getEventSeries, restoreEventSeriesDate, splitSeries, updateEventSeries, updateEventSeriesFrom,
@@ -211,7 +212,11 @@ export async function loadCalendar(Astro: AstroGlobal) {
 	if ('redirect' in result) return Astro.redirect(result.redirect, result.status);
 
 	const [items, signups] = await Promise.all([listCalendar(), listSignups()]);
-	const needReply = signups.filter((row) => row.kind === 'request' && ['new', 'contacted'].includes(row.status)).length;
+	// Tour requests still waiting for us to offer a time: a note atop the calendar, each opening its family's
+	// sheet with the tour form (Families, ?tour=1). Who's coming to an event is on the event itself.
+	const toSchedule = signups.filter((row) => row.kind === 'request' && ['new', 'contacted'].includes(row.status))
+		.map((row) => ({ name: row.name, href: tourRequestHref(row) }));
+	const needReply = toSchedule.length;
 	const typeFilter = CALENDAR_TYPES.some((item) => item.value === params.get('type')) && !params.get('new') ? params.get('type') as CalendarType : '';
 	const audienceFilter = AUDIENCES.some((item) => item.value === params.get('audience')) ? params.get('audience')! : '';
 	const shown = items.filter((item) => (!typeFilter || item.type === typeFilter) && (!audienceFilter || item.audience.includes(audienceFilter as never)));
@@ -219,6 +224,8 @@ export async function loadCalendar(Astro: AstroGlobal) {
 	for (const item of shown) byDay.set(item.date, [...(byDay.get(item.date) ?? []), item]);
 
 	const newDate = /^\d{4}-\d{2}-\d{2}$/.test(params.get('new') || '') ? params.get('new')! : '';
+	// ?day=: everything on one day (a cell's "+N more", or a merged agenda line), each opening its item.
+	const dayOpen = /^\d{4}-\d{2}-\d{2}$/.test(params.get('day') || '') && !params.get('item') && !newDate ? params.get('day')! : '';
 	const editing = items.find((item) => item.key === params.get('item')) ?? null;
 	const sheetType: CalendarType = editing ? editing.type : (CALENDAR_TYPES.some((item) => item.value === params.get('type')) ? params.get('type') as CalendarType : 'gathering');
 	const series = await seriesFor(editing);
@@ -227,17 +234,17 @@ export async function loadCalendar(Astro: AstroGlobal) {
 	const people = editing && editing.signup !== 'none' ? await calendarPeople(editing) : [];
 	const link = (changes: Record<string, string>) => {
 		const url = new URL(Astro.url);
-		for (const key of ['new', 'item', 'saved', 'deleted', 'edit']) if (!(key in changes)) url.searchParams.delete(key);
+		for (const key of ['new', 'item', 'saved', 'deleted', 'edit', 'day']) if (!(key in changes)) url.searchParams.delete(key);
 		for (const [key, value] of Object.entries(changes)) value ? url.searchParams.set(key, value) : url.searchParams.delete(key);
 		return url.pathname + url.search;
 	};
 	return {
-		csrf, error: result.error, today, month, byDay, shown, items, link, typeFilter, audienceFilter,
-		sheetOpen: !!newDate || !!editing, newDate, editing, sheetType, form, people, needReply, skipped: skippedFrom(series, today),
+		csrf, error: result.error, today, month, byDay, shown, items, link, typeFilter, audienceFilter, dayOpen,
+		sheetOpen: !!newDate || !!editing, newDate, editing, sheetType, form, people, needReply, toSchedule, skipped: skippedFrom(series, today),
 		// An item opens read-only; Edit (or a failed save) shows the form.
 		// A requested tour is one family's booking: it's cancelled, never edited like an open time.
 		viewing: !!editing && (editing.type === 'private_tour' || params.get('edit') !== '1') && !result.error,
-		toast: toastFrom(Astro.url, { saved: 'Saved to the calendar.', deleted: 'Removed from the calendar.' }),
+		toast: toastFrom(Astro.url, { saved: 'Saved to the calendar.', deleted: 'Removed from the calendar.', ...TOUR_REQUEST_TOASTS }),
 	};
 }
 

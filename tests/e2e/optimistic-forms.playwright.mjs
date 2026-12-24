@@ -20,8 +20,6 @@ try {
  const slot=existing[0]?{ok:true,id:String(existing[0].id)}:await addTourSlot({date:'2028-05-21',start:'10:00',end:'11:00',capacity:12,published:true});assert.ok(slot.ok);
  const event=await saveEvent({title:`Transport event ${stamp}`,description:'Local only',startsAt:'2028-05-21T10:00:00',location:'Campus',collectRsvp:true});
  const announcement=await saveAnnouncement({title:'Transport draft',body:'Local fixture',audience:'all',emailIt:false,publish:false});assert.ok(announcement.ok);
- const request=randomUUID();
- await db()`insert into tour_holds (id,family_id,kind,status,family_name,email,other_time,proposed_date,proposed_start,proposed_end) values (${request},${seed.pat.id},'other','proposed','Local fixture',${seed.pat.email},'Morning','2028-05-21','10:00','11:00')`;
  const forms=await listAdminForms();const form=forms.find(row=>row.title==='Photo release');assert.ok(form);
  // The existing saveSchoolForm seed stores questions as a JSON string in local Postgres.
  // Normalize only this fixture so the guardian page can render; server serialization is another lane.
@@ -57,12 +55,22 @@ try {
   await page.unrouteAll({behavior:'wait'});page.off('request',count);checked++;
  }
  const primary='.ssheet button.btn-p';
- // 2026-11 classroom release: tour times are calendar items, and tour requests are answered from Calendar → RSVPs.
+ // Tour times are calendar items. Tour requests are answered on the family's sheet (Families, ?tour=1), stacked
+ // over it; the old RSVPs links redirect there.
+ const tourForm='.ssheet-stack button.btn-p';
  const yes='.confirm-ov [data-yes]';
  await probe('/admin/calendar?new=2028-05-22&type=tour',primary,{action:'save-tour'});
  await probe(`/admin/calendar?item=tour:${slot.id}`,['button[form^=delete-item]',yes],{action:'delete-tour',id:slot.id});
- await probe(`/admin/calendar/rsvps?show=reply&reply=${seed.tourRequest}`,primary,{action:'tour-reply',id:seed.tourRequest,mode:'proposed'},{date:'2028-05-23'});
- await probe(`/admin/calendar/rsvps?show=reply&reply=${seed.tourRequest}`,['button[form^=decline-request]',yes],{action:'tour-decline',id:seed.tourRequest});
+ const tourSheet=`/admin/families?family=${seed.pat.id}&tour=1`;
+ await probe(tourSheet,tourForm,{action:'tour-reply',id:seed.tourRequest,mode:'proposed'},{date:'2028-05-23'});
+ await probe(tourSheet,['.ssheet-stack button[form^=tour-side]',yes],{action:'tour-decline',id:seed.tourRequest});
+ // A newer proposed time becomes the family's current tour: their sheet edits that one, from an old link to either.
+ const request=randomUUID();
+ await db()`insert into tour_holds (id,family_id,kind,status,family_name,email,other_time,proposed_date,proposed_start,proposed_end) values (${request},${seed.pat.id},'other','proposed','Local fixture',${seed.pat.email},'Morning','2028-05-21','10:00','11:00')`;
+ for(const id of [seed.tourRequest,request]){
+  await probe(`/admin/calendar/rsvps?show=reply&reply=${id}`,tourForm,{action:'tour-reply',id:request,mode:'proposed'},{date:'2028-05-23'});
+  assert.equal(new URL(page.url()).pathname+new URL(page.url()).search,tourSheet,'old RSVPs link lands on the family sheet');
+ }
  await probe('/admin/events?sheet=new',primary);
  await probe(`/admin/events?event=${event}&confirm=1`,'.dlg button',{action:'delete',id:event});
  await probe('/admin/website','form[data-banner-form] button.btn-p');

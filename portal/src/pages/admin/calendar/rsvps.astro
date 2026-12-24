@@ -1,100 +1,31 @@
 ---
 import PageHeader from '../../../components/ui/PageHeader.astro';
-import EmptyState from '../../../components/ui/EmptyState.astro';
-import DataTable from '../../../components/ui/DataTable.astro';
-import Row from '../../../components/ui/Row.astro';
-import Icon from '../../../components/ui/Icon.astro';
 import TourRequestSheet from '../../../components/pages/tour/TourRequestSheet.astro';
-import Toast from '../../../components/ui/Toast.astro';
 import PortalLayout from '../../../layouts/PortalLayout.astro';
-import { RouteTabs } from '../../../components/RouteTabs.tsx';
-import { FilterSelect } from '../../../components/FilterSelect.tsx';
-import { runActions, toastFrom } from '../../../lib/actions.ts';
+import { runActions } from '../../../lib/actions.ts';
 import { csrfToken } from '../../../lib/security.ts';
-import { itemPath } from '../../../lib/pages/calendar.ts';
-import { TOUR_REQUEST_TOASTS, tourRequestActions } from '../../../lib/pages/tour-request.ts';
-import { chicagoToday, eventDate, getTourRequest, listSignups } from '@tca/school';
+import { tourRequestActions, tourRequestHref } from '../../../lib/pages/tour-request.ts';
+import { getTourRequest } from '@tca/school';
 
 /**
- * Everyone who signed up for anything on the calendar: gathering RSVPs, tour
- * bookings, and requests for a tour at another time. A request or an upcoming
- * tour opens its tour sheet (propose, change, book, move or cancel a time);
- * anything else opens its calendar item.
+ * The old RSVPs list is gone: who's coming is on each calendar item, and tour requests are handled on the
+ * family's sheet (Families, ?tour=1), listed atop the Calendar while they need a time. Old links land
+ * there. A request from someone with no portal account (no family sheet) still opens its tour sheet here.
  */
 export const prerender = false;
 const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
-const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
 const params = Astro.url.searchParams;
 const draft: Record<string, string> = {};
-const result = await runActions(Astro, tourRequestActions((sent) => `/admin/calendar/rsvps?tour-sent=${sent}`, draft));
+const result = await runActions(Astro, tourRequestActions((sent) => `/admin/calendar?tour-sent=${sent}`, draft));
 if ('redirect' in result) return Astro.redirect(result.redirect, result.status);
-
-const today = chicagoToday();
-const all = await listSignups();
-const open = (row: (typeof all)[number]) => row.kind === 'request' && ['new', 'contacted'].includes(row.status);
-const show = ['upcoming', 'reply', 'past', 'cancelled'].includes(params.get('show') || '') ? params.get('show')! : 'upcoming';
-const kind = ['rsvp', 'booking', 'request'].includes(params.get('kind') || '') ? params.get('kind')! : '';
-const q = (params.get('q') || '').trim().toLowerCase();
-const cancelled = (row: (typeof all)[number]) => row.status === 'cancelled';
-const rows = all.filter((row) => {
-	if (kind && row.kind !== kind) return false;
-	if (q && !`${row.name} ${row.email} ${row.itemTitle}`.toLowerCase().includes(q)) return false;
-	if (show === 'reply') return open(row);
-	if (show === 'cancelled') return cancelled(row);
-	if (cancelled(row)) return false;
-	if (show === 'past') return !!row.date && row.date < today;
-	return open(row) || !row.date || row.date >= today;
-});
-const needReply = all.filter(open).length;
-// A proposed time can still be changed (or booked) until the family accepts it; an upcoming tour can be moved or cancelled.
-const upcomingTour = (row: (typeof all)[number]) => row.kind === 'booking' && ['tour', 'private_tour'].includes(row.slotType) && row.status !== 'cancelled' && row.date >= today;
-const answerable = (row: (typeof all)[number]) => open(row) || (row.kind === 'request' && row.status === 'proposed') || upcomingTour(row);
-const replying = params.get('reply') ? await getTourRequest(params.get('reply')!) : null;
-const clock = (time: string) => time ? new Date(`2000-01-01T${time}:00Z`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).replace(':00', '').toLowerCase() : '';
-const status = (row: (typeof all)[number]) => row.kind === 'rsvp' ? { label: 'Coming', tone: 'b-green' }
-	: row.kind === 'request' ? ({ new: { label: 'Needs a time', tone: 'b-gold' }, contacted: { label: 'Needs a time', tone: 'b-gold' }, proposed: { label: 'Time proposed', tone: 'b-gray' }, confirmed: { label: 'Scheduled', tone: 'b-green' }, cancelled: { label: 'Declined', tone: 'b-gray' } } as Record<string, { label: string; tone: string }>)[row.status] ?? { label: row.status, tone: 'b-gray' }
-	: ({ new: { label: 'Booked', tone: 'b-green' }, confirmed: { label: 'Confirmed', tone: 'b-green' }, cancelled: { label: 'Cancelled', tone: 'b-gray' } } as Record<string, { label: string; tone: string }>)[row.status] ?? { label: 'Booked', tone: 'b-green' };
-const forWhat = (row: (typeof all)[number]) => row.kind === 'request' && !row.date ? `Tour · asked for ${row.otherTime || 'another time'}` : `${row.itemTitle} · ${row.date ? eventDate(`${row.date}T17:00:00Z`).replace(/, \d{4}$/, '') : ''}${row.start ? ` · ${clock(row.start)}` : ''}`;
-const listParams = (reply = '') => { const next = new URLSearchParams(params); next.delete('tour-sent'); reply ? next.set('reply', reply) : next.delete('reply'); const text = next.toString(); return `/admin/calendar/rsvps${text ? `?${text}` : ''}`; };
-const href = (row: (typeof all)[number]) => answerable(row) ? listParams(row.id) : row.itemKey ? itemPath(row.itemKey) : '';
-const closeUrl = listParams();
-const toast = toastFrom(Astro.url, TOUR_REQUEST_TOASTS);
+const id = params.get('reply');
+const replying = id ? await getTourRequest(id) : null;
+if (!replying) return Astro.redirect('/admin/calendar');
+if (replying.familyId && !result.error) return Astro.redirect(tourRequestHref(replying));
+const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
 ---
-<PortalLayout title="RSVPs — Calendar — TCA Portal" current="/admin/calendar" roles={family.roles} name={family.name} email={family.email}>
-	<PageHeader>
-		<h1>Calendar</h1>
-		<RouteTabs slot="tabs" client:load label="Calendar" tabs={[
-			{ href: '/admin/calendar', label: 'Calendar', current: false },
-			{ href: '/admin/calendar/rsvps', label: needReply ? `RSVPs · ${needReply}` : 'RSVPs', current: true },
-		]} />
-		<Fragment slot="actions"><a class="btn btn-s btn-sm" href="/admin/tours-export"><Icon name="download" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" />Export tours</a></Fragment>
-	</PageHeader>
-	{toast && <Toast>{toast}</Toast>}
-	{result.error && !replying && <p class="alert alert-err" role="alert">{result.error}</p>}
-	<form class="tools" method="get">
-		{show !== 'upcoming' && <input type="hidden" name="show" value={show} />}{kind && <input type="hidden" name="kind" value={kind} />}
-		<label class="srch"><Icon name="search" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /><input class="inp" name="q" value={params.get('q') ?? ''} placeholder="Search names or events" aria-label="Search names or events" /></label>
-		<div class="filters" role="group" aria-label="Filters">
-			<FilterSelect client:idle param="show" label="Show" value={show === 'upcoming' ? '' : show} options={[{ value: '', label: 'Upcoming' }, { value: 'reply', label: `Needs a reply${needReply ? ` (${needReply})` : ''}` }, { value: 'past', label: 'Past' }, { value: 'cancelled', label: 'Cancelled' }]} />
-			<FilterSelect client:idle param="kind" label="Type" value={kind} options={[{ value: '', label: 'All' }, { value: 'rsvp', label: 'Gathering RSVPs' }, { value: 'booking', label: 'Tour bookings' }, { value: 'request', label: 'Tour time requests' }]} />
-		</div>
-	</form>
-	{rows.length === 0 ? (
-		<EmptyState><p class="h3">{show === 'reply' ? 'Nothing needs a reply' : 'No RSVPs here'}</p><p class="mute">RSVPs, tour bookings and tour requests from families show here.</p></EmptyState>
-	) : (
-		<DataTable columns={['Name', 'For', 'People', 'Status']}>
-			{rows.map((row) => {
-				const state = status(row);
-				return <Row href={href(row) || undefined}>
-					<td><strong>{row.name}</strong></td>
-					<td>{forWhat(row)}</td>
-					<td>{row.headCount}</td>
-					<td><span class:list={['badge', state.tone]}>{state.label}</span></td>
-				</Row>;
-			})}
-		</DataTable>
-	)}
-
-	{replying && <TourRequestSheet slot="overlay" request={replying} csrf={csrf} error={result.error} draft={draft} openUrl={listParams(replying.id)} closeUrl={closeUrl} />}
+<PortalLayout title="Tour request — Calendar — TCA Portal" current="/admin/calendar" roles={family.roles} name={family.name} email={family.email}>
+	<PageHeader><h1>Calendar</h1></PageHeader>
+	<TourRequestSheet slot="overlay" request={replying} csrf={csrf} error={result.error} draft={draft} openUrl={`/admin/calendar/rsvps?reply=${replying.id}`} closeUrl="/admin/calendar" />
 </PortalLayout>

@@ -13,6 +13,8 @@ const monthOf = date => `${tours}&m=${date.slice(0, 7)}`;
 const itemHref = (date, id) => `${monthOf(date)}&item=${encodeURIComponent(`tour:${id}`)}`;
 // The Status node heading a family's timeline: titled with the family's milestone (Tour proposed, Tour scheduled, ...), the date in its detail line.
 const statusShows = async (card, title, date) => { await card.locator('.ns-t').getByText(title, { exact: true }).waitFor(); await card.locator('.ns-d').getByText(date, { exact: false }).waitFor(); };
+// The family sheet's Tour row (Application, Stage and other rows wrap the same way).
+const tourRow = sheet => sheet.locator('.kv > div').filter({ has: sheet.page().locator('dt').getByText('Tour', { exact: true }) }).locator('dd.kv-wrap');
 const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || undefined,args:['--no-sandbox']});
 try {
  // A family emailed asking for a different day than the one we proposed (Michelle's case):
@@ -34,17 +36,22 @@ try {
     await context.addCookies([{name:'tca_family_session',value:seed.cookies.office,url:base}]);
     const page=await context.newPage(); page.setDefaultTimeout(10000);
     const sheet=()=>page.locator('.ssheet:visible');
+    // The Families sheet's tour form opens in a panel stacked over the family's sheet.
+    const stack=()=>page.locator('.ssheet-stack:visible');
     await page.goto(`${base}/admin/families?family=${megan.id}`,{waitUntil:'networkidle'});
     const card=sheet().locator('.next-step');
     await statusShows(card,'Tour proposed','Wednesday, December 6, 2028');
     // The Tour row wraps instead of cutting the time off at the sheet edge.
-    const tour=sheet().locator('dd.kv-wrap');
+    const tour=tourRow(sheet());
     assert.match(await tour.innerText(),/December 6, 2028, 8:00/);
     assert.ok(await tour.evaluate(node=>node.scrollWidth<=node.clientWidth+1),`Tour row fits at ${width}`);
     if(width===390) { await context.close(); continue; }
     await card.getByRole('link',{name:'Change time',exact:true}).click();
     await page.waitForURL(url=>url.searchParams.get('tour')==='1'&&url.searchParams.get('family')===megan.id);
-    await sheet().getByText('We proposed',{exact:true}).waitFor();
+    // The form is stacked over the family's sheet, which stays as it was beneath.
+    await stack().locator('.tt-now').getByText(/^We proposed /).waitFor();
+    await stack().getByRole('heading',{name:'Propose a new time',exact:true}).waitFor();
+    assert.equal(await page.locator('.fd-sheet:visible .next-step .ns-acts').count(),1,'the family sheet stays beneath');
     assert.equal(await sheet().locator('[name=date]').inputValue(),'2028-12-06','starts from the proposed time');
     assert.equal(await sheet().locator('[name=start]').inputValue(),'08:00');
     await sheet().getByText('replacing the one we proposed',{exact:false}).waitFor();
@@ -60,10 +67,11 @@ try {
     await statusShows(sheet().locator('.next-step'),'Tour proposed','Saturday, January 13, 2029');
     const [moved]=await db()`select kind, status, proposed_date::text as date, proposed_start, proposed_end from tour_holds where id=${hold}`;
     assert.deepEqual({...moved},{kind:'other',status:'proposed',date:'2029-01-13',proposed_start:'08:00',proposed_end:'08:45'});
-    // They agreed by email: book it outright.
+    // They agreed by email: book it outright (a checkbox turns the one send button into Book tour).
+    const bookTour=async()=>{await stack().getByLabel('They’ve already agreed: book it now',{exact:true}).check();await stack().getByRole('button',{name:'Book tour',exact:true}).click();};
     await sheet().locator('.next-step').getByRole('link',{name:'Change time',exact:true}).click();
     assert.equal(await sheet().locator('[name=date]').inputValue(),'2029-01-13');
-    await sheet().getByRole('button',{name:'Book it',exact:true}).click();
+    await bookTour();
     await page.getByText('Tour booked. They were emailed the confirmation.',{exact:true}).waitFor();
     await statusShows(sheet().locator('.next-step'),'Tour scheduled','Saturday, January 13, 2029');
     const [booked]=await db()`select h.kind, h.status, s.slot_date::text as date, s.start_time from tour_holds h join tour_slots s on s.id=h.slot_id where h.id=${hold}`;
@@ -72,9 +80,10 @@ try {
     const changeTime=()=>sheet().locator('.next-step').getByRole('link',{name:'Change time',exact:true}).click();
     const privateAt=date=>db()`select id from tour_slots where slot_date=${date} and slot_type='private_tour'`;
     await changeTime();
-    await sheet().getByText('Booked',{exact:true}).waitFor();
+    await stack().locator('.tt-now').getByText(/^Booked for /).waitFor();
     assert.equal(await sheet().locator('[name=date]').inputValue(),'2029-01-13','starts from the booked time');
-    await sheet().getByText('Cancel tour frees the time and sends no email',{exact:false}).waitFor();
+    await stack().getByText('Moves the tour to this time now and emails them the new time.',{exact:true}).waitFor();
+    await stack().getByRole('button',{name:'Cancel tour',exact:true}).waitFor();
     await sheet().locator('[name=date]').fill('2029-01-20');
     await sheet().getByRole('button',{name:'Move tour',exact:true}).click();
     await page.getByText('Tour moved. They were emailed the new time.',{exact:true}).waitFor();
@@ -85,6 +94,8 @@ try {
     // Or send it back to them as a proposal: the booked time is freed until they accept.
     await changeTime();
     await sheet().locator('[name=date]').fill('2029-01-27');
+    await stack().getByLabel('Keep it booked: move it now',{exact:true}).uncheck();
+    await stack().getByText('The booked time is freed until they do',{exact:false}).waitFor();
     await sheet().getByRole('button',{name:'Propose new time',exact:true}).click();
     await page.getByText('Time proposed. They were emailed it to accept.',{exact:true}).waitFor();
     await statusShows(sheet().locator('.next-step'),'Tour proposed','Saturday, January 27, 2029');
@@ -92,11 +103,11 @@ try {
     const [reproposed]=await db()`select kind, status, slot_id, proposed_date::text as date from tour_holds where id=${hold}`;
     assert.deepEqual({...reproposed},{kind:'other',status:'proposed',slot_id:null,date:'2029-01-27'});
     await changeTime();
-    await sheet().getByRole('button',{name:'Book it',exact:true}).click();
+    await bookTour();
     await page.getByText('Tour booked. They were emailed the confirmation.',{exact:true}).waitFor();
-    // Calendar → RSVPs: the booked tour opens the same sheet.
-    await page.goto(`${base}/admin/calendar/rsvps?kind=booking&q=${encodeURIComponent(megan.name)}`,{waitUntil:'networkidle'});
-    await page.locator('tr:visible',{hasText:megan.name}).getByText('Confirmed',{exact:true}).click();
+    // An old Calendar → RSVPs link to the booked tour opens the same form.
+    await page.goto(`${base}/admin/calendar/rsvps?reply=${hold}`,{waitUntil:'networkidle'});
+    assert.equal(page.url(),`${base}/admin/families?family=${megan.id}&tour=1`);
     await sheet().getByRole('button',{name:'Move tour',exact:true}).waitFor();
     assert.equal(await sheet().locator('[name=date]').inputValue(),'2029-01-27');
     // The family's page: cancel it (a confirmation says no email goes out), then set it up again.
@@ -117,7 +128,12 @@ try {
     await page.getByText('Time proposed. They were emailed it to accept.',{exact:true}).waitFor();
     await statusShows(page.locator('.next-step:visible'),'Tour proposed','Saturday, February 3, 2029');
     assert.equal((await privateAt('2029-01-27')).length,0,'no private time left behind');
-    // The full family page answers a new request the same way.
+    // A new request is listed atop the Calendar, and opens on the family's sheet.
+    await page.goto(`${base}/admin/calendar`,{waitUntil:'networkidle'});
+    await page.locator('.cal-ask:visible').getByRole('link',{name:other.name,exact:true}).click();
+    await page.waitForURL(url=>url.pathname==='/admin/families'&&url.searchParams.get('family')===other.id);
+    await stack().getByRole('button',{name:'Decline',exact:true}).waitFor();
+    // The full family page answers it the same way.
     await page.goto(`${base}/admin/families/${other.id}`,{waitUntil:'networkidle'});
     await page.locator('.next-step:visible').getByRole('link',{name:'Propose a time',exact:true}).click();
     await sheet().getByRole('button',{name:'Propose time',exact:true}).waitFor();
@@ -129,10 +145,11 @@ try {
     await sheet().getByRole('button',{name:'Propose time',exact:true}).click();
     await page.getByText('Time proposed. They were emailed it to accept.',{exact:true}).waitFor();
     await page.locator('.next-step:visible').getByRole('link',{name:'Change time',exact:true}).waitFor();
-    // Calendar → RSVPs: a proposed request opens the same sheet to change it.
-    await page.goto(`${base}/admin/calendar/rsvps?kind=request&q=${encodeURIComponent(other.name)}`,{waitUntil:'networkidle'});
-    await page.locator('tr:visible',{hasText:other.name}).getByText('Time proposed',{exact:true}).click();
-    await sheet().getByText('We proposed',{exact:true}).waitFor();
+    // Proposed, so no longer listed atop the Calendar; an old RSVPs link to it opens the family's sheet to change it.
+    await page.goto(`${base}/admin/calendar`,{waitUntil:'networkidle'});
+    assert.equal(await page.locator('.cal-ask').getByRole('link',{name:other.name}).count(),0);
+    await page.goto(`${base}/admin/calendar/rsvps?reply=${otherHold}`,{waitUntil:'networkidle'});
+    await stack().locator('.tt-now').getByText(/^We proposed /).waitFor();
     assert.equal(await sheet().locator('[name=date]').inputValue(),'2029-01-14');
     await context.close();
    }
@@ -169,16 +186,20 @@ try {
    const usual=await defaultTourTime();
    // Portal family, Families sheet: Propose time.
    await page.goto(`${base}/admin/families?family=${sarah.id}`,{waitUntil:'networkidle'});
-   // Nothing waits on the office: the sheet shows no current-step node (the header badge says where they are); the Tour row offers a tour.
-   await sheet().locator('.sh-tt .badge',{hasText:'Inquired'}).waitFor();
-   assert.equal(await sheet().locator('.next-step').count(),0,'no step node when nothing waits on the office');
+   // Nothing waits on the office: the Status node says where they are (the header has no badge) with no buttons; the Tour row offers a tour.
+   await sheet().locator('.next-step .ns-t').getByText('Inquired',{exact:true}).waitFor();
+   assert.equal(await sheet().locator('.sh-tt .badge').count(),0,'no status badge in the header');
+   assert.equal(await sheet().locator('.next-step .ns-acts').count(),0,'no step buttons when nothing waits on the office');
    assert.equal(await sheet().getByRole('link',{name:'Propose a tour time',exact:true}).count(),1,'offered once, in the Tour row');
-   await sheet().locator('dd.kv-wrap').getByRole('link',{name:'Propose a tour time',exact:true}).click();
+   await tourRow(sheet()).getByRole('link',{name:'Propose a tour time',exact:true}).click();
    await page.waitForURL(url=>url.searchParams.get('tour')==='1'&&url.searchParams.get('family')===sarah.id);
-   await sheet().getByText('No tour yet',{exact:true}).waitFor();
+   const stack=page.locator('.ssheet-stack:visible');
+   await stack.locator('.tt-form').waitFor();
+   await stack.getByRole('heading',{name:'Propose a tour time',exact:true}).waitFor();
+   assert.equal(await page.locator('.fd-sheet:visible').count(),1,'the family sheet stays beneath');
    assert.deepEqual([await sheet().locator('[name=start]').inputValue(),await sheet().locator('[name=end]').inputValue()],[usual.start,usual.end],'starts at the usual tour time');
    assert.equal(await sheet().getByRole('button',{name:'Decline',exact:true}).count(),0,'nothing to decline');
-   await sheet().getByText(`Propose time emails ${sarah.email} the time to accept in the portal.`,{exact:false}).waitFor();
+   await sheet().getByText(`Emails ${sarah.email} the time to accept in the portal.`,{exact:true}).waitFor();
    await sheet().locator('[name=date]').fill('2029-03-06');
    await sheet().getByRole('button',{name:'Propose time',exact:true}).click();
    await page.getByText('Time proposed. They were emailed it to accept.',{exact:true}).waitFor();
@@ -189,10 +210,11 @@ try {
    // Email-only inquiry, Families sheet: Book it.
    await page.goto(`${base}/admin/families?family=${inquiry.id}`,{waitUntil:'networkidle'});
    assert.equal(await sheet().getByRole('link',{name:'Propose a tour time',exact:true}).count(),1,'offered once, in the Tour row');
-   await sheet().locator('dd.kv-wrap').getByRole('link',{name:'Propose a tour time',exact:true}).click();
+   await tourRow(sheet()).getByRole('link',{name:'Propose a tour time',exact:true}).click();
    await sheet().getByText('(they sign in with this email)',{exact:false}).waitFor();
    await sheet().locator('[name=date]').fill('2029-03-07');
-   await sheet().getByRole('button',{name:'Book it',exact:true}).click();
+   await stack.getByLabel('They’ve already agreed: book it now',{exact:true}).check();
+   await stack.getByRole('button',{name:'Book tour',exact:true}).click();
    await page.getByText('Tour booked. They were emailed the confirmation.',{exact:true}).waitFor();
    await statusShows(sheet().locator('.next-step'),'Tour scheduled','Wednesday, March 7, 2029');
    const [ivy]=await db()`select f.id, f.password_hash, h.kind, h.status, s.slot_date::text as date from families f join tour_holds h on h.family_id=f.id join tour_slots s on s.id=h.slot_id where f.email=${inquiry.email}`;
@@ -221,7 +243,8 @@ try {
    await db()`delete from families where id = any(${ids}::uuid[])`;
   }
  }
- // A family already at the school sits in Prospects (the Vaughans' case): Mark as enrolled from their sheet moves them to Enrolled, no email.
+ // A family already at the school sits in Prospects (the Vaughans' case): Mark as enrolled from their sheet opens the child form over it,
+ // set to Enrolled on their first child; saving enrolls that child and moves the family to Enrolled, no email.
  {
   const year=schoolYearOf();
   const fam={id:randomUUID(),email:`vaughan-${Date.now()}@example.com`,name:'Casey Vaughan-E2E'}, older=randomUUID(), younger=randomUUID(), app=randomUUID(), inquiry=randomUUID();
@@ -244,30 +267,38 @@ try {
    // The accepted step's main button is Mark as enrolled now (Resend the link is the email one).
    await sheet().locator('.next-step').getByRole('link',{name:'Mark as enrolled',exact:true}).waitFor();
    assert.equal(await page.getByText('Already a family').count(),0,'no Already a family badge in the list or sheet');
-   // The header badge and the Status node say Accepted; Mark as enrolled is offered once (the node's button), and the node's buttons fit the sheet.
-   await sheet().locator('.sh-tt .badge',{hasText:'Accepted'}).waitFor();
+   // The Status node says Accepted; Mark as enrolled is offered once (the node's button), and the node's buttons fit the sheet.
    await sheet().locator('.next-step .ns-t').getByText('Accepted',{exact:true}).waitFor();
    assert.equal(await sheet().getByRole('link',{name:'Mark as enrolled',exact:true}).count(),1,'offered once');
    const stepActs=sheet().locator('.next-step .ns-acts');
    assert.ok(await stepActs.evaluate(row=>{const box=row.getBoundingClientRect();return row.scrollWidth<=row.clientWidth+1&&[...row.querySelectorAll('a,button')].every(child=>child.getBoundingClientRect().right<=box.right+1);}),'Status actions fit the sheet');
    await sheet().locator('.next-step').getByRole('link',{name:'Mark as enrolled',exact:true}).click();
    await page.waitForURL(url=>url.searchParams.get('enroll')==='1'&&url.searchParams.get('family')===fam.id);
-   await sheet().getByText('No email is sent to the family.',{exact:true}).waitFor();
-   assert.equal(await sheet().locator('[name=year]').inputValue(),year);
-   assert.deepEqual(await sheet().locator('input[name=child]').evaluateAll(nodes=>nodes.map(node=>node.checked)),[true,true]);
-   assert.equal(await sheet().locator(`[name="grade-${older}"]`).inputValue(),'6');
-   assert.equal(await sheet().locator(`[name="grade-${younger}"]`).inputValue(),'2');
-   await sheet().getByRole('button',{name:'Mark as enrolled',exact:true}).click();
+   // The child form is stacked over the family's sheet.
+   const form=page.locator('.ssheet-stack:visible .child-form');
+   await form.getByText('No email is sent to the family.',{exact:true}).waitFor();
+   assert.equal(await form.locator('input[value=enroll-child]').isChecked(),true,'set to Enrolled');
+   assert.equal(await form.locator('[name=id]').inputValue(),older,'their first child');
+   assert.equal(await form.locator('[name=grade]').inputValue(),'6');
+   assert.equal(await form.locator('[name=year]').inputValue(),year);
+   // Cancel puts the step back (its button too).
+   await form.getByRole('link',{name:'Cancel',exact:true}).click();
+   await page.waitForURL(url=>!url.searchParams.has('enroll'));
+   await sheet().locator('.next-step').getByRole('link',{name:'Mark as enrolled',exact:true}).click();
+   await form.getByRole('button',{name:'Save and enroll',exact:true}).click();
    await page.getByText('Marked enrolled. No email was sent.',{exact:true}).waitFor();
    await page.waitForURL(url=>url.searchParams.get('tab')==='enrolled'&&url.searchParams.get('family')===fam.id);
    assert.equal(await page.locator('main tr').filter({hasText:fam.name,visible:true}).count(),1,'listed under Enrolled');
-   await sheet().locator('.badge',{hasText:'Enrolled'}).first().waitFor();
+   await sheet().locator('.next-step .ns-t').getByText('Enrolled',{exact:true}).waitFor();
+   // The Children row says where each child stands: Avery enrolled, Blake still prospective.
+   await sheet().locator('.fd-kids').getByText(`Grade 6 · Enrolled ${year}`,{exact:true}).waitFor();
+   await sheet().locator('.fd-kids').getByText(`Grade 2 · Prospective ${year}`,{exact:true}).waitFor();
    await page.goto(`${base}/admin/families?tab=prospects&q=Vaughan-E2E`,{waitUntil:'networkidle'});
    assert.equal(await page.locator('main tr').filter({hasText:fam.name,visible:true}).count(),0,'gone from Prospects');
-   const rows=await db()`select e.status, e.grade, c.kind from enrollments e join children c on c.id=e.child_id where c.family_id=${fam.id} order by c.position`;
-   assert.deepEqual(rows.map(row=>[row.status,row.grade,row.kind]),[['enrolled','6','student'],['enrolled','2','student']]);
+   const rows=await db()`select e.status, e.grade, c.kind from children c left join enrollments e on e.child_id=c.id where c.family_id=${fam.id} order by c.position`;
+   assert.deepEqual(rows.map(row=>[row.status,row.grade,row.kind]),[['enrolled','6','student'],[null,null,'prospective']]);
    assert.equal((await db()`select count(*)::int as n from email_log where recipient=${fam.email}`)[0].n,emailsBefore,'no email to the family');
-   console.log('mark as enrolled: prospect sheet to Enrolled tab checks passed');
+   console.log('mark as enrolled: prospect sheet child form to Enrolled tab checks passed');
   } finally {
    await context.close();
    await db()`delete from applications where id=${app}`;
@@ -275,7 +306,7 @@ try {
    await db()`delete from families where id=${fam.id}`;
   }
  }
- // Michelle's ask: enter a prospective family's children by hand (Families sheet and family page), fix or remove one,
+ // Michelle's ask: enter a prospective family's children by hand (over the Families sheet, and on the family page), fix or remove one,
  // then Mark as enrolled starts from them. Nobody is emailed.
  {
   const fam={id:randomUUID(),email:`addchild-${Date.now()}@example.com`,name:'Robin Addchild-E2E'};
@@ -288,24 +319,30 @@ try {
    const page=await context.newPage(); page.setDefaultTimeout(10000);
    const sheet=()=>page.locator('.ssheet:visible');
    const emailsBefore=(await db()`select count(*)::int as n from email_log`)[0].n;
-   // From the Families sheet: Add child.
+   // The Families sheet's Children row: Add child opens the child form over the sheet (Status: Prospective); Cancel closes it.
    await page.goto(`${base}/admin/families?tab=prospects&q=Addchild-E2E&family=${fam.id}`,{waitUntil:'networkidle'});
-   await sheet().locator('dd').getByRole('link',{name:'Add child',exact:true}).click();
-   await page.waitForURL(url=>url.searchParams.get('child')==='new'&&url.searchParams.get('family')===fam.id);
-   await sheet().getByText('This records a prospective child on the family. It does not enroll them or send any email.',{exact:true}).waitFor();
-   await sheet().getByRole('button',{name:'Save',exact:true}).click();
-   assert.equal(await sheet().locator('[name=first]').evaluate(input=>input.validity.valueMissing),true,'a name is required');
-   await sheet().locator('[name=first]').fill('Sky');
-   await sheet().locator('[name=last]').fill('Addchild');
-   await sheet().locator('[name=grade]').selectOption('3');
-   await sheet().getByRole('button',{name:'Save',exact:true}).click();
+   const childForm=sheet().locator('.child-form');
+   await sheet().getByRole('link',{name:'Add child',exact:true}).click();
+   await childForm.getByText('This records a prospective child on the family. It does not enroll them or send any email.',{exact:true}).waitFor();
+   await childForm.getByRole('link',{name:'Cancel',exact:true}).click();
+   await page.waitForURL(url=>!url.searchParams.has('child'));
+   await childForm.waitFor({state:'detached'});
+   await sheet().getByRole('link',{name:'Add child',exact:true}).click();
+   assert.equal(await childForm.locator('input[value=child]').isChecked(),true,'a new child starts as Prospective');
+   await childForm.getByRole('button',{name:'Save',exact:true}).click();
+   assert.equal(await childForm.locator('[name=first]').evaluate(input=>input.validity.valueMissing),true,'a name is required');
+   await childForm.locator('[name=first]').fill('Sky');
+   await childForm.locator('[name=last]').fill('Addchild');
+   await childForm.locator('[name=grade]').selectOption('3');
+   await childForm.getByRole('button',{name:'Save',exact:true}).click();
    await page.getByText('Child saved. No email was sent.',{exact:true}).waitFor();
    await sheet().locator('dd').getByRole('link',{name:'Sky Addchild',exact:true}).waitFor();
+   await sheet().locator('.fd-kids').getByText('Grade 3 · Prospective',{exact:false}).waitFor();
    // A second, added by mistake, then removed from the family page (with a confirm).
-   await sheet().locator('dd').getByRole('link',{name:'Add child',exact:true}).click();
-   await sheet().locator('[name=first]').fill('Typo');
-   await sheet().locator('[name=grade]').selectOption('K');
-   await sheet().getByRole('button',{name:'Save',exact:true}).click();
+   await sheet().getByRole('link',{name:'Add child',exact:true}).click();
+   await childForm.locator('[name=first]').fill('Typo');
+   await childForm.locator('[name=grade]').selectOption('K');
+   await childForm.getByRole('button',{name:'Save',exact:true}).click();
    await page.getByText('Child saved. No email was sent.',{exact:true}).waitFor();
    await page.goto(`${base}/admin/families/${fam.id}`,{waitUntil:'networkidle'});
    const panel=page.locator('section.panel',{has:page.getByRole('heading',{name:'Children',exact:true})});

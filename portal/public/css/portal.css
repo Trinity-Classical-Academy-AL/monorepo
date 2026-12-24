@@ -767,6 +767,14 @@ mark{background:#f6e7c9;color:inherit;border-radius:2px;padding:0 1px}
 .field .errm{margin-top:-2px}
 .field>.between{margin-top:-2px}
 .fs0{border:0;padding:0;margin:0;min-width:0}
+/* Breathing room around inputs, app-wide. Plain stacked forms (no gap of their own) get it from these margins:
+   helper text clears the input above it, stacked fields part, and a row of buttons clears the text above it. */
+:where(.inp, select.inp, textarea.inp) + :where(.hint, p.mute){margin-top:8px}
+:where(.field, .fs0, .field-reset) + :where(.hint, p.mute, .small){margin-top:8px}
+:where(.field, .fs0, .field-reset) + :where(.field, .fs0, .field-reset, .f2){margin-top:16px}
+:where(.field, .fs0, .field-reset, .f2, .hint, p.mute, p.hint, .small, .inp) + :where(.acts, .btn, button.btn){margin-top:20px}
+/* Forms that space their children with gap already: no extra margins (the gap is the spacing). */
+:where(.form, .cfg-form, .cls-form, .tt-form, .cal-form .sh-b, .item-form .panel-b, .sh-note-f, .tr-admin form, .dlg, .acts, .f2, .ns-acts, .feed-send, .tt-row, .tt-acts, .tt-body) > :where(*){margin-top:0}
 .fs0>legend.lbl{padding:0;margin-bottom:8px}
 .f2,.f3{column-gap:16px;row-gap:20px}
 .m .f2,.m .f3{row-gap:18px}
@@ -858,18 +866,11 @@ input.sw:checked::after{left:17px}
 .portal-loading > :not([data-skeleton]){visibility:hidden}
 .portal-skeleton{background:var(--bg)}
 .portal-loading > .portal-skeleton{position:absolute;inset:0;min-height:160px;overflow:hidden}
-.portal-loading .portal-skeleton .skeleton-shape,.skeleton-rule{position:absolute}
 .skeleton-shape{display:block;background:var(--line);border-radius:var(--r-sm);overflow:hidden;position:relative}
 .skeleton-shape::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,var(--surface),transparent);opacity:.5;transform:translateX(-100%);animation:portal-shimmer 1.8s ease-in-out infinite}
-.skeleton-rule{background:var(--line)}
-.skeleton-fields{background:var(--surface);display:grid;gap:24px}
-.skeleton-field{display:grid;gap:8px}
-.skeleton-label{width:30%;height:14px}
-.skeleton-input{height:40px;width:100%}
 @keyframes portal-shimmer{to{transform:translateX(100%)}}
 @media(prefers-reduced-motion:reduce){.skeleton-shape::after{animation:none;display:none}}
 .portal-skeleton .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.skeleton-table{position:absolute;overflow:hidden;background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);border-radius:var(--r-md)}
 
 /* ===================================================================
    v7: dividers run edge to edge, one header band, single-line tables.
@@ -1077,6 +1078,8 @@ form.chips[data-incoming-filters] .chip{flex:none;white-space:nowrap}
 .answers pre{margin-top:8px;padding:12px 14px;background:#fbfaf6;border:1px solid var(--line);border-radius:var(--r-sm);font-size:13px}
 /* every side sheet: pinned to the viewport, header and footer fixed, body scrolls */
 .ov-side{position:fixed;inset:0 !important;height:100dvh;min-height:0}
+/* Each copy's overlays share one box (PortalLayout): it never affects layout. */
+.ov-root{display:contents}
 .ov-side>.ssheet{height:100% !important;min-height:0}
 .ov-side .sh-b{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .ov-side .sh-h,.ov-side .sh-f{flex-shrink:0}
@@ -1087,6 +1090,13 @@ form.chips[data-incoming-filters] .chip{flex:none;white-space:nowrap}
 .root .ahead a.back:hover{color:var(--soft)}
 .ahead:has(a.back) h1{-webkit-text-stroke:.6px currentColor}
 .m .root .ahead a.back,.m .ahead a.back{font-size:26px}
+/* Phone: the way back is a small line over the title, so a long title keeps one line beside its buttons. */
+.m .awrap>.ahead:has(a.back){height:auto;min-height:var(--band);padding-top:10px;padding-bottom:10px;gap:12px}
+.m .ahead:has(a.back)>div:first-child{flex-direction:column;align-items:flex-start;gap:2px;flex:1}
+.m .root .ahead a.back,.m .ahead a.back{font:500 13px/1.3 var(--sans);letter-spacing:0;color:var(--mute)}
+.m .root .ahead a.back::after,.m .ahead a.back::after{content:none}
+.m .ahead:has(a.back) h1{max-width:100%;font-size:24px}
+.m .ahead>.acts{gap:4px}
 .ahead h1:focus:not(:focus-visible),.ahead h1[tabindex="-1"]:focus{outline:none}
 .plist-tall>li{min-height:52px}.plist>li>form{flex:none}.plist>li>.grow-trunc+form{margin-left:auto}
 /* ===================================================================
@@ -2868,6 +2878,25 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .ns-flat .ns-t{font-size:15px;font-weight:600;line-height:24px}
 .ns-flat .ns-d{font-size:13px;color:var(--mute);line-height:1.45}
 .ns-flat .ns-acts{margin-top:10px}
+/* The family's tour request under "Tour requested" (TourAsk.astro): flat label/value lines, no box */
+.ns-ask{display:flex;flex-direction:column;gap:3px;margin:6px 0 0}
+.ns-ask>div{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;align-items:baseline;font-size:13px;line-height:1.45}
+.ns-ask dt{color:var(--mute)}
+.ns-ask dd{margin:0;color:var(--soft);overflow-wrap:anywhere}
+/* The tour time, edited in place under the Timeline's head node (TourTimeForm.astro). */
+.tt-form{display:flex;flex-direction:column;gap:10px;margin:8px 0 0}
+.tt-body{display:flex;flex-direction:column;gap:10px}
+.tt-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);gap:8px}
+.tt-row .inp{min-width:0;width:100%}
+.tt-now{margin:0;font-size:13px;color:var(--soft)}
+.tt-hint{margin:-4px 0 0;font-size:12.5px;line-height:1.45;color:var(--mute);overflow-wrap:anywhere}
+.tt-hint strong{font-weight:600;color:var(--soft)}
+.tt-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px}
+.tt-acts .grow{flex:1}
+.tt-book{font-size:13.5px;color:var(--soft);gap:8px}
+/* The send button and its note follow the checkbox (no script). */
+.tt-form:has(.tt-book input:checked) .tt-if-propose,.tt-form:not(:has(.tt-book input:checked)) .tt-if-book{display:none}
+@media (max-width:480px){.tt-row{grid-template-columns:1fr 1fr}.tt-row>:first-child{grid-column:1/-1}}
 
 /* Public form pages (inquiry, interview request, apply to teach): a readable single column */
 .si-col.narrow{max-width:460px}
@@ -2924,7 +2953,7 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .sd-read{padding-bottom:var(--s6)}
 .sd-read .de-paper.sd{max-width:760px;box-sizing:border-box}
 /* Quiet text buttons (the rail's header, Resolve) */
-.sd-act{display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 10px;border:0;border-radius:var(--sd-r);background:none;font:500 13px/1 var(--sans);color:var(--sd-soft);text-decoration:none;cursor:pointer}
+.sd-act{display:inline-flex;align-items:center;justify-content:center;height:28px;padding:0 10px;white-space:nowrap;border:0;border-radius:var(--sd-r);background:none;font:500 13px/1 var(--sans);color:var(--sd-soft);text-decoration:none;cursor:pointer}
 .sd-act:hover{background:var(--sd-wash);color:var(--sd-ink)}
 .sd-ic{width:28px;padding:0;font-size:15px}
 
@@ -2936,10 +2965,15 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .sd-rail-h{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:2px;min-height:44px;background:var(--bg)}
 .sd-rail-t{margin-right:6px;font:600 15px/1.3 var(--sans);color:var(--sd-ink);font-variant-numeric:tabular-nums}
 .sd-shown,.sd-x{margin-left:auto}
+.sd-rail-h>*{white-space:nowrap;flex:none}
+.sd-rail-h .sd-count{margin:0 6px 0 -2px}
+.sd-rail-h .sd-count[hidden]{display:none}
 .sd-shown+.sd-x{margin-left:0}
 .sd-x{font-size:20px;display:none!important}
 .m .sd-x{display:inline-flex!important}
-.dp-stuck .de-bar,.dp-stuck .sd-rail-h{box-shadow:0 1px 0 var(--sd-line)}
+/* Stuck toolbar / comments header: one rule edge to edge across the content pane (clipped at .main's sides). */
+.main:has(.dp){overflow-x:clip}
+.dp-stuck .de-bar::after,.dp-stuck:not(:has(.de-bar)) .sd-rail-h::after{content:"";position:absolute;left:-100vmax;right:-100vmax;bottom:-1px;height:1px;background:var(--sd-line);pointer-events:none}
 .sd-cards{display:flex;flex-direction:column;gap:10px}
 .sd-cards.aligned{display:block;position:relative}
 .sd-cards.aligned>.sd-card{position:absolute;left:0;right:0;transition:top .15s ease}
@@ -2992,7 +3026,7 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 /* Only the active card offers Resolve and a reply box; Reply shows once something is typed. */
 .sd-card:not(.on) .sd-on{display:none}
 .sd-reply{display:flex;flex-direction:column;align-items:flex-end;gap:8px;margin:0}
-.sd-reply:has(textarea:placeholder-shown) .sd-btn{display:none}
+.sd-reply:has(textarea:placeholder-shown) .btn{display:none}
 .sd-input{display:block;box-sizing:border-box;width:100%;min-height:32px;padding:6px 10px;border:1px solid var(--sd-line-2);border-radius:var(--sd-r);background:#fff;font:400 14px/1.45 var(--sans);color:var(--sd-ink);resize:none;overflow:hidden}
 .sd-input::placeholder{color:var(--sd-mute)}
 .sd-input:focus{outline:none;border-color:#9c998e;box-shadow:0 0 0 3px rgba(20,20,10,.06)}
@@ -3007,8 +3041,8 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .sd-count{display:inline-grid;place-items:center;min-width:18px;height:18px;margin-left:6px;padding:0 5px;border-radius:4px;background:var(--sd-hl-on);color:var(--sd-ink);font:600 11px/1 var(--sans)}
 /* The document page (DocPage): the same page read, commented on and written in. An outline
    (its Heading 1s), the paper, and on a draft the comments beside it. */
-.dp{position:relative;display:grid;grid-template-columns:180px minmax(0,760px);gap:40px;align-items:start}
-.dp.dp-comments{grid-template-columns:180px minmax(0,760px) minmax(260px,300px);gap:32px}
+.dp{position:relative;display:grid;grid-template-columns:232px minmax(0,760px);gap:40px;align-items:start}
+.dp.dp-comments{grid-template-columns:232px minmax(0,760px) minmax(260px,300px);gap:32px}
 .de-outline{position:sticky;top:16px;max-height:calc(100vh - 32px);overflow-y:auto;font-size:13px}
 .dp:has(.de-bar) .de-outline{padding-top:60px}
 .de-outline ol{margin:0;padding:0;list-style:none}
@@ -3016,6 +3050,8 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 /* A numbered heading's number (data-n, computed: doc-text.ts headingNumberer) is drawn, never text. */
 .de-outline [data-n]::before,.sd-toc [data-n]::before,.de-page>:is(h2,h3,h4,h5)[data-n]::before{content:attr(data-n);margin-right:6px;color:var(--sd-mute);font-weight:500;font-variant-numeric:tabular-nums}
 .de-page>:is(h2,h3,h4,h5)[data-n]::before{margin-right:8px}
+/* The outline's numbers sit in a fixed gutter, so titles line up past 9 ("10.") and wrapped lines hang under the title. */
+.de-outline [data-n]::before{flex:none;min-width:1.6em;margin-right:0}
 .de-outline button:hover,.root .de-outline a:hover{background:var(--sd-wash);color:var(--sd-ink)}
 .de-outline-empty{margin:0;color:var(--sd-mute);line-height:1.45}
 .de-outline-empty[hidden]{display:none}
@@ -3086,8 +3122,15 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .m .sd-toc ol{columns:1}
 .m .de-page>h2{font-size:18px}
 .m .sd-body{font-size:15.5px}
-.m .sd-rail{position:fixed;z-index:60;top:0;right:0;bottom:0;width:min(420px,100%);padding:16px;overflow-y:auto;background:#fff;border-left:1px solid var(--sd-line);box-shadow:-12px 0 32px rgba(0,0,0,.12);transform:translateX(105%);transition:transform .2s ease}
+.m .sd-rail{position:fixed;z-index:60;left:0;right:0;bottom:0;top:auto;width:auto;max-height:58vh;max-height:58dvh;gap:10px;padding:0 14px calc(14px + env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;background:#fff;border-top:1px solid var(--sd-line);border-radius:16px 16px 0 0;box-shadow:0 -12px 32px rgba(0,0,0,.14);transform:translateY(105%);transition:transform .22s ease}
+/* Phone: the comments are a bottom sheet; a passage scrolled to lands in the strip of document above it. */
+.m [data-sd-page] *{scroll-margin-bottom:58vh}
+.m .sd-rail-h{padding-top:12px;margin:0 -14px;padding-left:14px;padding-right:8px}
+.m .sd-rail-h::before{content:"";position:absolute;top:5px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--sd-line-2)}
+.m .sd-rail-h::after{content:none}
+.m .sd-card{scroll-margin-top:56px}
 .m .sd-rail.open{transform:none}
+.m .sd-rail.open~.sd-rail-open{display:none!important}
 .m .sd-rail-h{background:#fff}
 .m .sd-work .sd-rail-open{display:inline-flex}
 @media print{
@@ -3362,8 +3405,137 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .fd-sheet .tl-row{flex-wrap:wrap;row-gap:0;padding-top:6px;padding-bottom:6px;min-height:0}
 .fd-sheet .tl-d{margin-left:auto}
 .fd-sheet .feed:not(:has(li)){display:none}
-.fd-sheet form.feed-contacted{margin-bottom:0}
-.fd-sh-acts{margin-top:var(--s3)}
 /* the drawer itself takes focus (tabindex=-1) when it opens: no ring around the whole drawer; its controls keep their :focus-visible rings */
 .ssheet:focus,[role="dialog"][tabindex="-1"]:focus{outline:none}
 .fd-sheet .tl-p{order:9;flex:1 1 100%;padding-left:34px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.45}
+
+/* Phone account menu: a full-width bottom sheet, like the document's comments sheet. */
+.mobile-account .acct-pop.sheet-pop{position:relative;width:100%;max-width:none;margin:0;border:0;border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:14px 0 calc(10px + env(safe-area-inset-bottom));box-shadow:0 -12px 32px rgba(0,0,0,.14)}
+.sheet-grab{position:absolute;top:6px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:var(--line-strong)}
+.mobile-account .ap-h{padding:12px 18px 16px}
+.mobile-account .ap-h .av{width:44px;height:44px;flex:none}
+.mobile-account .ap-who{min-width:0;flex:1}
+.mobile-account .ap-n{margin:0;font-weight:600;font-size:16px;color:var(--ink)}
+.mobile-account .ap-e{margin:2px 0 0;font-size:13.5px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mobile-account .ap-l{padding:6px 8px}
+.root .mobile-account .ap-l a,.root .mobile-account .ap-l button{display:flex;align-items:center;gap:12px;width:100%;height:48px;padding:0 12px;font-size:15.5px;color:var(--ink);background:none;border:0;text-align:left;cursor:pointer}
+.mobile-account .ap-l form{margin:0}
+
+/* Apply to teach (/teaching): a readable column, grouped, slimmer file drops. */
+.teach-apply{max-width:680px}
+.teach-apply .panel-b{padding:20px 24px 24px}
+.m .teach-apply .panel-b{padding:16px}
+.root .teach-apply .teach-intro{margin:0 0 24px;line-height:1.5;max-width:60ch}
+.teach-apply .form{gap:16px}
+.teach-apply .form>.sh-k{margin:0}
+.teach-apply .form>.teach-sec{margin-top:14px;padding-top:18px;border-top:1px solid var(--line)}
+.teach-apply .form>p.mute.small{margin-top:-8px}
+.root .teach-apply .fdrop .drop{flex-direction:row;justify-content:flex-start;padding:10px 12px;min-height:0;text-align:left}
+.root .teach-apply .fdrop .drop p{margin:0}
+.teach-apply .fdrop .drop>svg{color:var(--mute)}
+
+/* StackSheet: a panel over a sheet, the sheet beneath peeking out at the left (Stripe-style). */
+.ov.ov-stack{background:rgba(0,26,16,.10);z-index:41;animation:stack-fade .18s ease-out}
+.ov-stack>.ssheet-stack{width:440px;box-shadow:-18px 0 44px rgba(0,26,16,.16),-1px 0 0 rgba(0,26,16,.06);animation:stack-in .24s cubic-bezier(.2,.8,.2,1)}
+.ov-side:has(~.ov-stack:not([hidden]))>.ssheet{transform:translateX(-56px) scale(.985);transform-origin:100% 50%;transition:transform .24s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+.ov-side>.ssheet{transition:transform .2s ease-out}
+@keyframes stack-in{from{transform:translateX(48px);opacity:.4}to{transform:none;opacity:1}}
+@keyframes stack-fade{from{background:transparent}}
+.stack-h{justify-content:space-between}
+.root .stack-back{display:inline-flex;align-items:center;gap:4px;margin-left:-6px;padding:6px 8px 6px 4px;border-radius:var(--r-control);font-size:14px;color:var(--soft);text-decoration:none;min-width:0}
+.stack-back span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stack-back:hover{background:#f4f2ec;color:var(--ink)}
+.stack-b>.stack-t{margin:0;font-size:20px}
+.ssheet-stack .tt-form,.ssheet-stack .child-form{margin:0;padding:0;border:0;background:none}
+.ssheet-stack .child-form-t{display:none}
+/* Header and footer fixed; only the form's fields scroll between them. */
+.ov-side .ssheet-stack>.stack-b{flex:1 1 auto;min-height:0;overflow:hidden;padding:0;gap:0}
+.stack-b>.stack-t{flex:none;padding:20px 24px 4px}
+.ssheet-stack .stack-b>form{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:0}
+.ssheet-stack .tt-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 24px 24px}
+.ssheet-stack .tt-acts{flex:none;margin:0;padding:14px 24px;border-top:1px solid var(--line);background:#fff}
+.m .stack-b>.stack-t{padding:16px 16px 4px}
+.m .ssheet-stack .tt-body{padding:12px 16px 16px}
+.m .ssheet-stack .tt-acts{padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+.m .ov-side:has(~.ov-stack:not([hidden]))>.ssheet{transform:scale(.96);transform-origin:50% 0;filter:brightness(.9)}
+.m .ov-stack>.ssheet-stack{width:100%;margin-top:14px;height:calc(100% - 14px) !important;border-radius:14px 14px 0 0;box-shadow:0 -8px 30px rgba(0,26,16,.18)}
+@media (prefers-reduced-motion:reduce){.ov.ov-stack,.ov-stack>.ssheet-stack{animation:none}.ov-side>.ssheet{transition:none}}
+
+/* Local dev's role switcher, a submenu in the account menu (dev/login.ts; never in production). */
+.ap-dev>summary{list-style:none;display:flex;height:36px;padding:0 10px;border-radius:8px;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;color:var(--mute);font-size:13px}
+.ap-dev>summary::-webkit-details-marker{display:none}
+.ap-dev>summary svg{transition:transform .14s ease}
+.ap-dev[open]>summary svg{transform:rotate(90deg)}
+.ap-dev>form{display:flex;flex-wrap:wrap;gap:4px;padding:2px 8px 8px}
+.root .ap-l .ap-dev>form button{display:inline-flex;align-items:center;width:auto;height:26px;padding:0 9px;border:1px solid var(--line);border-radius:999px;background:#fff;font:12px var(--mono);color:var(--soft);cursor:pointer}
+.ap-dev>form button:hover{border-color:var(--forest);color:var(--forest)}
+.ap-dev>summary:hover{background:#f4f2ec}
+.root .mobile-account .ap-dev>summary{height:48px;padding:0 12px;font-size:14px}
+
+/* Calendar: tour requests still needing a time, one quiet line above the month. */
+.root .cal-ask{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;margin:0 0 20px;padding:10px 14px;border:1px solid #ecd8bd;border-radius:var(--r-md);background:var(--gold-tint);font-size:14px;color:var(--gold-ink)}
+.cal-ask-dot{width:7px;height:7px;border-radius:50%;background:var(--gold);align-self:center;margin-right:2px}
+.root .cal-ask a{color:var(--gold-ink);font-weight:600;text-underline-offset:3px}
+
+/* Calendar agenda (This month) and the day sheet (?day=): a day's block, one line per item or run of slots. */
+.root .ev-agenda>li{display:flex;align-items:flex-start;gap:16px;padding:12px 16px}
+.ev-agenda .ev-date{margin-top:2px}
+.ev-lines{flex:1;min-width:0;display:flex;flex-direction:column}
+.root .ev-list a.ev-line,.root a.ev-line{display:grid;grid-template-columns:150px minmax(0,1fr) auto;align-items:baseline;gap:12px;padding:6px 8px;margin:0 -8px;border-radius:var(--r-control);color:var(--ink);text-decoration:none;font-size:14px}
+.root a.ev-line:hover{background:#f4f2ec}
+.ev-time{color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ev-name{display:flex;align-items:baseline;gap:8px;min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-name>i{flex:none;width:8px;height:8px;border-radius:2px;align-self:center}
+.ev-x{font-weight:400;font-size:13px;color:var(--mute)}
+.ev-sign{font-size:13px;color:var(--mute);white-space:nowrap}
+.ev-sign.on{color:var(--forest-dark);font-weight:500}
+.ev-day-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.m .root .ev-agenda>li,.m .ev-agenda>li{gap:12px;padding:12px}
+.root .m a.ev-line,.m .ev-list a.ev-line,.m a.ev-line{grid-template-columns:minmax(0,1fr) auto;gap:2px 10px}
+.m .ev-time{grid-row:2;grid-column:1;font-size:13px}
+
+/* Loading another page (skeletons.ts showDestinationSkeleton): the destination's shape, laid out like a page. */
+.portal-loading>.ahead.sk-keep,.portal-loading>.atabs.sk-keep{visibility:visible}
+.portal-loading>.sk-page{position:absolute;inset:0;min-height:160px;overflow:hidden;background:var(--bg)}
+.portal-loading .sk-page .skeleton-shape{position:relative;flex:none}
+.sk-band{height:var(--band);box-sizing:border-box;display:flex;align-items:center;padding:0 var(--gut);border-bottom:1px solid var(--line);margin-bottom:var(--s5)}
+.sk-title{margin:0;font-family:var(--display);font-weight:300;font-size:var(--t-h1, 30px);line-height:1.1;letter-spacing:-.01em;color:var(--ink)}
+.sk-body{padding:0 var(--gut);display:flex;flex-direction:column;gap:16px}
+.sk-page:not(:has(.sk-band)) .sk-body{padding-top:var(--s5)}
+.sk-tools{display:flex;align-items:center;gap:10px}
+.sk-tools .grow{flex:1}
+.sk-panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:18px 20px;display:flex;flex-direction:column}
+.sk-rows{padding:0}
+.sk-rows>div{display:grid;grid-template-columns:2fr 1fr .6fr;align-items:center;gap:24px;height:56px;padding:0 20px;border-top:1px solid var(--line)}
+.sk-rows>div:first-child{border-top:0;height:44px;background:#faf9f5;border-radius:var(--r-md) var(--r-md) 0 0}
+.sk-cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:0}
+.sk-cal>div{height:96px;padding:10px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);box-sizing:border-box}
+.sk-cal>div:nth-child(7n){border-right:0}
+.sk-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.sk-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.sk-detail{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.sk-kv{display:grid;grid-template-columns:100px minmax(0,1fr);gap:16px;align-items:center;margin-top:16px}
+.sk-doc{display:grid;grid-template-columns:200px minmax(0,680px);gap:40px}
+.sk-outline,.sk-text{display:flex;flex-direction:column;gap:12px}
+.sk-text{gap:10px}
+.sk-form{max-width:640px;gap:20px}
+.sk-field{display:flex;flex-direction:column;gap:8px}
+/* Sheet loading: read sheets as rows, form sheets as fields. */
+.sk-sheet{display:flex;flex-direction:column;gap:12px;background:none}
+.sk-sheet .skeleton-shape{flex:none}
+.sk-sheet .sk-kv{margin-top:4px}
+.sk-node{display:flex;gap:12px;align-items:flex-start}
+.sk-node>div{flex:1;display:flex;flex-direction:column}
+.m .sk-band{height:auto;min-height:60px;padding:var(--s3) var(--s4);margin-bottom:var(--s4)}
+.m .sk-title{font-size:24px}
+.m .sk-body{padding:0 var(--s4)}
+.m .sk-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+.m .sk-two,.m .sk-detail,.m .sk-doc{grid-template-columns:minmax(0,1fr)}
+.m .sk-outline{display:none}
+.m .sk-cal>div{height:64px}
+.m .sk-rows>div{grid-template-columns:2fr 1fr}
+.m .sk-rows>div>:nth-child(3){display:none}
+.ssheet[aria-busy] .sh-h>.skeleton-shape{flex:none}
+.m .sk-tools{overflow:hidden}
+.m .sk-tools>.skeleton-shape:not(:first-child){display:none}
+.m .sk-tools>.skeleton-shape:first-child{max-width:100%}

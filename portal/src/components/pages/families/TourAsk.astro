@@ -1,0 +1,26 @@
+---
+import { formatChicago, type OpenTourRequest } from '@tca/school';
+/**
+ * What the family asked for when they requested a tour time (/tour, Request a different time):
+ * the days and time of day, not before, who is coming and their note. Flat label/value lines
+ * under the Status timeline's "Tour requested" (NextStepCard's slot), on the sheet's surface.
+ */
+interface Props { request: OpenTourRequest }
+const { request } = Astro.props;
+const DAYS: Record<string, string> = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday' };
+const picked = [request.days.map((day) => DAYS[day] ?? day).join(', '), request.dayParts.join(', ')].filter(Boolean).join(' · ');
+// Older requests (and a typed time) only have the composed text.
+const when = picked || request.otherTime;
+const day = (date: string) => formatChicago(`${date}T17:00:00Z`, false);
+const rows = [
+	when && ['When', when],
+	request.earliest && ['Not before', day(request.earliest)],
+	['Coming', `${request.headCount} ${request.headCount === 1 ? 'person' : 'people'}`],
+	request.grades.length > 0 && ['Grades', request.grades.join(', ')],
+	request.note && ['Note', `“${request.note}”`],
+	request.createdAt && ['Asked', formatChicago(request.createdAt, false)],
+].filter(Boolean) as [string, string][];
+// A time staff proposed with nothing asked first: nothing to show.
+const asked = !!(when || request.note);
+---
+{asked && <dl class="ns-ask" aria-label="Tour request">{rows.map(([label, value]) => <div><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}

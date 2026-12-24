@@ -25,6 +25,8 @@ interface Props {
 	versionId: string;
 	csrf: string;
 	threads: DocThread[];
+	/** Every thread's passage, shown or not (resolved ones too): the editor follows them all through edits and saves where they went. */
+	anchors?: { id: string; quote: string; occurrence: number | null; done: boolean }[];
 	filter: 'open' | 'resolved' | 'all';
 	counts: { open: number; resolved: number };
 	href: (extra?: Record<string, string>) => string;
@@ -34,7 +36,7 @@ interface Props {
 	me?: string;
 	admin?: boolean;
 }
-const { title, body, editable, commenting, versionId, csrf, threads, filter, counts, href, active, focus, me = '', admin = false } = Astro.props;
+const { title, body, editable, commenting, versionId, csrf, threads, anchors = [], filter, counts, href, active, focus, me = '', admin = false } = Astro.props;
 const html = renderDocHtml(body);
 const headings = docHeadings(body);
 const icon = (d: string) => `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -49,6 +51,7 @@ const ICONS = {
 <div class:list={['dp', commenting && 'dp-comments']} data-dp
 	data-sd-root={commenting ? '' : undefined} data-sd-active={active || undefined} data-sd-focus={focus || undefined}
 	data-de-root={editable ? '' : undefined} data-de-version={editable ? versionId : undefined} data-de-rev={editable ? docRevision(body) : undefined} data-de-csrf={editable ? csrf : undefined}>
+	{commenting && <script is:inline type="application/json" data-sd-anchors set:html={JSON.stringify(anchors).replace(/</g, '\\u003c')} />}
 	<nav class="de-outline" aria-label="Outline">
 		<ol data-de-outline>{headings.map((heading) => <li><a href={`#s-${heading.slug}`} data-sd-jump={heading.slug} data-n={heading.number || undefined}>{heading.title}</a></li>)}</ol>
 		<p class="de-outline-empty" data-de-outline-empty hidden={headings.length > 0}>{editable ? 'Headings you add appear here.' : 'Nothing written yet.'}</p>
@@ -98,8 +101,8 @@ const ICONS = {
 	{editable && (
 		<div class="de-link" data-de-link hidden>
 			<input class="sd-input" type="url" placeholder="Paste a link" aria-label="Link address" data-de-link-url />
-			<button type="button" class="sd-btn sd-primary" data-de-link-apply>Apply</button>
-			<button type="button" class="sd-btn" data-de-link-remove>Remove</button>
+			<button type="button" class="btn btn-s btn-sm" data-de-link-remove>Remove</button>
+			<button type="button" class="btn btn-p btn-sm" data-de-link-apply>Apply</button>
 		</div>
 	)}
 	{editable && (

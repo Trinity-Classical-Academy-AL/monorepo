@@ -41,12 +41,13 @@ const mayDelete = (item: DocComment) => canDeleteDocComment(item, me, admin);
 ---
 <aside class="sd-rail" data-sd-rail aria-label="Comments">
 	<div class="sd-rail-h">
-		<span class="sd-rail-t" data-sd-step-n>Comments</span>
+		{/* The open count shows from the first paint (the cards may be far down the page); "2 of 30" replaces both while stepping. */}
+		<span class="sd-rail-t" data-sd-step-n>Comments</span>{counts.open > 0 && <span class="sd-count" data-sd-total title={`${counts.open} open`}>{counts.open}</span>}
 		{counts.open > 0 && <>
 			<button type="button" class="sd-act sd-ic" data-sd-step="-1" aria-label="Previous open comment" title="Previous">↑</button>
 			<button type="button" class="sd-act sd-ic" data-sd-step="1" aria-label="Next open comment" title="Next">↓</button>
 		</>}
-		{(counts.resolved > 0 || filter !== 'open') && <a class="sd-act sd-shown" href={filter === 'open' ? href({ filter: 'all' }) : href()}>{filter === 'open' ? `Show ${counts.resolved} resolved` : 'Hide resolved'}</a>}
+		{(counts.resolved > 0 || filter !== 'open') && <a class="sd-act sd-shown" href={filter === 'open' ? href({ filter: 'all' }) : href()} title={filter === 'open' ? `Show ${counts.resolved} resolved` : undefined}>{filter === 'open' ? `${counts.resolved} resolved` : 'Hide resolved'}</a>}
 		<button type="button" class="sd-act sd-ic sd-x" data-sd-rail-close aria-label="Hide comments" title="Hide comments">×</button>
 	</div>
 	{threads.length === 0 && <p class="sd-none">Select text in the document to comment.</p>}
@@ -56,7 +57,7 @@ const mayDelete = (item: DocComment) => canDeleteDocComment(item, me, admin);
 			<input type="hidden" name="quote" data-sd-f="quote" /><input type="hidden" name="occurrence" data-sd-f="occurrence" />
 			<p class="sd-q" data-sd-f="preview"></p>
 			<textarea class="sd-input" name="body" rows="2" placeholder="Add a comment" aria-label="Comment" required data-sd-grow></textarea>
-			<div class="sd-btns"><button type="button" class="sd-btn" data-sd-cancel>Cancel</button><button class="sd-btn sd-primary" data-busy="Saving…">Comment</button></div>
+			<div class="sd-btns"><button type="button" class="btn btn-s btn-sm" data-sd-cancel>Cancel</button><button class="btn btn-p btn-sm" data-busy="Saving…">Comment</button></div>
 		</form>
 		{threads.map((thread) => (
 			<article class:list={['sd-card', thread.status === 'resolved' && 'done', !thread.anchored && 'loose']} id={`t-${thread.id}`} data-sd-thread={thread.id} data-sd-quote={thread.quote} data-sd-occ={thread.quoteOccurrence ?? ''} data-sd-status={thread.status} data-sd-heading={thread.anchorHeading || undefined}>
@@ -92,14 +93,14 @@ const mayDelete = (item: DocComment) => canDeleteDocComment(item, me, admin);
 							<form method="post" class="sd-edit" data-sd-editform hidden>
 								{hidden({ action: 'edit-comment', id: item.id, back }).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
 								<textarea class="sd-input" name="body" rows="2" maxlength="5000" aria-label={index === 0 ? 'Edit comment' : 'Edit reply'} required data-sd-grow>{item.body}</textarea>
-								<div class="sd-btns"><button type="button" class="sd-btn" data-sd-edit-cancel>Cancel</button><button class="sd-btn sd-primary" data-busy="Saving…">Save</button></div>
+								<div class="sd-btns"><button type="button" class="btn btn-s btn-sm" data-sd-edit-cancel>Cancel</button><button class="btn btn-p btn-sm" data-busy="Saving…">Save</button></div>
 							</form>
 						)}
 						{mayDelete(item) && (
 							<form method="post" class="sd-del" data-sd-delform hidden>
 								{hidden({ action: 'delete-comment', id: item.id, back }).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
 								<span>{index === 0 && thread.replies.length ? `Delete this comment and its ${thread.replies.length === 1 ? 'reply' : `${thread.replies.length} replies`}?` : index === 0 ? 'Delete this comment?' : 'Delete this reply?'}</span>
-								<div class="sd-btns"><button type="button" class="sd-btn" data-sd-del-cancel>Cancel</button><button class="sd-btn sd-danger" data-busy="Deleting…">Delete</button></div>
+								<div class="sd-btns"><button type="button" class="btn btn-s btn-sm" data-sd-del-cancel>Cancel</button><button class="btn btn-danger btn-sm" data-busy="Deleting…">Delete</button></div>
 							</form>
 						)}
 					</div>
@@ -107,7 +108,7 @@ const mayDelete = (item: DocComment) => canDeleteDocComment(item, me, admin);
 				<form method="post" class="sd-on sd-reply">
 					{hidden({ action: 'comment', parent: thread.id }).map(([name, value]) => <input type="hidden" name={name} value={value} />)}
 					<textarea class="sd-input" name="body" rows="1" placeholder="Reply" aria-label={`Reply to ${who(thread)}`} required data-sd-grow></textarea>
-					<button class="sd-btn sd-primary" data-busy="Sending…">Reply</button>
+					<button class="btn btn-p btn-sm" data-busy="Sending…">Reply</button>
 				</form>
 			</article>
 		))}

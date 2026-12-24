@@ -131,11 +131,13 @@ try {
  await localInput.fill('');assert.equal(await guardian.page.locator('[data-search-row]:visible').count(),allRows);
  assert.equal(localRequests,0);await guardian.context.close();
  // Server search retains named select and tab filters as well as the input node.
- // Tour bookings are in Calendar → RSVPs now, filtered by Show and Type.
- await goto('/admin/calendar/rsvps?show=past&kind=booking&q=before');
+ // The RSVPs list and its search are gone: families with a tour booked are found on Families (Status: Tour booked),
+ // which searches on the server once the URL has a query.
+ await goto('/admin/families?tab=prospects&status=tour&activity=all&q=before');
  const bookingSearch=visible('form.tools input[name=q]');await bookingSearch.fill('Ada');
  await page.waitForURL(url=>url.searchParams.get('q')==='Ada');await page.waitForLoadState('networkidle');
- const filteredURL=new URL(page.url());assert.equal(filteredURL.searchParams.get('show'),'past');assert.equal(filteredURL.searchParams.get('kind'),'booking');
+ const filteredURL=new URL(page.url());assert.equal(filteredURL.pathname,'/admin/families');
+ assert.equal(filteredURL.searchParams.get('tab'),'prospects');assert.equal(filteredURL.searchParams.get('status'),'tour');assert.equal(filteredURL.searchParams.get('activity'),'all');
  assert.equal(await bookingSearch.evaluate(el=>el===document.activeElement),true);
  // Confirmed delete snapshots both the sheet and list row and rolls back HTTP failures.
  await goto(`/admin/documents?doc=${seed.publicDoc}`);await visible('a.btn-gd').click();

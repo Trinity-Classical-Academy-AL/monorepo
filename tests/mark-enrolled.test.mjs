@@ -228,21 +228,28 @@ test('mark enrolled: wired into the Families sheet and family page with CSRF and
 	assert.match(read('portal/src/lib/pages/family.ts'), /'mark-enrolled': async/);
 	assert.doesNotMatch(read('portal/src/lib/pages/family.ts'), /grantRoles/, 'the roles-only enroll is gone');
 	assert.match(read('portal/src/middleware.ts'), /path\.startsWith\('\/admin'\) && !adminSession/);
+	// The family page keeps its Mark as enrolled sheet; the Families sheet enrolls a child from its one child form (Status: Enrolled).
 	const sheet = read('portal/src/components/pages/families/EnrollSheet.astro');
 	assert.match(sheet, /name="csrf"/);
 	assert.match(sheet, /No email is sent to the family\./);
-	assert.match(read('portal/src/components/pages/families/FamilySheet.astro'), /Mark as enrolled/);
+	assert.match(families, /'enroll-child': async/);
+	assert.match(families, /export async function enrollChildFrom[\s\S]*?markFamilyEnrolled\(/);
+	const form = read('portal/src/components/pages/families/ChildForm.astro');
+	assert.match(form, /No email is sent to the family\./);
+	assert.match(read('portal/src/components/pages/families/ChildFields.astro'), /name="action" value="enroll-child"/);
+	assert.match(read('portal/src/components/pages/families/FamilySheet.astro'), /<ChildForm [^>]*enrolled=\{childEnrolling\}/);
 });
 
-test('no "Already a family" badge in the UI; Stage shows once (the header badge), Mark as enrolled stays', async () => {
+test('no "Already a family" badge in the UI; enrolling is a child’s Status on the Children row', async () => {
 	const { readFileSync } = await import('node:fs');
 	const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 	for (const path of ['portal/src/components/pages/families/FamilySheet.astro', 'portal/src/components/pages/families/FamilyTable.astro', 'portal/src/pages/admin/applications.astro', 'portal/src/pages/admin/families/[id].astro']) {
 		assert.doesNotMatch(read(path), /Already a family/i, path);
 	}
 	const sheet = read('portal/src/components/pages/families/FamilySheet.astro');
-	assert.doesNotMatch(sheet, /<dt>Stage<\/dt>/, 'the header badge is the stage');
-	assert.match(sheet, /const offerEnroll = canEnroll && /);
-	assert.match(sheet, /offerEnroll && <p [^>]*><a [^>]*>Mark as enrolled<\/a>/);
+	// Enrolling is per child: a Status on the Children row's child form, no separate Enroll children link.
+	assert.doesNotMatch(sheet, />Enroll children<\/a>/);
+	// Mark as enrolled (?enroll=1) opens the same child form, stacked over the family's sheet.
+	assert.match(sheet, /<StackSheet[^>]*enroll: '1'/);
 	assert.match(read('portal/public/css/portal.css'), /\.kv dd\.kv-flow\{[^}]*flex-wrap:wrap/);
 });

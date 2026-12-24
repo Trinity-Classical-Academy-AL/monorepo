@@ -8,7 +8,7 @@ import {
 	removeStudent, saveHouseholdName, saveStudent, getTourRequest, enrollmentDraft, prospectChildYears,
 } from '@tca/school';
 import { TOUR_REQUEST_TOASTS, newTour, tourRequestActions } from './tour-request.ts';
-import { buildDirectory, contactedActions, familyFeed, noteChangeActions, interviewDates, markEnrolledFrom, nextStepActions, removeProspectChildFrom, saveProspectChildFrom, childDraftFrom, childSheetView, type ChildDraft } from './families.ts';
+import { buildDirectory, contactedActions, familyFeed, noteChangeActions, interviewDates, markEnrolledFrom, openTourAsk, nextStepActions, removeProspectChildFrom, saveProspectChildFrom, childDraftFrom, childSheetView, type ChildDraft } from './families.ts';
 import { canProposeTour, milestone, nextStep } from '../next-step.ts';
 
 /**
@@ -98,6 +98,8 @@ export async function loadFamily(Astro: AstroGlobal, family: NonNullable<AstroGl
 	const tourId = Astro.url.searchParams.get('tour') === '1' ? directory?.account?.tourId : null;
 	const tourRequest = tourId ? await getTourRequest(tourId)
 		: Astro.url.searchParams.get('tour') === '1' && directory && canProposeTour(directory) ? await newTour(directory) : null;
+	// What the family asked for, under "Tour requested" in the Status timeline.
+	const askedTour = tourRequest ? null : await openTourAsk(directory);
 
 	const grades = ['K', '1', '2', '3', '4', '5', '6', '7', '8'];
 	const sheet = Astro.url.searchParams.get('sheet');
@@ -115,7 +117,7 @@ export async function loadFamily(Astro: AstroGlobal, family: NonNullable<AstroGl
 	});
 	return {
 		subject, householdName, displayName: householdName || subject.name || subject.email, self, csrf, error: actionResult.error, by, students, emails, guardians, kids, tours, requests, directory, focus, feed, step, status, activity,
-		grades, sheet, editing, editFirst, editRest, toast, childSheet, childFailed, tourRequest, tourDraft,
+		grades, sheet, editing, editFirst, editRest, toast, childSheet, childFailed, tourRequest, askedTour, tourDraft,
 		// Mark as enrolled: rendered hidden for any prospective family, so ?enroll=1 opens at once.
 		enrollDraft: subject.roles.includes('guardian') ? null : await enrollmentDraft(subject.id),
 		enrolling: Astro.url.searchParams.get('enroll') === '1',
