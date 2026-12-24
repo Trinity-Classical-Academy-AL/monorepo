@@ -243,6 +243,93 @@ try {
    await db()`delete from families where id = any(${ids}::uuid[])`;
   }
  }
+ // A family with a booked tour that also asked for another time: the Calendar's note opens that request, not the booked tour.
+ // A time the server refuses says so inside the tour form, with what was typed still there.
+ {
+  const both={id:randomUUID(),email:`both-${Date.now()}@example.com`,name:'Bea Both-E2E'}, slotId=randomUUID(), bookedHold=randomUUID(), ask=randomUUID();
+  await db()`insert into families (id, name, email, phone, password_hash, roles) values (${both.id}, ${both.name}, ${both.email}, '', '', ${['prospect']})`;
+  await db()`insert into family_emails (id, family_id, email, is_primary, roles) values (${randomUUID()}, ${both.id}, ${both.email}, true, ${[]})`;
+  await db()`insert into tour_slots (id, slot_date, start_time, end_time, capacity, capacity_unit, slot_type, published) values (${slotId}, '2029-04-10', '09:00', '10:00', 1, 'families', 'private_tour', false)`;
+  await db()`insert into tour_holds (id, family_id, slot_id, kind, status, family_name, email, head_count) values (${bookedHold}, ${both.id}, ${slotId}, 'slot', 'confirmed', ${both.name}, ${both.email}, 2)`;
+  await db()`insert into tour_holds (id, family_id, kind, status, family_name, email, other_time, head_count) values (${ask}, ${both.id}, 'other', 'new', ${both.name}, ${both.email}, 'Thu · Afternoon', 2)`;
+  const context=await browser.newContext({viewport:{width:1440,height:1000}});
+  try {
+   await context.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
+   await context.addCookies([{name:'tca_family_session',value:seed.cookies.office,url:base}]);
+   const page=await context.newPage(); page.setDefaultTimeout(10000);
+   const family=page.locator('.fd-sheet:visible'), stack=page.locator('.ssheet-stack:visible'), alerts=page.locator('.alert-err:visible');
+   const asks=page.locator('.cal-ask:visible').getByRole('link',{name:both.name,exact:true});
+   const past='Fix 1 fields to save.';
+   // The refused form: the error once, in the stacked form; what was typed kept.
+   const refused=async(message)=>{
+    await stack.locator('.tt-form .alert-err').getByText(past,{exact:false}).waitFor();
+    assert.equal(await alerts.count(),1,'the error shows only in the tour form');
+    assert.equal(await stack.locator('[name=date]').inputValue(),'2020-01-02');
+    assert.equal(await stack.locator('[name=start]').inputValue(),'11:15');
+    assert.equal(await stack.locator('[name=message]').inputValue(),message);
+   };
+   const type=async(date,message)=>{
+    await stack.locator('[name=date]').fill(date); await stack.locator('[name=start]').fill('11:15'); await stack.locator('[name=end]').fill('12:00');
+    await stack.locator('[name=message]').fill(message);
+   };
+   await page.goto(`${base}/admin/calendar`,{waitUntil:'networkidle'});
+   await asks.click();
+   await page.waitForURL(url=>url.pathname==='/admin/families'&&url.searchParams.get('family')===both.id);
+   await stack.getByRole('heading',{name:'Propose a tour time',exact:true}).waitFor();
+   assert.equal(await stack.locator('.tt-form [name=id]').inputValue(),ask,'the open request, not the booked tour');
+   await stack.getByText('They asked for Thu · Afternoon',{exact:false}).waitFor();
+   await stack.getByRole('button',{name:'Decline',exact:true}).waitFor();
+   await type('2020-01-02','For the request');
+   await stack.getByRole('button',{name:'Propose time',exact:true}).click();
+   await refused('For the request');
+   assert.equal(await stack.locator('.tt-form [name=id]').inputValue(),ask,'still the request');
+   // Escape returns to the family's sheet, with no error left on it. Its own Change time is the booked tour.
+   await page.keyboard.press('Escape');
+   await page.waitForURL(url=>!url.searchParams.has('tour')&&url.searchParams.get('family')===both.id);
+   await stack.waitFor({state:'hidden'});
+   assert.equal(await alerts.count(),0);
+   await family.locator('.next-step').getByRole('link',{name:'Change time',exact:true}).click();
+   await stack.getByRole('heading',{name:'Change the tour',exact:true}).waitFor();
+   assert.equal(await stack.locator('.tt-form [name=id]').inputValue(),bookedHold);
+   // Refused as a proposal, the booked tour's checkbox stays off, so sending again still proposes.
+   await stack.getByLabel('Keep it booked: move it now',{exact:true}).uncheck();
+   await type('2020-01-02','For the booked tour');
+   await stack.getByRole('button',{name:'Propose new time',exact:true}).click();
+   await refused('For the booked tour');
+   assert.equal(await stack.getByLabel('Keep it booked: move it now',{exact:true}).isChecked(),false,'their choice is kept');
+   // The full family page keeps the error in its tour sheet too.
+   await page.goto(`${base}/admin/families/${both.id}?tour=1`,{waitUntil:'networkidle'});
+   const tourSheet=page.locator('.ssheet:visible');
+   await tourSheet.locator('[name=date]').fill('2020-01-02');
+   await tourSheet.getByRole('button',{name:'Move tour',exact:true}).click();
+   await tourSheet.locator('.alert-err').getByText(past,{exact:false}).waitFor();
+   assert.equal(await alerts.count(),1);
+   // Answered from the Calendar, the request leaves the note; the booked tour is untouched.
+   await page.goto(`${base}/admin/calendar`,{waitUntil:'networkidle'});
+   await asks.click();
+   await stack.getByRole('heading',{name:'Propose a tour time',exact:true}).waitFor();
+   await type('2029-04-12','');
+   await stack.getByRole('button',{name:'Propose time',exact:true}).click();
+   await page.getByText('Time proposed. They were emailed it to accept.',{exact:true}).waitFor();
+   const holds=await db()`select h.id, h.status, coalesce(s.slot_date, h.proposed_date)::text as date from tour_holds h left join tour_slots s on s.id=h.slot_id where h.family_id=${both.id}`;
+   assert.deepEqual(Object.fromEntries(holds.map(row=>[row.id,[row.status,row.date]])),{[bookedHold]:['confirmed','2029-04-10'],[ask]:['proposed','2029-04-12']});
+   await page.goto(`${base}/admin/calendar`,{waitUntil:'networkidle'});
+   assert.equal(await page.locator('.cal-ask').getByRole('link',{name:both.name}).count(),0,'no longer listed');
+   // A refused child still says so in the child form alone.
+   await page.goto(`${base}/admin/families?family=${both.id}&child=new`,{waitUntil:'networkidle'});
+   await stack.locator('.child-form').evaluate(form=>{form.noValidate=true;form.querySelectorAll('[required]').forEach(input=>input.removeAttribute('required'));});
+   await stack.locator('.child-form button.btn-p').click();
+   await stack.locator('.child-form .alert-err').waitFor();
+   assert.equal(await alerts.count(),1);
+   console.log('booked tour and open request: Calendar opens the request, errors stay in the form checks passed');
+  } finally {
+   await context.close();
+   await db()`delete from tour_holds where family_id=${both.id}`;
+   await db()`delete from tour_slots where id=${slotId}`;
+   await db()`delete from family_emails where family_id=${both.id}`;
+   await db()`delete from families where id=${both.id}`;
+  }
+ }
  // A family already at the school sits in Prospects (the Vaughans' case): Mark as enrolled from their sheet opens the child form over it,
  // set to Enrolled on their first child; saving enrolls that child and moves the family to Enrolled, no email.
  {

@@ -176,17 +176,21 @@ try {
 	const asks = page.locator('.cal-ask:visible');
 	await asks.getByText(/tour requests? needs? a time:/).waitFor();
 	await capture(page, 'admin-requests');
-	await asks.locator(`a[href="/admin/families?family=${seed.pat.id}&tour=1"]`).first().click();
+	// Each opens its own request, though this family also booked a tour above.
+	const ask = asks.locator(`a[href="/admin/families?family=${seed.pat.id}&tour=${otherRequestId}"]`).first();
+	await ask.click();
 	await page.waitForURL(url => url.pathname === '/admin/families' && url.searchParams.get('family') === seed.pat.id);
 	const tourForm = page.locator('.ssheet-stack:visible .tt-form');
-	// The sheet edits the family's current tour: the one they booked above, ahead of their open requests.
+	await tourForm.getByText(/^They asked for Wednesday/).waitFor();
+	assert.equal(await tourForm.locator('[name=id]').inputValue(), otherRequestId);
+	// The family's own tour link (?tour=1) edits their current tour: the one they booked, ahead of their open requests.
+	await page.goto(`${base}/admin/families?family=${seed.pat.id}&tour=1`, { waitUntil: 'networkidle' });
 	await tourForm.locator('.tt-now').getByText(/^Booked for /).waitFor();
 	const [booking] = await db()`select id from tour_holds where slot_id = ${bookedId} and family_id = ${seed.pat.id}`;
 	assert.equal(await tourForm.locator('[name=id]').inputValue(), booking.id);
 	// Without a booking it answers their newest open request: the one sent from /tour above.
 	await db()`delete from tour_holds where id = ${booking.id}`;
-	await page.goto(base + '/admin/tours?tab=requests', { waitUntil: 'networkidle' });
-	await asks.locator(`a[href="/admin/families?family=${seed.pat.id}&tour=1"]`).first().click();
+	await page.goto(`${base}/admin/families?family=${seed.pat.id}&tour=1`, { waitUntil: 'networkidle' });
 	await tourForm.getByText(/^They asked for Wednesday/).waitFor();
 	assert.equal(await tourForm.locator('[name=id]').inputValue(), otherRequestId);
 	await tourForm.getByRole('button', { name: 'Propose time', exact: true }).waitFor();

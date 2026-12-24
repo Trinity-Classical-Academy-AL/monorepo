@@ -46,7 +46,7 @@ const sorts = [['', 'Default order'], ['-last-activity', 'Newest activity'], ['l
 		{!limited && <Fragment slot="actions"><a class="btn btn-s btn-sm" href={exportHref}>Export CSV</a></Fragment>}
 	</PageHeader>
 	{toast && <Toast>{toast}</Toast>}
-	{page.error && <p class="alert alert-err" role="alert">{page.error}</p>}
+	{page.error && !page.selected && <p class="alert alert-err" role="alert">{page.error}</p>}
 	<form class="tools" method="get" data-local-search={!q ? true : undefined}>
 		{tab !== 'all' && <input type="hidden" name="tab" value={tab} />}
 		{['status', 'activity'].map((key) => Astro.url.searchParams.get(key) && <input type="hidden" name={key} value={Astro.url.searchParams.get(key)} />)}

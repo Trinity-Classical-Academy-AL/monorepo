@@ -242,6 +242,13 @@ test('tour sheet: admins move or cancel a booked tour; families are turned away'
  assert.ok([...view.doc.querySelectorAll('.ssheet-stack button .tt-if-book')].some(label=>label.textContent.trim()==='Move tour'));
  assert.match(view.doc.querySelector(`form[id="tour-side-${hold}"][data-confirm]`).getAttribute('data-confirm'),/No email is sent/);
  await rejected(c,path,{action:'tour-cancel',id:hold});
+ // A refused time (no script): the error is in the stacked tour form only, not on the sheet or list beneath, with what was typed.
+ const refused=await rejected(c,path,{csrf:view.csrf,action:'tour-reply',id:hold,booked:'1',mode:'proposed',date:'2020-01-02',start:'10:00',end:'11:00',message:'Kept'},'Fix 1 fields to save.');
+ assert.ok(refused.doc.querySelector('.ssheet-stack .tt-form .alert-err'));
+ assert.ok([...refused.doc.querySelectorAll('.alert-err')].every(node=>node.closest('.ssheet-stack .tt-form')),'only in the tour form');
+ assert.equal(refused.doc.querySelector('.tt-form textarea[name="message"]').textContent,'Kept');
+ assert.equal(refused.doc.querySelector('.tt-form input[name="date"]').getAttribute('value'),'2020-01-02');
+ assert.equal(refused.doc.querySelector('.tt-form input[type="checkbox"]').hasAttribute('checked'),false,'still a proposal');
  await redirect(c,path,{csrf:view.csrf,action:'tour-reply',id:hold,booked:'1',mode:'confirmed',date:'2028-06-08',start:'10:00',end:'11:00',message:''},`/admin/families?family=${family.id}&tour-sent=moved`,'Tour moved. They were emailed the new time.');
  assert.deepEqual({...await statusOf()},{kind:'slot',status:'confirmed',date:'2028-06-08',start_time:'10:00'});
  assert.equal((await db()`select id from tour_slots where id=${slot}`).length,0,'the old private time is removed');

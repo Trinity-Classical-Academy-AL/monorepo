@@ -94,6 +94,13 @@ export function searchURL(form: HTMLFormElement, location: string): URL {
 
 /** Retain the typed draft while applying the server's field-specific validation. */
 export function applyValidation(form: HTMLFormElement, doc: Document) {
+	// A form with a place for its error (data-form-error) shows the server's there, as a full page load would.
+	const slot = form.querySelector('[data-form-error]');
+	if (slot) {
+		const alert = form.ownerDocument.createElement('p');
+		alert.className = 'alert alert-err'; alert.setAttribute('role', 'alert'); alert.textContent = responseError(doc);
+		slot.replaceChildren(alert);
+	}
 	const key = (form: HTMLFormElement, name: string) => form.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.value || '';
 	const incoming = Array.from(doc.querySelectorAll<HTMLFormElement>('form')).find(candidate => key(candidate, 'action') === key(form, 'action') && key(candidate, 'id') === key(form, 'id'));
 	if (!incoming) return;

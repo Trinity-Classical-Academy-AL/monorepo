@@ -459,9 +459,12 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 	const feed = selected ? await familyFeed(selected, viewer) : [];
 	// "Propose a time" / "Change time" on the family's next step opens their tour request in place of the sheet.
 	// A family with no tour gets a new one (Propose a tour time).
-	const tourId = params.get('tour') === '1' ? selected?.account?.tourId : null;
-	const tourRequest = tourId ? await getTourRequest(tourId)
-		: params.get('tour') === '1' && selected && canProposeTour(selected) ? await newTour(selected) : null;
+	// ?tour=<id> (the Calendar's requests that need a time) opens that one, if it's theirs, even with a booked tour too.
+	const tourParam = params.get('tour') ?? '';
+	const tourId = tourParam === '1' ? selected?.account?.tourId : selected?.account ? tourParam : null;
+	const foundTour = tourId ? await getTourRequest(tourId) : null;
+	const tourRequest = tourId ? (foundTour?.familyId === selected?.account?.id ? foundTour : null)
+		: tourParam === '1' && selected && canProposeTour(selected) ? await newTour(selected) : null;
 	// What the family asked for (days, time of day, who's coming, their note): shown under "Tour requested" on their sheet.
 	const askedTour = !tourRequest ? await openTourAsk(selected) : null;
 	// A prospective family's children by hand: listed in the sheet, ?child=new adds one, ?child=<id> edits one (in place, under the Children row).
@@ -487,7 +490,7 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 	};
 	return {
 		csrf, error: result.error, by, tab, status, filter, activity, q,
-		visible, selected, focus, feed, href, closeUrl, joining, tourRequest, askedTour, tourDraft, kids, students, childSheet, editingChild, childDraft, childFailed, childEnrolling, enrollParam,
+		visible, selected, focus, feed, href, closeUrl, joining, tourRequest, tourParam, askedTour, tourDraft, kids, students, childSheet, editingChild, childDraft, childEnrolling, enrollParam,
 		stepOf: (row: DirectoryFamily) => steps.get(row.key)!,
 		milestoneOf: (row: DirectoryFamily) => milestones.get(row.key)!,
 		// The Status filter: each milestone with how many families on this tab and date range are at it.

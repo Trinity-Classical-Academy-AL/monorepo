@@ -71,6 +71,16 @@ test('server field validation preserves typed drafts and targets the matching ac
  applyValidation(form,server);assert.equal(form.querySelectorAll('.errm').length,1);
 });
 
+test('a form with a place for its error shows the server’s there once, keeping the draft', async () => {
+ const {applyValidation}=await import('../portal/src/scripts/interactions-core.ts');
+ const form=dom('<form><div data-form-error></div><input name="action" value="tour-reply"><input name="date" value="my draft"></form>').querySelector('form');
+ for(const error of ['That time is full.','That request is no longer open.']) {
+  applyValidation(form,dom(`<p class="alert alert-err">${error}</p>`));
+  assert.deepEqual([...form.querySelectorAll('.alert-err')].map(node=>node.textContent),[error]);
+ }
+ assert.equal(form.querySelector('[name=date]').value,'my draft');
+});
+
 test('scroll policy preserves query/POST swaps, resets new paths, and prioritizes history restoration', async () => {
  const {navigationScrollMode}=await import('../portal/src/scripts/interactions-core.ts');
  const from=new URL('https://portal.test/admin/tours?sheet=add');
