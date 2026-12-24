@@ -19,6 +19,9 @@ export function csrfOk(cookies: import('astro').AstroCookies, form: FormData): b
 }
 
 export function clientKey(request: Request): string {
+	// Railway's edge names the caller in X-Real-IP. Elsewhere a client could send that header itself.
+	const real = process.env.RAILWAY_ENVIRONMENT ? request.headers.get('x-real-ip')?.trim() : '';
+	if (real) return real;
 	const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
 	return forwarded || 'local';
 }

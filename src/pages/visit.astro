@@ -57,11 +57,12 @@ const description = 'See the classrooms, meet the faculty, and ask your question
 </Layout>
 <script>
 	import { shortCalendarLabel } from '@tca/school/time';
+	import { publicApiUrl } from '../lib/publicApi.ts';
 	const lede = document.querySelector('[data-visit-lede]');
 	const when = document.querySelector('[data-visit-when]');
 	const time = document.querySelector('[data-visit-time]');
 	if (lede && when && time) {
-		fetch('/api/tour-slots', { headers: { accept: 'application/json' } })
+		fetch(publicApiUrl('/api/tour-slots'), { headers: { accept: 'application/json' } })
 			.then((response) => (response.ok ? response.json() : null))
 			.then((body: { summary?: { when: string; time: string; note: string } | null; slots?: { when?: string; open?: boolean }[] } | null) => {
 				const slots = (body?.slots ?? []).filter((slot) => slot.open !== false && slot.when);
@@ -100,7 +101,7 @@ const description = 'See the classrooms, meet the faculty, and ask your question
 	// Open houses and info nights are events with their own RSVP, listed under the tour facts.
 	const eventsBox = document.querySelector<HTMLElement>('[data-visit-events]');
 	if (eventsBox) {
-		fetch('/api/events', { headers: { accept: 'application/json' } })
+		fetch(publicApiUrl('/api/events'), { headers: { accept: 'application/json' } })
 			.then((response) => (response.ok ? response.json() : null))
 			.then((body: { events?: { title: string; startsAt: string; rsvpUrl: string }[] } | null) => {
 				const events = (body?.events ?? []).slice(0, 3);

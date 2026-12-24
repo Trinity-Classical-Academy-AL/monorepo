@@ -33,4 +33,5 @@ test('public CSS uses a content digest and static caching never marks HTML immut
   assert.doesNotMatch(headers, /for = "\/css\/fonts.css"/);
   assert.match(read('portal/src/middleware.ts'), /Cache-Control', 'private, no-cache'/);
   assert.match(read('portal/src/middleware.ts'), /Netlify-CDN-Cache-Control', 'no-store'/);
+  assert.match(read('portal/src/middleware.ts'), /set\('CDN-Cache-Control', 'no-store'/);
 });

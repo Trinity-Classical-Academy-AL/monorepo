@@ -59,7 +59,7 @@ const canonical =
 const resolvedOgTitle = ogTitle ?? title;
 const resolvedOgDescription = ogDescription ?? description;
 const ogImageUrl = absolute(ogImage);
-const deploymentCommit = process.env.COMMIT_REF;
+const deploymentCommit = process.env.COMMIT_REF || process.env.RAILWAY_GIT_COMMIT_SHA;
 
 const structuredData = buildStructuredData({
 	siteOrigin,

@@ -41,6 +41,7 @@ const errId = `${id}-err`;
 	</div>
 </section>
 <script>
+	import { publicApiUrl } from '../lib/publicApi.ts';
 	document.querySelectorAll('[data-slim-updates]').forEach((node) => {
 		const form = node instanceof HTMLFormElement ? node : null;
 		if (!form || form.dataset.bound === 'true') return;
@@ -73,7 +74,7 @@ const errId = `${id}-err`;
 				button.textContent = 'Sending…';
 			}
 			try {
-				const response = await fetch('/api/updates', {
+				const response = await fetch(publicApiUrl('/api/updates'), {
 					method: 'POST',
 					headers: { 'content-type': 'application/json', accept: 'application/json' },
 					body: JSON.stringify({ email, source: form.dataset.source || 'website' }),

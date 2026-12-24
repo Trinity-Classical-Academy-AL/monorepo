@@ -1,0 +1,19 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "RAILPACK",
+    "buildCommand": "npm run build",
+    "watchPatterns": [
+      "/src/**",
+      "/public/**",
+      "/packages/**",
+      "/scripts/bundle-functions.mjs",
+      "/netlify/functions/**",
+      "/astro.config.mjs",
+      "/tailwind.config.mjs",
+      "/tsconfig.json",
+      "/package.json",
+      "/package-lock.json"
+    ]
+  }
+}

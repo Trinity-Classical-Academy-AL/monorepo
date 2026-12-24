@@ -12,7 +12,7 @@ export type IncomingDetails = {
  interest?: string;
 };
 export type IncomingInput = {
- externalSource: 'formaloo' | 'netlify-forms' | 'portal-account'; externalId: string; createdAt: string;
+ externalSource: 'formaloo' | 'netlify-forms' | 'website-form' | 'portal-account'; externalId: string; createdAt: string;
  name: string; email: string; phone: string; message: string; source: string;
  contactType: ContactType; details: IncomingDetails; status: TourStatus;
  priorYear: boolean; alreadyFamily: boolean; contactedAt: string | null; contactedBy: string | null;
@@ -25,6 +25,7 @@ export type IncomingEnv = Record<string, string | undefined>;
 export function incomingWritesAllowed(env: IncomingEnv = process.env): boolean {
  // Netlify does not expose CONTEXT to the deployed function at runtime, so production is also marked by an
  // explicit INCOMING_PRODUCTION=yes variable scoped to the production context only (previews never have it).
+ // On Railway INCOMING_PRODUCTION=yes is the only marker: set it on the production environment alone.
  return env.CONTEXT === 'production' || env.INCOMING_PRODUCTION === 'yes' || isLocalDev(env);
 }
 export function contactType(source: string, interest = ''): ContactType {

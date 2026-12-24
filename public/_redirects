@@ -1,0 +1,28 @@
+# Railway copy of the redirects in netlify.toml. Keep the two in step until the Netlify files are removed
+# (tests/railway-migration.test.mjs compares them). "!" redirects even when a page exists at that path.
+
+/tour  /visit/  301!
+/tour/  /visit/  301!
+/join-our-faculty  /careers/  301
+/join-our-faculty/  /careers/  301
+/learning-cohorts  /how-it-works/  301
+/learning-cohorts/  /how-it-works/  301
+/our-program  /how-it-works/  301
+/our-program/  /how-it-works/  301
+/enrollment-process  /admissions/  301
+/enrollment-process/  /admissions/  301
+/leadership  /people/  301
+/leadership/  /people/  301
+/uniform-policy  /resources/uniform/  301
+/uniform-policy/  /resources/uniform/  301
+/our-philosophy  /our-philosophy/  301
+/upcoming-events-1  /  301
+/upcoming-events-1/  /  301
+/tuition-&-fee-policy  /resources/tuition/  301
+/tuition-&-fee-policy/  /resources/tuition/  301
+/tuition-%26-fee-policy  /resources/tuition/  301
+/tuition-%26-fee-policy/  /resources/tuition/  301
+/calendar  /resources/  301
+/calendar/  /resources/  301
+/handbook  https://portal.trinityclassical.academy/documents/student-handbook  302!
+/handbook/  https://portal.trinityclassical.academy/documents/student-handbook  302!

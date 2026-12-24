@@ -15,7 +15,8 @@ function env(t, values) {
 const repo = new URL('..', import.meta.url).pathname;
 function sources(dir, out = []) {
 	for (const name of readdirSync(join(repo, dir))) {
-		if (name === 'node_modules' || name === 'dist' || name.startsWith('.')) continue;
+		// Build output (functions-dist is the bundled copy of these same sources) is not source.
+		if (name === 'node_modules' || name === 'dist' || name === 'functions-dist' || name.startsWith('.')) continue;
 		const path = join(dir, name);
 		if (statSync(join(repo, path)).isDirectory()) sources(path, out);
 		else if (/\.(ts|tsx|mjs|js|astro)$/.test(name)) out.push(path);
