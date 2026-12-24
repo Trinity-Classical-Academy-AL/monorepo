@@ -40,7 +40,7 @@ const showStep = !!step && !enrolled && (step.key !== 'none' || !!step.primary |
 const gradeText = (grade: string) => grade === 'K' ? 'Kindergarten' : /^\d{1,2}$/.test(grade) ? `Grade ${grade}` : grade;
 const cap = (text: string) => text ? text[0].toUpperCase() + text.slice(1) : text;
 const channel = (row: IncomingRow) => row.externalSource === 'formaloo' ? 'Formaloo'
-	: row.externalSource === 'netlify-forms' ? (row.source === 'newsletter' ? 'Website newsletter form' : 'Website contact form') : 'Portal inquiry form';
+	: ['netlify-forms', 'website-form'].includes(row.externalSource) ? (row.source === 'newsletter' ? 'Website newsletter form' : 'Website contact form') : 'Portal inquiry form';
 const details = (row: IncomingRow) => row.externalSource ? incomingDetailsText(row.details) : inquiryDetailsText(row.details as any);
 const tourTone = (status: string) => status === 'confirmed' ? 'b-green' : status === 'new' ? 'b-gold' : 'b-gray';
 // One timeline, newest first: inquiries, tours, list sign-ups, account creation.

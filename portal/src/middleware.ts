@@ -27,6 +27,7 @@ export const onRequest = defineMiddleware((context, next) => withDatabaseTiming(
 	const response = import.meta.env.DEV
 		? await (await import('./dev/login.ts')).withDevTools(context, () => handleRequest(context, next))
 		: await handleRequest(context, next);
+	secureHeaders(response);
 	try {
 		response.headers.append('Server-Timing', `total;dur=${(performance.now() - started).toFixed(1)}, db;dur=${metrics.duration.toFixed(1)}, queries;desc="${metrics.queries}"`);
 	} catch {
@@ -35,10 +36,33 @@ export const onRequest = defineMiddleware((context, next) => withDatabaseTiming(
 	return response;
 }));
 
+/** The same headers portal/netlify.toml sets; the Node server has no CDN config to add them. */
+const SECURITY_HEADERS = {
+	'X-Robots-Tag': 'noindex, nofollow',
+	'X-Frame-Options': 'SAMEORIGIN',
+	'X-Content-Type-Options': 'nosniff',
+	'Referrer-Policy': 'strict-origin-when-cross-origin',
+};
+
+function secureHeaders(response: Response) {
+	// A route that names its own frame-ancestors (the public event flyer, framed by the website) decides framing itself.
+	const ownFraming = /frame-ancestors/i.test(response.headers.get('content-security-policy') ?? '');
+	try {
+		for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+			if (name === 'X-Frame-Options' && ownFraming) continue;
+			if (!response.headers.has(name)) response.headers.set(name, value);
+		}
+	} catch {
+		// Immutable headers (Response.redirect): nothing to frame or sniff.
+	}
+}
+
 const handleRequest = defineMiddleware(async (context, next) => {
 	// These machine endpoints authenticate their own signatures/tokens before any DB access.
 	if (['/api/ingest/formaloo', '/api/ingest/netlify-forms', '/api/ingest/digest-preview'].includes(context.url.pathname)) return next();
-	// The Student Handbook's short address (also trinityclassical.academy/handbook, in netlify.toml).
+	// The website's API: no session, called cross-origin. It checks its own origin allowlist (lib/public-cors.ts).
+	if (context.url.pathname.startsWith('/api/public/')) return next();
+	// The Student Handbook's short address (also trinityclassical.academy/handbook, in netlify.toml and public/_redirects).
 	// 302 so it can move; the reader decides who may read it.
 	if (context.url.pathname.replace(/\/$/, '') === '/handbook' && context.request.method === 'GET') return context.redirect('/documents/student-handbook', 302);
 	if (context.request.method === 'POST' && !originOk(context.request)) {
@@ -92,6 +116,7 @@ const handleRequest = defineMiddleware(async (context, next) => {
 			const page = await next('/no-access');
 			const headers = new Headers(page.headers);
 			headers.set('Cache-Control', 'private, no-cache');
+			headers.set('CDN-Cache-Control', 'no-store');
 			headers.set('Netlify-CDN-Cache-Control', 'no-store');
 			return new Response(page.body, { status: 403, headers });
 		}
@@ -120,6 +145,7 @@ const handleRequest = defineMiddleware(async (context, next) => {
 	if ((family || path.startsWith('/rsvp/') || publicDoc) && response.headers.get('content-type')?.includes('text/html')) {
 		try {
 			response.headers.set('Cache-Control', 'private, no-cache');
+			response.headers.set('CDN-Cache-Control', 'no-store');
 			response.headers.set('Netlify-CDN-Cache-Control', 'no-store');
 		} catch {
 			// Immutable headers; the platform default (no-cache) still applies.

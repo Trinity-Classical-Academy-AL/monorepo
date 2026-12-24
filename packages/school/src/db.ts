@@ -10,7 +10,7 @@ let ready: Promise<void> | null = null;
 export function databaseUrl(): string {
 	const url = process.env.DATABASE_URL ?? '';
 	if (!url) {
-		throw new Error('DATABASE_URL is not set. Point all three sites at the same Neon Postgres database.');
+		throw new Error('DATABASE_URL is not set. Point the website and the portal at the same Postgres database.');
 	}
 	// Neon’s dashboard string includes channel_binding=require. node-postgres and postgres.js
 	// do not implement that libpq option, and it can fail the handshake. Drop it and keep sslmode.
@@ -19,14 +19,31 @@ export function databaseUrl(): string {
 		.replace(/[?&]$/, '');
 }
 
+/**
+ * TLS for a connection string. An explicit sslmode wins. Otherwise loopback and Railway's private
+ * network (already encrypted, no certificate) connect without TLS, and every other host requires it.
+ */
+export function databaseSsl(url: string): false | 'require' {
+	const mode = /[?&]sslmode=([^&]*)/i.exec(url)?.[1].toLowerCase() ?? '';
+	if (mode === 'disable') return false;
+	if (['require', 'verify-ca', 'verify-full'].includes(mode)) return 'require';
+	// Not new URL(): a password with an unescaped character must not change the answer.
+	const host = /^[a-z]+:\/\/(?:[^/?]*@)?(\[[^\]]*\]|[^:/?]*)/i.exec(url)?.[1].toLowerCase() ?? '';
+	return ['127.0.0.1', 'localhost', '[::1]'].includes(host) || host.endsWith('.railway.internal') ? false : 'require';
+}
+
+/** Connections per process. One suits a function; a long-running server can set DB_POOL_MAX higher. */
+export function databasePoolMax(value = process.env.DB_POOL_MAX): number {
+	return /^[1-9]\d*$/.test(value?.trim() ?? '') ? Number(value) : 1;
+}
+
 export function db() {
 	if (!client) {
 		const url = databaseUrl();
-		const local = /@(127\.0\.0\.1|localhost)[:/]/.test(url);
 		client = instrumentSql(postgres(url, {
-			ssl: local ? false : 'require',
+			ssl: databaseSsl(url),
 			onnotice: () => undefined,
-			max: 1,
+			max: databasePoolMax(),
 			idle_timeout: 20,
 			connect_timeout: 10,
 			types: {
@@ -88,6 +105,15 @@ export function dbReady(): Promise<void> {
 		});
 	}
 	return ready;
+}
+
+/** Close the connection so a one-shot script can exit. The next db() call opens a new one. */
+export async function closeDb(): Promise<void> {
+	const open = client;
+	client = null;
+	ready = null;
+	// Five seconds for queries still running (a timed-out sync), then the sockets close anyway.
+	await open?.end({ timeout: 5 });
 }
 
 export type Sql = ReturnType<typeof postgres>;

@@ -71,10 +71,16 @@ export function staffSecret(): string {
 	return process.env.TCA_ADMIN_TOKEN ?? '';
 }
 
+/** A deployed site, on either host. Railway sets its own variables on every service and environment. */
+function deployed(env: Record<string, string | undefined> = process.env): boolean {
+	return env.CONTEXT === 'production' || env.INCOMING_PRODUCTION === 'yes'
+		|| Boolean(env.RAILWAY_ENVIRONMENT) || Boolean(env.RAILWAY_PROJECT_ID) || Boolean(env.RAILWAY_SERVICE_ID);
+}
+
 export function familySecret(): string {
 	const secret = process.env.FAMILY_SESSION_SECRET || '';
 	if (secret) return secret;
-	if (process.env.CONTEXT === 'production') {
+	if (deployed()) {
 		throw new Error('Set FAMILY_SESSION_SECRET on the family portal site.');
 	}
 	return 'dev-family-secret';

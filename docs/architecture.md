@@ -1,5 +1,7 @@
 # Two sites, one database
 
+The move to Railway is described in [railway-migration.md](railway-migration.md). Until its cutover, this page is how production runs.
+
 Trinity Classical Academy runs as two Astro apps in this repo: the public website and the portal. Each one is its own Netlify site. They share one Postgres database. There is no separate API server. Flyer files stay in Netlify Blobs on the website site. Staff admin lives inside the portal at `/admin` (`portal/src/pages/admin/`), gated by the signed-in person's admin role.
 
 | App | Folder | Host | Netlify base directory |

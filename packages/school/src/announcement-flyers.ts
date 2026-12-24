@@ -98,7 +98,7 @@ export async function announcementFlyerFile(id: string, options: { thumb?: boole
  */
 export async function announcementFlyerResponse(id: string, viewer: { signedIn: boolean; staff?: boolean; thumb?: boolean; ifNoneMatch?: string | null }): Promise<Response> {
 	// Never in a shared cache: who may see a flyer can change (the middleware does this for pages).
-	const shared = { 'cache-control': 'private, no-cache', 'netlify-cdn-cache-control': 'no-store' };
+	const shared = { 'cache-control': 'private, no-cache', 'cdn-cache-control': 'no-store', 'netlify-cdn-cache-control': 'no-store' };
 	const missing = () => new Response('Not found', { status: 404, headers: shared });
 	if (!viewer.signedIn || !id) return missing();
 	const file = await announcementFlyerFile(id, viewer);

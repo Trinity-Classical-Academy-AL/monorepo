@@ -21,7 +21,7 @@ const step = row ? stepOf(row) : null;
 const cap = (text: string) => text ? text[0].toUpperCase() + text.slice(1) : text;
 // Where an inquiry came in, in plain words (row.source is an internal form name).
 const channel = (inquiry: IncomingRow) => inquiry.externalSource === 'formaloo' ? 'Formaloo'
-	: inquiry.externalSource === 'netlify-forms' ? (inquiry.source === 'newsletter' ? 'Website newsletter form' : 'Website contact form') : 'Portal inquiry form';
+	: ['netlify-forms', 'website-form'].includes(inquiry.externalSource) ? (inquiry.source === 'newsletter' ? 'Website newsletter form' : 'Website contact form') : 'Portal inquiry form';
 const details = (inquiry: IncomingRow) => inquiry.externalSource ? incomingDetailsText(inquiry.details) : inquiryDetailsText(inquiry.details as any);
 const emailId = row?.account?.id ?? row?.inquiries[0]?.id;
 const profile = row?.account ? `/admin/families/${row.account.id}` : null;

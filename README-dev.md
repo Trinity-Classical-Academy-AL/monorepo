@@ -39,7 +39,7 @@ DEV_HOST=0.0.0.0 npm run dev:local
 
 Open **http://nucbox-k8-plus:3500** or **http://100.113.9.63:3500** (Tailscale). Postgres remains bound to loopback. `DEV_HOST` defaults to `127.0.0.1`; `DEV_PORT` defaults to `3500`. `DEV_ALLOWED_HOSTS` is a comma-separated Vite dev-server allowlist (defaults include both URLs above); it has no production build effect.
 
-Destructive scripts require `DEV_LOCAL=1`, a loopback Postgres URL, and no `NETLIFY`, `CONTEXT`, or `DEPLOY_URL` variable (even an empty one). The npm launcher additionally requires database `tca_dev` on port 55440. Direct seed invocation requires explicit environment setup; do not point it at any database you want to keep. Local document/flyer files live in `.data/dev-admissions`.
+Destructive scripts require `DEV_LOCAL=1`, a loopback Postgres URL, and no `NETLIFY`, `CONTEXT`, `DEPLOY_URL` or `RAILWAY_*` deploy variable (even an empty one). The npm launcher additionally requires database `tca_dev` on port 55440. Direct seed invocation requires explicit environment setup; do not point it at any database you want to keep. Local document/flyer files live in `.data/dev-admissions`.
 
 Checks: `node --test --test-concurrency=1 tests/dev-{local,email}.test.mjs`, `npm run test:dev:build`, and `DEV_LOCAL=1 DATABASE_URL=postgres://tca:tca@127.0.0.1:55440/tca_dev node tests/dev-seed-smoke.mjs`. With the local server running, use `DEV_LOCAL=1 DATABASE_URL=postgres://tca:tca@127.0.0.1:55440/tca_dev PORTAL_E2E_URL=http://127.0.0.1:3500 node tests/e2e/dev-local.request.mjs`.
 
