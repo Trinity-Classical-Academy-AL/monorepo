@@ -47,7 +47,8 @@ try {
   });
   // An array clicks in order: the button, then the confirmation dialog's Yes.
   for(const target of [button].flat())await page.locator(target).filter({visible:true}).first().click();
-  await page.getByText('Intercepted transport check',{exact:true}).waitFor();
+  // A toast, and in the form itself when it has a place for its error.
+  await page.getByText('Intercepted transport check',{exact:true}).first().waitFor();
   assert.equal(postCount,1,path);assert.equal(documentRequests,0,path);
   assert.ok(String(body.get('csrf')||'').length>10,'CSRF retained');
   for(const[key,value]of Object.entries(fields))assert.equal(body.get(key),value,`${path}: ${key}`);
@@ -64,12 +65,12 @@ try {
  const tourSheet=`/admin/families?family=${seed.pat.id}&tour=1`;
  await probe(tourSheet,tourForm,{action:'tour-reply',id:seed.tourRequest,mode:'proposed'},{date:'2028-05-23'});
  await probe(tourSheet,['.ssheet-stack button[form^=tour-side]',yes],{action:'tour-decline',id:seed.tourRequest});
- // A newer proposed time becomes the family's current tour: their sheet edits that one, from an old link to either.
+ // A newer proposed time becomes the family's current tour. An old link to the request still waiting on a time opens that request.
  const request=randomUUID();
  await db()`insert into tour_holds (id,family_id,kind,status,family_name,email,other_time,proposed_date,proposed_start,proposed_end) values (${request},${seed.pat.id},'other','proposed','Local fixture',${seed.pat.email},'Morning','2028-05-21','10:00','11:00')`;
  for(const id of [seed.tourRequest,request]){
-  await probe(`/admin/calendar/rsvps?show=reply&reply=${id}`,tourForm,{action:'tour-reply',id:request,mode:'proposed'},{date:'2028-05-23'});
-  assert.equal(new URL(page.url()).pathname+new URL(page.url()).search,tourSheet,'old RSVPs link lands on the family sheet');
+  await probe(`/admin/calendar/rsvps?show=reply&reply=${id}`,tourForm,{action:'tour-reply',id,mode:'proposed'},{date:'2028-05-23'});
+  assert.equal(new URL(page.url()).pathname+new URL(page.url()).search,id===request?tourSheet:`/admin/families?family=${seed.pat.id}&tour=${id}`,'old RSVPs link lands on the family sheet');
  }
  await probe('/admin/events?sheet=new',primary);
  await probe(`/admin/events?event=${event}&confirm=1`,'.dlg button',{action:'delete',id:event});

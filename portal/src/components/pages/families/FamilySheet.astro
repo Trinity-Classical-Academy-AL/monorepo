@@ -16,7 +16,7 @@ import { childStatus, stageLabel, type FamilyDirectoryView } from '../../../lib/
 import { canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
 import { boardOnly } from '../../../lib/board-access.ts';
 interface Props { view: FamilyDirectoryView }
-const { selected: row, focus, feed, by, csrf, error, closeUrl, href, contactedLabel, stepOf, kids, students, childSheet, editingChild: kidOnFile, childDraft, childFailed, childEnrolling, enrollParam, askedTour, tourRequest, tourDraft } = Astro.props.view;
+const { selected: row, focus, feed, by, csrf, error, closeUrl, href, contactedLabel, stepOf, kids, students, childSheet, editingChild: kidOnFile, childDraft, childEnrolling, enrollParam, askedTour, tourRequest, tourParam, tourDraft } = Astro.props.view;
 const step = row ? stepOf(row) : null;
 const cap = (text: string) => text ? text[0].toUpperCase() + text.slice(1) : text;
 // Where an inquiry came in, in plain words (row.source is an internal form name).
@@ -34,13 +34,13 @@ const canEnroll = !limited && !!row?.account && row.stage !== 'enrolled';
 const settled = !!row && !!step && (row.stage === 'enrolled' || (step.tone === 'done' && !step.extra));
 const showStep = !!step && !!row && !settled;
 // Forms open in a panel stacked over this sheet (StackSheet), which stays rendered beneath, unchanged,
-// so Back returns to it instantly. ?tour=1: propose or change the tour time.
+// so Back returns to it instantly. ?tour=1 (or a request's id): propose or change the tour time.
 const editingTour = !limited && !!row && tourRequest;
 // ?child=new|<id> (and ?enroll=1, the accepted step's Mark as enrolled): one child form whose Status
 // (Prospective / Enrolled) also enrolls the child. Admin only, and only for a family with a portal account.
 const editingChild = canEnroll ? childSheet : null;
 // An error from a stacked form sits in that form, not at the top of the sheet.
-const formError = editingChild && childFailed ? error : undefined;
+const formError = editingTour || editingChild ? error : undefined;
 const node = step && settled ? { ...step, primary: undefined, secondary: undefined } : step;
 // No tour to change: the Tour row offers one (unless the shown next step's button already does).
 const offerTour = !limited && !!row && canProposeTour(row) && !(showStep && stepProposesTour(step));
@@ -106,8 +106,8 @@ const history: TimelineEntry[] = row ? [
 		</section>}
 	</SheetBody>
 </Sheet>}
-{row && editingTour && <StackSheet openUrl={href({ family: row.key, tour: '1' })} backUrl={familyUrl} closeUrl={closeUrl} back={familyName} title={tourTitle}>
-	<TourTimeForm request={editingTour} csrf={csrf} draft={tourDraft} cancelUrl={familyUrl} />
+{row && editingTour && <StackSheet openUrl={href({ family: row.key, tour: tourParam })} backUrl={familyUrl} closeUrl={closeUrl} back={familyName} title={tourTitle}>
+	<TourTimeForm request={editingTour} csrf={csrf} draft={tourDraft} error={formError} cancelUrl={familyUrl} />
 </StackSheet>}
 {row && editingChild && row.account && <StackSheet openUrl={href({ family: row.key, ...(enrollParam ? { enroll: '1' } : { child: editingChild.id ?? 'new' }) })} backUrl={familyUrl} closeUrl={closeUrl} back={familyName} title={editingChild.id ? `Edit ${kidOnFile?.firstName ?? 'child'}` : enrollParam ? 'Mark as enrolled' : 'Add child'}>
 	<ChildForm familyId={row.account.id} child={kidOnFile} draft={childDraft} csrf={csrf} error={formError} enrolled={childEnrolling} backUrl={familyUrl} />
