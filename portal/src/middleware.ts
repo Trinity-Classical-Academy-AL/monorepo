@@ -20,7 +20,7 @@ async function publicDocumentPath(path: string): Promise<boolean> {
 	return false;
 }
 
-const OPEN = new Set(['/', '/signup', '/password', '/sent', '/verify', '/setup', '/forgot', '/reset', '/reset-expired', '/google-unavailable', '/sign-out', '/interested', '/interview', '/teach', '/health', '/classreach/ingest', '/auth/google', '/auth/google/callback']);
+const OPEN = new Set(['/', '/signup', '/password', '/sent', '/verify', '/setup', '/forgot', '/reset', '/reset-expired', '/google-unavailable', '/sign-out', '/interested', '/interview', '/teach', '/health', '/classreach/ingest', '/api/feedback', '/auth/google', '/auth/google/callback']);
 
 export const onRequest = defineMiddleware((context, next) => withDatabaseTiming(async (metrics) => {
 	const started = performance.now();
@@ -97,6 +97,8 @@ const handleRequest = defineMiddleware(async (context, next) => {
 		}
 	}
 	// Board reaches here only for what boardAllows let through above.
+	// Data requests get a plain 403; pages go to the no-access page.
+	if (path.startsWith('/admin/api/') && !adminSession) return Response.json({ error: 'You don’t have access to this.' }, { status: 403 });
 	if (path.startsWith('/admin') && !adminSession && !(boardSession && adminPath)) return context.redirect('/no-access');
 	// People (everyone's access) and Hiring are for super admins only.
 	const superOnly = ['/admin/people', '/admin/staff', '/admin/hiring'].some((root) => path === root || path.startsWith(`${root}/`) || path.startsWith(`${root}-`));

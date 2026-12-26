@@ -1,0 +1,82 @@
+---
+/**
+ * The feedback button, bottom right on every portal page, and its small panel. Behaviour is in
+ * scripts/feedback.ts. It sits below every sheet and dialog (.ov is z-index 40), never in a
+ * screenshot (data-feedback-ignore), and never in print.
+ *
+ * It persists across client navigations, so a half-written note survives a click. `person` is in the
+ * key: someone else signing in on this browser gets a fresh one.
+ */
+interface Props { csrf: string; person?: string }
+const { csrf, person = '' } = Astro.props;
+---
+<div class="fb" data-feedback data-feedback-ignore="true" data-csrf={csrf} transition:persist={`feedback-${person}-${csrf}`}>
+	<section class="fb-panel" id="fb-panel" role="dialog" aria-labelledby="fb-title" data-feedback-panel hidden>
+		<header class="fb-head">
+			<h2 id="fb-title">Send feedback</h2>
+			<button type="button" class="fb-x" data-feedback-close aria-label="Close feedback"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+		</header>
+		<div class="fb-body" data-feedback-form>
+			<label class="fb-label" for="fb-message">What’s wrong, or what would help?</label>
+			<textarea id="fb-message" class="fb-text" rows="4" maxlength="5000" aria-describedby="fb-note fb-status" data-feedback-message></textarea>
+			<p class="fb-note" id="fb-note">A picture of this page is sent with your note.</p>
+			<p class="fb-status" id="fb-status" role="status" data-feedback-status></p>
+			<div class="fb-acts">
+				<button type="button" class="fb-mic" data-feedback-mic aria-pressed="false" hidden><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span data-feedback-mic-label>Speak</span></button>
+				<button type="button" class="fb-send" data-feedback-send>Send</button>
+			</div>
+		</div>
+		<div class="fb-body fb-done" data-feedback-done hidden>
+			<p tabindex="-1" data-feedback-thanks>Thank you. Your note is in.</p>
+			<div class="fb-acts"><button type="button" class="fb-send" data-feedback-close>Done</button></div>
+		</div>
+	</section>
+	<button type="button" class="fb-open" data-feedback-toggle aria-expanded="false" aria-controls="fb-panel" aria-label="Feedback"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg><span>Feedback</span></button>
+</div>
+<script>import '../scripts/feedback.ts';</script>
+
+<style is:global>
+	/* Above the page, below sheets and dialogs (.ov: 40), popovers and toasts. */
+	.fb { position: fixed; z-index: 35; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; font: 400 14px/1.5 var(--sans); color: var(--ink); pointer-events: none; }
+	.fb > * { pointer-events: auto; }
+	.fb button { font-family: var(--sans); cursor: pointer; }
+	.fb :focus-visible { outline: 2px solid var(--forest); outline-offset: 2px; }
+	.fb-open { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--forest-dark); font-size: 13px; font-weight: 600; line-height: 1; box-shadow: 0 2px 8px rgba(0, 26, 16, .1); }
+	.fb-open:hover, .fb-open[aria-expanded="true"] { border-color: var(--forest); background: var(--forest-tint); }
+	.fb-panel { width: min(340px, calc(100vw - 32px)); max-height: calc(100vh - 84px); max-height: calc(100dvh - 84px); overflow-y: auto; box-sizing: border-box; padding: 14px 16px 16px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); box-shadow: 0 12px 32px rgba(0, 26, 16, .18); }
+	.fb-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+	.fb-head h2 { margin: 0; font: 600 16px/1.3 var(--sans); }
+	.fb-x { display: grid; place-items: center; width: 32px; height: 32px; margin: -4px -8px -4px 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--mute); }
+	.fb-x:hover { background: #f4f2ec; color: var(--ink); }
+	.fb-body { display: flex; flex-direction: column; gap: 6px; }
+	.fb-body p { margin: 0; }
+	.fb-label { font-size: 13px; font-weight: 600; }
+	.fb-text { box-sizing: border-box; width: 100%; min-height: 96px; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 4px; background: #fff; color: var(--ink); font: 400 15px/1.5 var(--sans); resize: vertical; }
+	.fb .fb-text:focus { border-color: var(--forest); outline: 2px solid rgba(39, 109, 51, .2); outline-offset: 0; }
+	.fb-note { color: var(--mute); font-size: 13px; }
+	.fb-status { font-size: 13px; color: var(--soft); }
+	.fb-status:empty { display: none; }
+	.fb-status[data-error] { color: var(--err); font-weight: 500; }
+	.fb-acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+	.fb-mic, .fb-send { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 16px; border: 1px solid transparent; border-radius: 999px; font-size: 14px; font-weight: 600; line-height: 1; }
+	.fb-mic { margin-right: auto; padding: 0 13px 0 11px; border-color: var(--line-strong); background: var(--surface); color: var(--ink); }
+	.fb-mic:hover { border-color: var(--ink); }
+	.fb-mic[aria-pressed="true"] { border-color: var(--err); background: var(--err-tint); color: var(--err); }
+	.fb-send { background: var(--forest); color: #fff; }
+	.fb-send:hover { background: var(--forest-dark); }
+	.fb button:disabled { opacity: .6; cursor: default; }
+	.fb [hidden] { display: none; }
+	@media (max-width: 759px) {
+		/* A round button on phones, sized for a thumb. 16px text keeps iOS from zooming the page. */
+		.fb-open { justify-content: center; width: 44px; height: 44px; padding: 0; }
+		.fb-open span { display: none; }
+		/* Room at the end of a page, so its last row can scroll clear of the button. */
+		.shell-m .mwrap { padding-bottom: 72px; }
+		/* A document under review keeps its Comments button in this corner. */
+		body:has(.shell-m .sd-work .sd-rail-open) .fb { bottom: calc(66px + env(safe-area-inset-bottom)); }
+		.fb-text { font-size: 16px; }
+		.fb-mic, .fb-send { height: 44px; }
+		.fb-x { width: 44px; height: 44px; margin: -10px -12px -10px 0; }
+	}
+	@media print { .fb { display: none; } }
+</style>

@@ -28,6 +28,7 @@
     "@tiptap/extensions": "^3.35.2",
     "@tiptap/pm": "^3.35.2",
     "astro": "^7.4.2",
+    "modern-screenshot": "^4.7.0",
     "pdfjs-dist": "^6.5.438",
     "prosemirror-view": "1.42.9",
     "react": "^19.3.1",

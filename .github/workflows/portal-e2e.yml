@@ -79,3 +79,4 @@ jobs:
           node tests/e2e/announcement-flyers.request.mjs
           node tests/e2e/announcement-flyers.playwright.mjs
           node tests/e2e/board-role.request.mjs
+          node tests/e2e/feedback.playwright.mjs

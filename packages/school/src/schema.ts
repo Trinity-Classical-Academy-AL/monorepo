@@ -7,6 +7,7 @@ import { SCHOOL_DOCS_SCHEMA_SQL } from './school-docs-schema.ts';
 import { CLASSES_LIFECYCLE_SQL } from './classes-schema.ts';
 import { BOARD_SCHEMA_SQL } from './board-schema.ts';
 import { PERSON_NOTIFY_SQL } from './person-notify-schema.ts';
+import { FEEDBACK_SCHEMA_SQL } from './feedback-schema.ts';
 /** Applied on first use. Safe to run more than once. */
 export const SCHEMA_SQL = `
 create table if not exists settings (
@@ -1073,4 +1074,4 @@ export const MIGRATION_SQL = INFO_NIGHT_SEED_SQL + TOUR_RULE_SEED_SQL + INCOMING
 				insert into settings (key, value) values ('super_admin_v1', 'true'::jsonb) on conflict (key) do nothing;
 			end if;
 		end $$;
-` + CLASSES_LIFECYCLE_SQL + BOARD_SCHEMA_SQL + PERSON_NOTIFY_SQL;
+` + CLASSES_LIFECYCLE_SQL + BOARD_SCHEMA_SQL + PERSON_NOTIFY_SQL + FEEDBACK_SCHEMA_SQL;
