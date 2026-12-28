@@ -1,5 +1,6 @@
 ---
 import ContactEmail from './ContactEmail.astro';
+import ContactStatus from './ContactStatus.astro';
 import ActivityFeed from './ActivityFeed.astro';
 import NextStepCard from './NextStepCard.astro';
 import TourAsk from './TourAsk.astro';
@@ -11,8 +12,8 @@ import StackSheet from '../../ui/StackSheet.astro';
 import SheetHeader from '../../ui/SheetHeader.astro';
 import SheetBody from '../../ui/SheetBody.astro';
 import Icon from '../../ui/Icon.astro';
-import { applicationStatusLabel, formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, type IncomingRow } from '@tca/school';
-import { childStatus, stageLabel, type FamilyDirectoryView } from '../../../lib/pages/families.ts';
+import { applicationStatusLabel, formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, isPlaceholderInquiry, type IncomingRow } from '@tca/school';
+import { childStatus, contactDetail, stageLabel, unconfirmedInquiries, type FamilyDirectoryView } from '../../../lib/pages/families.ts';
 import { canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
 import { boardOnly } from '../../../lib/board-access.ts';
 interface Props { view: FamilyDirectoryView }
@@ -59,7 +60,7 @@ const appHref = app && `/admin/applications?app=${app.id}`;
 const offerApp = !!appHref && !(showStep && step?.primary?.kind === 'link' && step.primary.href === appHref);
 // Timeline: the current state heads the track (the step node says what's open, so entries carry no badge), history below, newest first.
 const history: TimelineEntry[] = row ? [
-	...row.inquiries.map((inquiry) => ({ at: inquiry.createdAt, when: incomingDate(inquiry.createdAt), icon: ({ inquiry: 'message', interview: 'application', visit: 'map-pin', teaching: 'student', newsletter: 'announcement' } as Record<string, string>)[inquiry.contactType] ?? 'message',
+	...row.inquiries.filter((inquiry) => !isPlaceholderInquiry(inquiry)).map((inquiry) => ({ at: inquiry.createdAt, when: incomingDate(inquiry.createdAt), icon: ({ inquiry: 'message', interview: 'application', visit: 'map-pin', teaching: 'student', newsletter: 'announcement' } as Record<string, string>)[inquiry.contactType] ?? 'message',
 		title: cap(inquiry.contactType), preview: inquiry.message || channel(inquiry), meta: inquiry.status === 'new' ? channel(inquiry) : `${cap(inquiry.status)} · ${channel(inquiry)}`,
 		body: inquiry.message || undefined, pre: details(inquiry) || undefined })),
 	...row.updates.map((signup) => ({ at: signup.createdAt, when: incomingDate(signup.createdAt), icon: 'announcement', title: 'Joined the updates list', preview: signup.source || 'Website' })),
@@ -73,6 +74,10 @@ const history: TimelineEntry[] = row ? [
 	</SheetHeader>
 	<SheetBody>
 		{error && !formError && <p class="alert alert-err" role="alert">{error}</p>}
+		<section class="sh-sec">
+			<h3 class="sh-k">Contact</h3>
+			<ContactStatus row={row} />
+		</section>
 		{(node || history.length > 0) && <section class="sh-sec">
 			<h3 class="sh-k">Timeline</h3>
 			<Timeline limit={4} entries={history}>
@@ -96,13 +101,13 @@ const history: TimelineEntry[] = row ? [
 				{(row.tour || offerTour) && <div><dt>Tour</dt><dd class="kv-wrap">{row.tour || 'None'}{offerTour && <> · <a href={href({ family: row.key, tour: '1' })}>Propose a tour time</a></>}</dd></div>}
 				{app && <div><dt>Application</dt><dd class="kv-wrap">{[applicationStatusLabel(app.status), app.schoolYear].filter(Boolean).join(' · ')}{offerApp && <> · <a href={appHref}>Open application</a></>}</dd></div>}
 				<div><dt>Stage</dt><dd class="kv-wrap">{stageLabel(row.stage)}</dd></div>
-				{row.contactedAt && <div><dt>Last contacted</dt><dd>{incomingDate(row.contactedAt)} · {row.contactedBy || 'Staff'}</dd></div>}
+				{row.contactedAt && <div><dt>Last contacted</dt><dd>{contactDetail(row.contact)}</dd></div>}
 				<div><dt>First seen</dt><dd>{formatChicago(row.firstAt, false)}</dd></div>
 			</dl>
 		</section>
 		{(row.account || focus) && <section class="sh-sec">
 			<h3 class="sh-k">Notes & activity</h3>
-			<ActivityFeed items={feed} csrf={csrf} by={by} familyId={row.account?.id} inquiryId={focus?.id} openInquiries={row.inquiries.filter((inquiry) => inquiry.status === 'new').map((inquiry) => inquiry.id)} />
+			<ActivityFeed items={feed} csrf={csrf} by={by} familyId={row.account?.id} inquiryId={focus?.id} openInquiries={unconfirmedInquiries(row)} />
 		</section>}
 	</SheetBody>
 </Sheet>}

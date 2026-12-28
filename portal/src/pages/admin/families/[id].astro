@@ -18,7 +18,8 @@ import Sheet from '../../../components/ui/Sheet.astro';
 import SheetHeader from '../../../components/ui/SheetHeader.astro';
 import SheetBody from '../../../components/ui/SheetBody.astro';
 import SheetFooter from '../../../components/ui/SheetFooter.astro';
-import { applicationStatusLabel, schoolYearOf, formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, type IncomingRow } from '@tca/school';
+import { applicationStatusLabel, schoolYearOf, formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, isPlaceholderInquiry, type IncomingRow } from '@tca/school';
+import { contactDetail, unconfirmedInquiries } from '../../../lib/pages/families.ts';
 import { loadFamily } from '../../../lib/pages/family.ts';
 import { canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
 import { boardOnly } from '../../../lib/board-access.ts';
@@ -48,7 +49,7 @@ const ICONS: Record<string, string> = { inquiry: 'message', interview: 'applicat
 const short = (iso: string) => incomingDate(iso);
 const ACTIVITY_ICONS = { rsvp: 'calendar', tour: 'map-pin', interview: 'application', request: 'clock', form: 'document' } as const;
 const events: TimelineEntry[] = [
-	...(directory?.inquiries ?? []).map((row) => ({ at: row.createdAt, when: short(row.createdAt), icon: ICONS[row.contactType] ?? 'message', title: cap(row.contactType),
+	...(directory?.inquiries ?? []).filter((row) => !isPlaceholderInquiry(row)).map((row) => ({ at: row.createdAt, when: short(row.createdAt), icon: ICONS[row.contactType] ?? 'message', title: cap(row.contactType),
 		// No badges: the Status node above says what's open; each shows its status when opened.
 		preview: row.message || channel(row), meta: row.status === 'new' ? channel(row) : `${cap(row.status)} · ${channel(row)}`,
 		body: row.message || undefined, pre: details(row) || undefined })),
@@ -81,7 +82,7 @@ const events: TimelineEntry[] = [
 			</section>
 			<section class="panel">
 				<div class="panel-h"><h2 class="h2">Notes & activity</h2></div>
-				<div class="panel-b"><ActivityFeed items={feed} csrf={csrf} by={page.by} familyId={subject.id} openInquiries={(directory?.inquiries ?? []).filter((row) => row.status === 'new').map((row) => row.id)} /></div>
+				<div class="panel-b"><ActivityFeed items={feed} csrf={csrf} by={page.by} familyId={subject.id} openInquiries={directory ? unconfirmedInquiries(directory) : []} /></div>
 			</section>
 		</div>
 		<div class="dcol">
@@ -98,7 +99,7 @@ const events: TimelineEntry[] = [
 			<section class="panel">
 				<div class="panel-h"><h2 class="h2">Details</h2></div>
 				<dl class="panel-b kv">
-					{directory?.contactedAt && <div><dt>Contacted</dt><dd>{incomingDate(directory.contactedAt)} · {directory.contactedBy || 'Staff'}</dd></div>}
+					{directory?.contactedAt && <div><dt>Contacted</dt><dd>{contactDetail(directory.contact)}</dd></div>}
 					<div><dt>Account</dt><dd>{subject.name || subject.email}</dd></div>
 					{subject.phone && <div><dt>Phone</dt><dd><a href={`tel:${subject.phone}`}>{subject.phone}</a></dd></div>}
 					<div><dt>Joined</dt><dd>{formatChicago(subject.createdAt, false)}</dd></div>

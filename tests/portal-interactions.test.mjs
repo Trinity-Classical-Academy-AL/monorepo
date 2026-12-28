@@ -172,6 +172,17 @@ test('incoming contacted feedback updates both responsive rows and rolls back id
  undo();assert.deepEqual([...document.querySelectorAll('[data-contacted]')].map(n=>n.textContent),['Not yet','Not yet']);
 });
 
+test('a mailto click moves only a Not contacted family, never Contacted, and rolls back', () => {
+ const cell=(key,state,label,detail)=>`<span data-contact-for="${key}" data-contact-state="${state}"><span data-contact-label>${label}</span><span data-contact-detail>${detail}</span></span>`;
+ const read=doc=>[...doc.querySelectorAll('[data-contact-for]')].map(n=>[n.dataset.contactState,n.textContent]);
+ const doc=dom(cell('a','none','Not contacted','')+cell('a','none','Not contacted','')+cell('b','none','Not contacted','')+cell('c','contacted','Contacted','12/1/2026 · Ann')+'<form data-optimistic="email-opened" data-contacted-label="12/28/2026 · Ann"></form>');
+ const form=doc.querySelector('form'),before=read(doc);
+ form.dataset.optimisticTarget='a';const restore=optimisticUpdate(form,new FormData());
+ const opened=['opened','Email opened, not confirmed sent12/28/2026 · Ann'];
+ assert.deepEqual(read(doc),[opened,opened,before[2],before[3]]);restore();assert.deepEqual(read(doc),before);
+ form.dataset.optimisticTarget='c';optimisticUpdate(form,new FormData());assert.deepEqual(read(doc),before);
+});
+
 test('the note box: Mark contacted leads with the stamp, an empty Add note adds nothing', () => {
  const doc = dom('<ul data-note-feed></ul><form data-optimistic="append-note" data-note-by="Ann" data-contact-stamp="Contacted by Ann on Dec 21, 2026"><textarea name="note"></textarea></form>');
  const form = doc.querySelector('form'), field = doc.querySelector('textarea'), feed = doc.querySelector('[data-note-feed]');

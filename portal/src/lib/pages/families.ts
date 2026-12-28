@@ -5,6 +5,7 @@ import {
 	listApplications, syncApplications, type Application, type FamilyAccount, type IncomingRow,
 	createTeacherApplication, db, resendClassReachLink, setApplicationStatus, getTourRequest, markFamilyEnrolled,
 	enrollmentGrade, listProspectChildren, prospectChildYears, removeProspectChild, saveProspectChild, type ProspectChild, boardMemberName, contactedNote,
+	contactStateLabel, familyContact, isPlaceholderInquiry, loadContactEvidence, noContactEvidence, withTrueContact, type ContactStatus,
 } from '@tca/school';
 import { newTour, tourRequestActions, withParams } from './tour-request.ts';
 import { MILESTONES, canProposeTour, milestone, nextStep, type Milestone, type NextStep } from '../next-step.ts';
@@ -89,8 +90,11 @@ export function eventDetail(kind: string, label: string, by: string, note: strin
 }
 const FEED_LABELS: Record<string, string> = {
 	note: 'Note', merged: 'Families combined', request: 'Join request', joined: 'Joined',
-	imported: 'Imported', contacted: 'Contacted', emailed: 'Emailed', status: 'Status changed',
+	imported: 'Imported', contacted: 'Marked contacted', emailed: 'Opened email', status: 'Status changed',
 };
+/** A portal account's placeholder record isn't an import: the portal made it from the account. */
+const fromAccount = (kind: string, by: string) => kind === 'imported' && by === 'portal-account';
+export const feedLabel = (kind: string, by: string) => fromAccount(kind, by) ? 'Added from portal account' : FEED_LABELS[kind] ?? kind;
 /** Family notes and every inquiry's contact history, newest first. */
 export async function familyFeed(row: Pick<DirectoryFamily, 'account' | 'inquiries'>, viewer?: NoteActor): Promise<FeedItem[]> {
 	const [own, ...perInquiry] = await Promise.all([
@@ -98,8 +102,8 @@ export async function familyFeed(row: Pick<DirectoryFamily, 'account' | 'inquiri
 		...row.inquiries.map((inquiry) => incomingActivity(inquiry.id)),
 	]);
 	const item = (source: FeedItem['source'], parent: string) => (entry: { id: string; at: string; by: string; kind: string; note: string; editedAt: string | null }): FeedItem => ({
-		id: entry.id, at: entry.at, by: entry.by, who: feedActor(entry.by), label: FEED_LABELS[entry.kind] ?? entry.kind, note: entry.note,
-		detail: eventDetail(entry.kind, FEED_LABELS[entry.kind] ?? entry.kind, entry.by, entry.note), kind: entry.kind,
+		id: entry.id, at: entry.at, by: entry.by, who: fromAccount(entry.kind, entry.by) ? '' : feedActor(entry.by), label: feedLabel(entry.kind, entry.by), note: entry.note,
+		detail: eventDetail(entry.kind, feedLabel(entry.kind, entry.by), entry.by, entry.note), kind: entry.kind,
 		source, parent, editedAt: entry.editedAt, canChange: entry.kind === 'note' && !!viewer && mayChangeNote(entry.by, viewer),
 	});
 	return [...own.map(item('family', row.account?.id ?? '')), ...perInquiry.flatMap((list, index) => list.map(item('inquiry', row.inquiries[index].id)))]
@@ -147,6 +151,9 @@ export type DirectoryFamily = {
 	firstAt: string;
 	lastAt: string;
 	followUp: FollowUp;
+	/** Has anyone contacted them (contact-status.ts): separate from the pipeline stage. */
+	contact: ContactStatus;
+	/** Confirmed contact only (contact.state 'contacted'), never an opened email. */
 	contactedAt: string | null;
 	contactedBy: string | null;
 	/** Only old inquiries, no account: hidden unless the date filter is "All time". */
@@ -155,7 +162,7 @@ export type DirectoryFamily = {
 	alreadyFamily: boolean;
 };
 
-export function buildDirectory(accounts: FamilyAccount[], inquiries: IncomingRow[], signups: { email: string; createdAt: string; source: string }[], now = Date.now(), applications: Application[] = []): DirectoryFamily[] {
+export function buildDirectory(accounts: FamilyAccount[], inquiries: IncomingRow[], signups: { email: string; createdAt: string; source: string }[], now = Date.now(), applications: Application[] = [], evidence = noContactEvidence()): DirectoryFamily[] {
 	type Draft = { account: FamilyAccount | null; emails: Set<string>; inquiries: IncomingRow[]; updates: typeof signups; applications: Application[] };
 	const byEmail = new Map<string, Draft>();
 	const drafts: Draft[] = [];
@@ -177,11 +184,13 @@ export function buildDirectory(accounts: FamilyAccount[], inquiries: IncomingRow
 		draft?.applications.push(row);
 	}
 
-	return drafts.map(({ account, emails, inquiries: own, updates, applications: apps }) => {
+	return drafts.map(({ account, emails, inquiries: recorded, updates, applications: apps }) => {
+		const contact = familyContact({ accountId: account?.id, emails: [...emails], inquiries: recorded }, evidence);
+		const own = recorded.map((row) => withTrueContact(row, evidence));
 		own.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
 		const named = own.find((row) => row.name);
 		const roles = account?.roles ?? [];
-		const real = own.filter((row) => row.contactType !== 'newsletter');
+		const real = own.filter((row) => row.contactType !== 'newsletter' && !isPlaceholderInquiry(row));
 		// Enrolled: a guardian account, or Formaloo's separate Enrollment Status says so.
 		const enrolledInFormaloo = own.some((row) => (row.details as { enrollmentStatus?: string })?.enrollmentStatus === 'Enrolled')
 			|| apps.some((app) => (app.answers as { enrollmentStatus?: string })?.enrollmentStatus === 'Enrolled');
@@ -196,10 +205,10 @@ export function buildDirectory(accounts: FamilyAccount[], inquiries: IncomingRow
 			// A record staff started (a tour for an email-only family) isn't an account until they sign in.
 			: account && (account.claimed !== false || (!real.length && !updates.length)) ? 'account'
 			: real.length ? 'inquired' : 'updates';
-		const open = own.filter((row) => row.status === 'new');
+		const asked = own.filter((row) => !isPlaceholderInquiry(row));
+		const open = asked.filter((row) => row.status === 'new');
 		const followUp: FollowUp = open.some((row) => !row.contactedAt && now - Date.parse(row.createdAt) >= 14 * DAY) ? 'overdue'
-			: open.length ? 'new' : (own[0]?.status as FollowUp | undefined) ?? '';
-		const contacted = own.filter((row) => row.contactedAt).sort((a, b) => Date.parse(b.contactedAt!) - Date.parse(a.contactedAt!))[0];
+			: open.length ? 'new' : (asked[0]?.status as FollowUp | undefined) ?? '';
 		// A family known only from an application (its inquiry since removed) still has a date.
 		const times = [account?.createdAt, account?.lastSignInAt, ...own.map((row) => row.createdAt), ...updates.map((row) => row.createdAt), ...apps.map((app) => app.submittedAt)]
 			.filter((value): value is string => !!value).map((value) => Date.parse(value)).filter(Number.isFinite);
@@ -219,13 +228,32 @@ export function buildDirectory(accounts: FamilyAccount[], inquiries: IncomingRow
 			firstAt: new Date(Math.min(...times)).toISOString(),
 			lastAt: new Date(Math.max(...times)).toISOString(),
 			followUp,
-			contactedAt: contacted?.contactedAt ?? null,
-			contactedBy: contacted?.contactedBy ?? null,
+			contact,
+			contactedAt: contact.state === 'contacted' ? contact.at : null,
+			contactedBy: contact.state === 'contacted' ? contact.by || null : null,
 			priorYear: !account && own.length > 0 && own.every((row) => row.priorYear),
 			alreadyFamily: own.some((row) => row.alreadyFamily),
 		};
 	}).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
 }
+
+/** "12/28/2026 · Michelle": when they were contacted (or an email was opened) and by whom, as far as it's known. */
+export const contactDetail = (contact: ContactStatus) => [contact.at && incomingDate(contact.at), feedActor(contact.by)].filter(Boolean).join(' · ');
+/** What Mark contacted marks: every inquiry not confirmed contacted, whatever its status, and any still open. */
+export const unconfirmedInquiries = (row: Pick<DirectoryFamily, 'inquiries'>) => row.inquiries.filter((inquiry) => inquiry.status === 'new' || !inquiry.contactedAt).map((inquiry) => inquiry.id);
+
+/**
+ * The Families list's Contact filter. "Not contacted" is everyone still waiting to be contacted,
+ * so it includes families where an email was opened but not confirmed sent.
+ */
+export const CONTACT_FILTERS = [
+	{ value: 'not-contacted', label: 'Not contacted', states: ['none', 'opened'] },
+	{ value: 'opened', label: contactStateLabel('opened'), states: ['opened'] },
+	{ value: 'contacted', label: contactStateLabel('contacted'), states: ['contacted'] },
+] as const;
+export type ContactFilter = (typeof CONTACT_FILTERS)[number]['value'];
+export const matchesContact = (row: Pick<DirectoryFamily, 'contact'>, filter: ContactFilter) =>
+	(CONTACT_FILTERS.find((item) => item.value === filter)!.states as readonly string[]).includes(row.contact.state);
 
 /**
  * Removed from the list (soft delete, Families → Remove) and nothing new since.
@@ -422,10 +450,10 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 	if ('redirect' in result) return Astro.redirect(result.redirect, result.status);
 
 	await syncApplications();
-	const [accounts, inquiries, signups, requests, applications, hidden] = await Promise.all([listFamilyAccounts(), listIncoming(), listUpdateSignups(), listJoinRequests(), listApplications(), listHiddenFamilies()]);
+	const [accounts, inquiries, signups, requests, applications, hidden, evidence] = await Promise.all([listFamilyAccounts(), listIncoming(), listUpdateSignups(), listJoinRequests(), listApplications(), listHiddenFamilies(), loadContactEvidence()]);
 	const joining = new Set(requests.flatMap((request) => [request.fromFamilyId, request.toFamilyId]));
 	const now = Date.now();
-	const rows = buildDirectory(accounts, inquiries, signups, now, applications).filter((row) => !isHidden(row, hidden));
+	const rows = buildDirectory(accounts, inquiries, signups, now, applications, evidence).filter((row) => !isHidden(row, hidden));
 	// Each family's milestone and next step need its booked interview (if any).
 	const interviews = await interviewDates();
 	const interviewOf = (row: DirectoryFamily) => row.account ? interviews.get(row.account.id) ?? null : null;
@@ -437,10 +465,11 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 	const tab = pick('tab', ['enrolled', 'prospects'] as const) || 'all';
 	const status = pick('status', MILESTONES.map((item) => item.value));
 	const filter = pick('filter', [...FOLLOW_UPS.map((item) => item.value), 'none'] as const);
+	const contact = pick('contact', CONTACT_FILTERS.map((item) => item.value));
 	const activity = pick('activity', ['7', '30', '90', 'all'] as const);
 	const q = (params.get('q') || '').trim().toLowerCase();
 
-	// The tab and date range: what the Status filter counts.
+	// The tab and date range: what the Status and Contact filters count.
 	const scoped = rows.filter((row) => {
 		if (tab === 'prospects' && !isProspect(row)) return false;
 		if (tab === 'enrolled' && row.stage !== 'enrolled') return false;
@@ -449,6 +478,7 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 	});
 	const visible = scoped.filter((row) => {
 		if (status && milestones.get(row.key)!.value !== status) return false;
+		if (contact && !matchesContact(row, contact)) return false;
 		if (filter === 'none' ? row.followUp !== '' : filter && row.followUp !== filter) return false;
 		return !q || searchText(row).includes(q);
 	});
@@ -486,21 +516,22 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 		return url.pathname + url.search;
 	};
 	return {
-		csrf, error: result.error, by, tab, status, filter, activity, q,
+		csrf, error: result.error, by, tab, status, contact, filter, activity, q,
 		visible, selected, focus, feed, href, closeUrl, joining, tourRequest, askedTour, tourDraft, kids, students, childSheet, editingChild, childDraft, childFailed, childEnrolling, enrollParam,
 		stepOf: (row: DirectoryFamily) => steps.get(row.key)!,
 		milestoneOf: (row: DirectoryFamily) => milestones.get(row.key)!,
 		// The Status filter: each milestone with how many families on this tab and date range are at it.
 		statusCounts: MILESTONES.map((item) => ({ value: item.value, label: item.label, count: scoped.filter((row) => milestones.get(row.key)!.value === item.value).length })),
-		contactedLabel: `${by} · ${incomingDate(new Date().toISOString())}`,
+		contactCounts: CONTACT_FILTERS.map((item) => ({ value: item.value, label: item.label, count: scoped.filter((row) => matchesContact(row, item.value)).length })),
+		contactedLabel: contactDetail({ state: 'opened', at: new Date().toISOString(), by }),
 		exportResponse: () => csvResponse('families.csv', toCsv(visible.map((row) => ({
 			name: row.name, emails: row.emails.join(' '), phone: row.phone, status: milestones.get(row.key)!.label,
 			children: row.children.join(', '), followUp: followUpLabel(row.followUp), lastActivity: formatChicago(row.lastAt, false),
-			contacted: row.contactedAt ? `${row.contactedBy || 'Staff'} ${incomingDate(row.contactedAt)}` : '',
+			contact: contactStateLabel(row.contact.state), contactDetail: contactDetail(row.contact),
 		})), [
 			{ key: 'name', label: 'Name' }, { key: 'emails', label: 'Emails' }, { key: 'phone', label: 'Phone' },
-			{ key: 'status', label: 'Status' }, { key: 'children', label: 'Children' }, { key: 'followUp', label: 'Follow-up' },
-			{ key: 'lastActivity', label: 'Last activity' }, { key: 'contacted', label: 'Contacted' },
+			{ key: 'status', label: 'Status' }, { key: 'contact', label: 'Contact' }, { key: 'contactDetail', label: 'Contact date and by' }, { key: 'children', label: 'Children' }, { key: 'followUp', label: 'Follow-up' },
+			{ key: 'lastActivity', label: 'Last activity' },
 		])),
 	};
 }
@@ -511,8 +542,8 @@ export type FamilyDirectoryView = Exclude<Awaited<ReturnType<typeof loadFamilyDi
 
 /**
  * Mark contacted (ActivityFeed's note box): adds "Contacted by <name> on <date>", then whatever was
- * typed, to the family's notes (or the inquiry's, while it is only an inquiry) and marks its open
- * inquiries contacted. A contact is a note with a fact attached: Edit and Delete work as usual. No email.
+ * typed, to the family's notes (or the inquiry's, while it is only an inquiry) and marks its inquiries
+ * not yet confirmed contacted (unconfirmedInquiries). The note alone counts for a family with none. A contact is a note with a fact attached: Edit and Delete work as usual. No email.
  */
 export function contactedActions(Astro: AstroGlobal, by: string, done: () => string) {
 	return {
