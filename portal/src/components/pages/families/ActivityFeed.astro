@@ -14,6 +14,7 @@ import { feedActor, type FeedItem } from '../../../lib/pages/families.ts';
  * The note box has two buttons: Add note (note), and the quieter Mark contacted (contacted-note),
  * which adds "Contacted by <name> on <date>" plus anything typed as an ordinary note and marks
  * `openInquiries` (those not confirmed contacted) contacted. A contact is a note with a fact attached, so it shares the box.
+ * Each press shows once, as that note: familyFeed drops the "Marked contacted" entries it wrote (oneEntryPerContact).
  */
 interface Props { items: FeedItem[]; csrf: string; by: string; familyId?: string; inquiryId?: string; openInquiries?: string[] }
 const { items, csrf, by, familyId, inquiryId, openInquiries = [] } = Astro.props;

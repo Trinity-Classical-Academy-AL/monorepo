@@ -3364,6 +3364,8 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .ct[data-contact-state="opened"] .ct-l{color:#5c4a33}
 .ct-d{color:var(--mute);font-size:var(--t-meta);overflow:hidden;text-overflow:ellipsis}
 .ct-d:empty{display:none}
+/* The quiet one-line form in a sheet's or family page's Details: the row's own text; " · date · who" only when known. */
+.ctq-d:has(>[data-contact-detail]:empty){display:none}
 /* narrow: cards. Line 1 name + status, then contact, then quiet facts. */
 @media (max-width:1279px){
   .tools:has(.fd-ftog){flex-wrap:wrap}

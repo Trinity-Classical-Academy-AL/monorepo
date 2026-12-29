@@ -37,3 +37,41 @@ test('feedLabel: says what happened, no more', async () => {
 	assert.equal(eventDetail('imported', 'Added from portal account', 'portal-account', 'Imported from portal-account'), '');
 	for (const source of ['formaloo', 'netlify-forms', 'ClassReach']) assert.equal(feedLabel('imported', source), 'Imported');
 });
+
+test('oneEntryPerContact: one Mark contacted press shows once, as its note; nothing else folds', async () => {
+	const { oneEntryPerContact } = await import('../portal/src/lib/pages/families.ts');
+	const at = (seconds) => new Date(Date.UTC(2026, 11, 28, 18, 0, seconds)).toISOString();
+	let n = 0;
+	const item = (kind, seconds, note, extra = {}) => ({ id: String(++n), at: at(seconds), by: 'office@example.com', who: 'Office', label: kind, note, detail: kind === 'contacted' && note === 'Marked contacted' ? '' : note, kind, source: 'inquiry', parent: 'i1', editedAt: null, canChange: kind === 'note', ...extra });
+	const ids = (items) => items.map((entry) => entry.id);
+
+	// A press: the note (with what was typed), then a Marked contacted entry on each inquiry it marked.
+	const note = item('note', 0, 'Contacted by Office on Dec 28, 2026 · Left a voicemail', { source: 'family', parent: 'f1' });
+	const first = item('contacted', 1, 'Marked contacted'), second = item('contacted', 1, 'Marked contacted', { parent: 'i2' });
+	assert.deepEqual(ids(oneEntryPerContact([second, first, note])), [note.id]);
+
+	// Edits to the typed part keep the stamp, so the staff's wording is the one row; the note stays editable.
+	const edited = { ...note, note: 'Contacted by Office on Dec 28, 2026 · Spoke with Mom instead', editedAt: at(600) };
+	const [kept] = oneEntryPerContact([first, edited]);
+	assert.deepEqual([kept.id, kept.note, kept.canChange], [note.id, edited.note, true]);
+	// A note whose stamp was edited away isn't known to be the press: both stay, nothing lost.
+	const rewritten = { ...note, note: 'Called, left a voicemail', editedAt: at(600) };
+	assert.deepEqual(ids(oneEntryPerContact([first, rewritten])), [first.id, note.id]);
+
+	// Two presses minutes apart stay two rows, each its own note.
+	const later = item('note', 300, 'Contacted by Office on Dec 28, 2026'), laterEntry = item('contacted', 301, 'Marked contacted');
+	assert.deepEqual(ids(oneEntryPerContact([laterEntry, later, first, note])), [later.id, note.id]);
+	// A press marks each inquiry once: a second Marked contacted on the same inquiry (Mark replied) stays.
+	const replied = item('contacted', 20, 'Marked contacted');
+	assert.deepEqual(ids(oneEntryPerContact([replied, first, note])), [replied.id, note.id]);
+
+	// Not folded: another person's entry, one long after, one with its own text, and plain notes / other events.
+	const other = item('contacted', 2, 'Marked contacted', { by: 'ann@example.com', parent: 'i3' });
+	const stale = item('contacted', 600, 'Marked contacted', { parent: 'i4' });
+	const worded = item('contacted', 2, 'Spoke with family', { parent: 'i5' });
+	const plain = item('note', 0, 'Contacted by phone? Not yet'), plainEntry = item('contacted', 1, 'Marked contacted', { by: 'bea@example.com' });
+	const emailed = item('emailed', 1, 'Opened email', { detail: '' });
+	const all = [stale, worded, other, plainEntry, emailed, plain, note];
+	assert.deepEqual(ids(oneEntryPerContact(all)), ids(all));
+	assert.equal(oneEntryPerContact(all).length, all.length);
+});

@@ -13,7 +13,7 @@ import SheetHeader from '../../ui/SheetHeader.astro';
 import SheetBody from '../../ui/SheetBody.astro';
 import Icon from '../../ui/Icon.astro';
 import { applicationStatusLabel, formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, isPlaceholderInquiry, type IncomingRow } from '@tca/school';
-import { childStatus, contactDetail, stageLabel, unconfirmedInquiries, type FamilyDirectoryView } from '../../../lib/pages/families.ts';
+import { childStatus, stageLabel, unconfirmedInquiries, type FamilyDirectoryView } from '../../../lib/pages/families.ts';
 import { canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
 import { boardOnly } from '../../../lib/board-access.ts';
 interface Props { view: FamilyDirectoryView }
@@ -74,10 +74,6 @@ const history: TimelineEntry[] = row ? [
 	</SheetHeader>
 	<SheetBody>
 		{error && !formError && <p class="alert alert-err" role="alert">{error}</p>}
-		<section class="sh-sec">
-			<h3 class="sh-k">Contact</h3>
-			<ContactStatus row={row} />
-		</section>
 		{(node || history.length > 0) && <section class="sh-sec">
 			<h3 class="sh-k">Timeline</h3>
 			<Timeline limit={4} entries={history}>
@@ -101,7 +97,7 @@ const history: TimelineEntry[] = row ? [
 				{(row.tour || offerTour) && <div><dt>Tour</dt><dd class="kv-wrap">{row.tour || 'None'}{offerTour && <> · <a href={href({ family: row.key, tour: '1' })}>Propose a tour time</a></>}</dd></div>}
 				{app && <div><dt>Application</dt><dd class="kv-wrap">{[applicationStatusLabel(app.status), app.schoolYear].filter(Boolean).join(' · ')}{offerApp && <> · <a href={appHref}>Open application</a></>}</dd></div>}
 				<div><dt>Stage</dt><dd class="kv-wrap">{stageLabel(row.stage)}</dd></div>
-				{row.contactedAt && <div><dt>Last contacted</dt><dd>{contactDetail(row.contact)}</dd></div>}
+				<div><dt>Contact</dt><dd class="kv-wrap"><ContactStatus row={row} plain /></dd></div>
 				<div><dt>First seen</dt><dd>{formatChicago(row.firstAt, false)}</dd></div>
 			</dl>
 		</section>

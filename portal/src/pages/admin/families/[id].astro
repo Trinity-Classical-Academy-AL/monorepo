@@ -1,5 +1,6 @@
 ---
 import ContactEmail from '../../../components/pages/families/ContactEmail.astro';
+import ContactStatus from '../../../components/pages/families/ContactStatus.astro';
 import Timeline, { type TimelineEntry } from '../../../components/ui/Timeline.astro';
 import ActivityFeed from '../../../components/pages/families/ActivityFeed.astro';
 import NextStepCard from '../../../components/pages/families/NextStepCard.astro';
@@ -19,7 +20,7 @@ import SheetHeader from '../../../components/ui/SheetHeader.astro';
 import SheetBody from '../../../components/ui/SheetBody.astro';
 import SheetFooter from '../../../components/ui/SheetFooter.astro';
 import { applicationStatusLabel, schoolYearOf, formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, isPlaceholderInquiry, type IncomingRow } from '@tca/school';
-import { contactDetail, unconfirmedInquiries } from '../../../lib/pages/families.ts';
+import { unconfirmedInquiries } from '../../../lib/pages/families.ts';
 import { loadFamily } from '../../../lib/pages/family.ts';
 import { canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
 import { boardOnly } from '../../../lib/board-access.ts';
@@ -99,7 +100,7 @@ const events: TimelineEntry[] = [
 			<section class="panel">
 				<div class="panel-h"><h2 class="h2">Details</h2></div>
 				<dl class="panel-b kv">
-					{directory?.contactedAt && <div><dt>Contacted</dt><dd>{contactDetail(directory.contact)}</dd></div>}
+					{directory && <div><dt>Contact</dt><dd class="kv-wrap"><ContactStatus row={directory} plain /></dd></div>}
 					<div><dt>Account</dt><dd>{subject.name || subject.email}</dd></div>
 					{subject.phone && <div><dt>Phone</dt><dd><a href={`tel:${subject.phone}`}>{subject.phone}</a></dd></div>}
 					<div><dt>Joined</dt><dd>{formatChicago(subject.createdAt, false)}</dd></div>

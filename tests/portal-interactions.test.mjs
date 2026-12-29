@@ -183,6 +183,14 @@ test('a mailto click moves only a Not contacted family, never Contacted, and rol
  form.dataset.optimisticTarget='c';optimisticUpdate(form,new FormData());assert.deepEqual(read(doc),before);
 });
 
+test('a mailto click updates the quiet Details row (ContactStatus plain) too, and rolls back', () => {
+ const doc=dom('<dl><dd><span class="ctq" data-contact-for="a" data-contact-state="none"><span data-contact-label>Not contacted</span><span class="ctq-d"> · <span data-contact-detail></span></span></span></dd></dl><form data-optimistic="email-opened" data-optimistic-target="a" data-contacted-label="12/28/2026 · Office"></form>');
+ const row=doc.querySelector('.ctq'),before=[row.dataset.contactState,row.textContent];
+ const restore=optimisticUpdate(doc.querySelector('form'),new FormData());
+ assert.deepEqual([row.dataset.contactState,row.textContent],['opened','Email opened, not confirmed sent · 12/28/2026 · Office']);
+ restore();assert.deepEqual([row.dataset.contactState,row.textContent],before);
+});
+
 test('the note box: Mark contacted leads with the stamp, an empty Add note adds nothing', () => {
  const doc = dom('<ul data-note-feed></ul><form data-optimistic="append-note" data-note-by="Ann" data-contact-stamp="Contacted by Ann on Dec 21, 2026"><textarea name="note"></textarea></form>');
  const form = doc.querySelector('form'), field = doc.querySelector('textarea'), feed = doc.querySelector('[data-note-feed]');

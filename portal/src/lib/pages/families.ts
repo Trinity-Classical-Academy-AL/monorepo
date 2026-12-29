@@ -4,7 +4,7 @@ import {
 	listUpdateSignups, listHiddenFamilies, markContacted, markProspectEmailed, toCsv,
 	listApplications, syncApplications, type Application, type FamilyAccount, type IncomingRow,
 	createTeacherApplication, db, resendClassReachLink, setApplicationStatus, getTourRequest, markFamilyEnrolled,
-	enrollmentGrade, listProspectChildren, prospectChildYears, removeProspectChild, saveProspectChild, type ProspectChild, boardMemberName, contactedNote,
+	enrollmentGrade, listProspectChildren, prospectChildYears, removeProspectChild, saveProspectChild, type ProspectChild, boardMemberName, contactedNote, CONTACTED_NOTE_PATTERN,
 	contactStateLabel, familyContact, isPlaceholderInquiry, loadContactEvidence, noContactEvidence, withTrueContact, type ContactStatus,
 } from '@tca/school';
 import { newTour, tourRequestActions, withParams } from './tour-request.ts';
@@ -106,8 +106,36 @@ export async function familyFeed(row: Pick<DirectoryFamily, 'account' | 'inquiri
 		detail: eventDetail(entry.kind, feedLabel(entry.kind, entry.by), entry.by, entry.note), kind: entry.kind,
 		source, parent, editedAt: entry.editedAt, canChange: entry.kind === 'note' && !!viewer && mayChangeNote(entry.by, viewer),
 	});
-	return [...own.map(item('family', row.account?.id ?? '')), ...perInquiry.flatMap((list, index) => list.map(item('inquiry', row.inquiries[index].id)))]
-		.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+	return oneEntryPerContact([...own.map(item('family', row.account?.id ?? '')), ...perInquiry.flatMap((list, index) => list.map(item('inquiry', row.inquiries[index].id)))]
+		.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)));
+}
+
+const CONTACTED_NOTE = new RegExp(CONTACTED_NOTE_PATTERN);
+/** How long after its note a Mark contacted press writes its "Marked contacted" entries (one per inquiry). */
+const CONTACT_ACTION_WINDOW = 60_000;
+/**
+ * One Mark contacted press writes a note ("Contacted by Office on Dec 28, 2026 · anything typed") and,
+ * right after it, a "Marked contacted" entry on each inquiry it marked. The feed shows that press once:
+ * the note, which keeps the staff's words and stays editable. Display only: nothing stored changes.
+ * A "Marked contacted" entry is folded into a note only when it says nothing more than its label, was
+ * written by the same person within a minute after it, and that note still starts with the contact stamp
+ * (edits to the typed part keep it). Everything else (other notes, a Mark replied with no note, a
+ * separate later press, a note whose stamp was edited away) stays on its own row.
+ */
+export function oneEntryPerContact(items: FeedItem[]): FeedItem[] {
+	const stamps = new Map(items.filter((item) => item.kind === 'note' && CONTACTED_NOTE.test(item.note)).map((note) => [note, new Set<string>()]));
+	const folded = new Set<FeedItem>();
+	// Oldest first; a press marks each inquiry once, so a note takes at most one entry per inquiry.
+	for (const entry of [...items].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+		if (entry.kind !== 'contacted' || entry.detail) continue;
+		const at = Date.parse(entry.at), gap = (note: FeedItem) => at - Date.parse(note.at);
+		const note = [...stamps].filter(([note, inquiries]) => note.by === entry.by && gap(note) >= -5_000 && gap(note) <= CONTACT_ACTION_WINDOW && !inquiries.has(entry.parent))
+			.sort(([a], [b]) => Math.abs(gap(a)) - Math.abs(gap(b)))[0];
+		if (!note) continue;
+		note[1].add(entry.parent);
+		folded.add(entry);
+	}
+	return folded.size ? items.filter((item) => !folded.has(item)) : items;
 }
 
 /**
