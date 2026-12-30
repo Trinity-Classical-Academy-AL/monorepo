@@ -1,7 +1,7 @@
 const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /**
- * Leave /setup?token=… without the token. Netlify copies the request query onto a 301, 302 or 303
+ * Leave /setup?token=… (or /verify, /reset) without the token. Netlify copies the request query onto a 301, 302 or 303
  * whose Location has no query of its own, so this is a page that navigates instead of a redirect.
  */
 export function leaveSetup(destination: URL): Response {
