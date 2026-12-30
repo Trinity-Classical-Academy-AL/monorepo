@@ -1,9 +1,15 @@
 // Run against the portal dev server (DEV_LOCAL=1) after seed.mjs: real middleware, real sign-in pages.
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { db } from '@tca/school';
 const base = process.env.PORTAL_E2E_URL || 'http://127.0.0.1:4323';
 assert.match(base, /^http:\/\/(127\.0\.0\.1|localhost):\d+$/);
+assert.ok(['127.0.0.1', 'localhost'].includes(new URL(process.env.DATABASE_URL).hostname), 'a local database only');
+const sql = db();
+// Leave no attempts behind, so repeat runs never reach the limits.
+after(async () => { await sql`delete from auth_attempts where kind in ('verify', 'reset-save')`; await sql.end({ timeout: 1 }); });
 const seed = JSON.parse(readFileSync(process.env.PERF_SEED || '/tmp/tca-e2e-seed.json', 'utf8'));
 
 function browser(session = '') {
@@ -74,4 +80,59 @@ test('dev role switcher returns to the remembered page', async () => {
 	const result = await visit('/dev/login', { role: 'fresh' });
 	assert.equal(result.status, 303);
 	assert.equal(pathOf(result.location), page);
+});
+
+// Netlify copies the request query onto a Location with no query of its own, so leaving a token link
+// must be a page that navigates, never a redirect.
+function leavesWithoutToken(result, token, destination, label) {
+	assert.equal(result.status, 200, label);
+	assert.equal(result.location, null, label);
+	assert.equal(result.html.match(/<a href="([^"]*)"/)?.[1], base + destination, label);
+	assert.ok(!result.html.includes(token), `${label}: no token in the page`);
+}
+async function emailToken(purpose, expires = '1 hour') {
+	const token = randomBytes(32).toString('base64url');
+	const [{ id }] = await sql`select id from families where email = ${seed.pat.email}`;
+	await sql`insert into email_tokens (id, family_id, purpose, token_hash, expires_at, email, return_path) values (${randomUUID()}, ${id}, ${purpose}, ${createHash('sha256').update(token).digest('hex')}, now() + ${expires}::interval, ${seed.pat.email}, '')`;
+	return token;
+}
+
+test('/verify: a live token goes on to /setup; an invalid or expired one leaves without it', async () => {
+	const live = await emailToken('verify');
+	const forwarded = await browser()(`/verify?token=${live}`);
+	assert.equal(forwarded.status, 302);
+	assert.equal(pathOf(forwarded.location), `/setup?token=${live}`);
+	for (const token of ['not-a-real-token', await emailToken('verify', '-1 hour')]) {
+		leavesWithoutToken(await browser()(`/verify?token=${token}`), token, '/reset-expired', token);
+	}
+});
+
+test('/verify: past the attempt limit, even a live token is left behind', async () => {
+	const token = await emailToken('verify');
+	const address = `test-${randomUUID()}`;
+	await sql`insert into auth_attempts (kind, key) select 'verify', ${address} from generate_series(1, 20)`;
+	const response = await fetch(`${base}/verify?token=${token}`, { redirect: 'manual', headers: { 'x-forwarded-for': address } });
+	leavesWithoutToken({ status: response.status, location: response.headers.get('location'), html: await response.text() }, token, '/reset-expired', 'limited');
+});
+
+test('/reset: an invalid or expired token leaves without it; a live one still saves the password', async () => {
+	const save = async (token) => {
+		const visit = browser();
+		const form = await visit(`/reset?token=${token}`);
+		assert.match(form.html, /Choose a new password/);
+		// The seed's own password, so the other tests can still sign in.
+		return visit(`/reset?token=${token}`, { token, csrf: form.csrf, password: seed.password });
+	};
+	for (const token of ['not-a-real-token', await emailToken('reset', '-1 hour')]) leavesWithoutToken(await save(token), token, '/reset-expired', token);
+	const live = await emailToken('reset');
+	const done = await save(live);
+	assert.equal(done.status, 200);
+	assert.match(done.html, /Password updated/);
+	leavesWithoutToken(await save(live), live, '/reset-expired', 'used');
+});
+
+test('a signed-in student opening a token link goes to their pages without it', async () => {
+	for (const path of ['/verify', '/setup', '/reset']) {
+		leavesWithoutToken(await browser(seed.cookies.student)(`${path}?token=dummy-token`), 'dummy-token', '/s', path);
+	}
 });
