@@ -1,8 +1,8 @@
 import { navigate } from 'astro:transitions/client';
 import { withClientState } from './url-state';
 import './confirm';
-import { delayedSkeleton, showPageSkeleton, showSheetSkeleton } from './skeletons';
-import { syncDialogs } from '../lib/dialogs';
+import { delayedSkeleton, showDestinationSkeleton, showSheetSkeleton } from './skeletons';
+import { dialogLocal, dialogsInOverlays, isDialogKey, rememberDialogKeys, sameState, syncDialogs } from '../lib/dialogs';
 // @ts-expect-error Astro provides the same adapter virtual module to ClientRouter.
 import { internalFetchHeaders } from 'virtual:astro:adapter-config/client';
 import type { TransitionBeforePreparationEvent, TransitionBeforeSwapEvent } from 'astro:transitions/client';
@@ -265,6 +265,7 @@ function prepareSearch(doc: Document, path: string) {
 }
 function prepare() {
 	syncDialogs(document, dialogNavigation?.url ?? new URL(location.href));
+	rememberDialogKeys(document, new URL(location.href));
 	prepareSearch(document, location.pathname);
 	for (const anchor of document.querySelectorAll<HTMLAnchorElement>('a[href]')) {
 		const url = new URL(anchor.href, location.href);
@@ -318,8 +319,8 @@ document.addEventListener('keydown', (event) => {
 	const dialog = activeDialog();
 	if (!dialog) return;
 	if (event.key === 'Escape') {
-		// The header's close button first; a footer Cancel only when there is none.
-		const close = dialog.querySelector<HTMLAnchorElement>('a.sh-ic[aria-label="Close"]') ?? dialog.querySelector<HTMLAnchorElement>('a.btn-s');
+		// A stacked panel's Back first (StackSheet), then the header's close button; a footer Cancel only when there is none.
+		const close = dialog.querySelector<HTMLAnchorElement>('a[data-sheet-back]') ?? dialog.querySelector<HTMLAnchorElement>('a.sh-ic[aria-label="Close"]') ?? dialog.querySelector<HTMLAnchorElement>('a.btn-s');
 		if (close) { event.preventDefault(); close.click(); }
 	}
 	if (event.key === 'Tab') {
@@ -355,16 +356,19 @@ document.addEventListener('click', (event) => {
 	const anchor = target.closest<HTMLAnchorElement>('a[href]');
 	if (!anchor || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || anchor.target && anchor.target !== '_self') return;
 	const url = new URL(anchor.href);
-	const local = Array.from(document.querySelectorAll<HTMLElement>('[data-instant-dialog-url]')).filter(node => new URL(node.dataset.instantDialogUrl!, location.href).href === url.href);
-	if (local.length) {
-		event.preventDefault(); returnFocus = anchor;
-		void navigateDialog(url, { sourceElement: anchor, info: { portalDialog: true } });
-		return;
-	}
+	// data-dialog-refresh: back to the sheet's own URL, but its content must be rendered again (Cancel on a form
+	// edited in place in the sheet, e.g. TourTimeForm). The router fetches it like any other page.
+	if (anchor.hasAttribute('data-dialog-refresh')) return;
 	const overlay = anchor.closest<HTMLElement>('[data-instant-dialog-close]');
 	if (overlay && new URL(overlay.dataset.instantDialogClose!, location.href).href === url.href) {
 		event.preventDefault();
 		closeDialog(overlay);
+		return;
+	}
+	const local = Array.from(document.querySelectorAll<HTMLElement>('[data-instant-dialog-url]')).some(node => new URL(node.dataset.instantDialogUrl!, location.href).href === url.href);
+	if (local || dialogLocal(document, new URL(location.href), withClientState(url))) {
+		event.preventDefault(); returnFocus = anchor;
+		void navigateDialog(url, { sourceElement: anchor, info: { portalDialog: true } });
 	}
 }, true);
 
@@ -376,10 +380,13 @@ function closeDialog(overlay: HTMLElement) {
 	});
 	syncDialogs(document, url);
 	if (returnFocus?.isConnected && visible(returnFocus)) returnFocus.focus({ preventScroll: true });
-	// Confirmation dismissal preserves its parent sheet's draft. Closing a sheet
-	// revalidates the page too (for example /tour hides its booking form under Other time).
-	const confirmation = overlay.querySelector(':scope > .dlg');
-	void navigateDialog(url, { info: confirmation ? { portalDialog: true } : undefined }).then(() => {
+	// Nothing to fetch when the page beneath is already there: the list stays exactly as it was
+	// (scroll, filters, selection), and a confirmation keeps its parent sheet's draft. A sheet that
+	// closes back to one the page hasn't rendered (a child sheet to its family) asks the server,
+	// which then swaps only the overlays (below).
+	const current = new URL(location.href), target = withClientState(url);
+	const local = !!overlay.querySelector(':scope > .dlg') || sameState(current, target) || dialogLocal(document, current, target);
+	void navigateDialog(url, { info: local ? { portalDialog: true } : undefined }).then(() => {
 		if (returnFocus?.isConnected && visible(returnFocus)) returnFocus.focus({ preventScroll: true });
 	});
 }
@@ -409,15 +416,63 @@ function navigateDialog(target: URL, options: Parameters<typeof navigate>[1]) {
 
 // Use ClientRouter for its history index, lifecycle and scroll ownership, while
 // keeping an already-rendered dialog (and typed draft) in place.
+// Back and Forward between a sheet and the page beneath it work the same way.
+const localNavigations = new WeakSet<AbortSignal>();
+// Plain GETs (no form post, no optimistic mutation): only these may swap just the overlays.
+const reads = new WeakSet<AbortSignal>();
+const isLocal = (event: TransitionBeforePreparationEvent | TransitionBeforeSwapEvent) => !!event.info?.portalDialog || localNavigations.has(event.signal);
 document.addEventListener('astro:before-preparation', (raw) => {
 	const event = raw as TransitionBeforePreparationEvent;
 	if (dialogNavigation && event.to.href !== dialogNavigation.url.href) dialogNavigation = undefined;
-	if (event.info?.portalDialog) event.loader = async () => { event.newDocument = document; };
+	if (event.navigationType === 'traverse' && !event.formData && dialogLocal(document, event.from, event.to)) localNavigations.add(event.signal);
+	if (isLocal(event)) event.loader = async () => { event.newDocument = document; };
+	else if (!event.formData && !event.info?.portalMutation) reads.add(event.signal);
 });
 document.addEventListener('astro:before-swap', (raw) => {
 	const event = raw as TransitionBeforeSwapEvent;
-	if (event.info?.portalDialog) event.swap = () => {};
+	if (isLocal(event)) event.swap = () => {};
+	else if (reads.has(event.signal) && swapsOverlaysOnly(event)) {
+		// Opening another sheet: only the overlays change. The list behind keeps its DOM, scroll and
+		// selection, and the new sheet starts at its top.
+		event.swap = () => swapOverlays(event.newDocument);
+		if (swapScroll) swapScroll = { ...swapScroll, containers: swapScroll.containers.filter(({ selector }) => selector !== '.sh-b') };
+	}
 });
+/**
+ * A GET on the same page whose only difference is which sheet is open: every key between the two
+ * URLs belongs to a sheet rendered on one side or the other (its open URL has it, its close URL doesn't).
+ */
+function swapsOverlaysOnly(event: TransitionBeforeSwapEvent) {
+	const next = event.newDocument;
+	const mine = document.querySelectorAll('[data-portal-overlays]'), theirs = next.querySelectorAll('[data-portal-overlays]');
+	if (event.from.pathname !== event.to.pathname || !mine.length || mine.length !== theirs.length) return false;
+	// A dialog in the page's own content (Settings) isn't in the boxes swapOverlays replaces: swap the whole page.
+	if (!dialogsInOverlays(document) || !dialogsInOverlays(next)) return false;
+	const keys = new Set<string>();
+	for (const node of [...document.querySelectorAll<HTMLElement>('[data-instant-dialog-url]'), ...next.querySelectorAll<HTMLElement>('[data-instant-dialog-url]')]) {
+		const open = new URL(node.dataset.instantDialogUrl!, event.to), close = new URL(node.dataset.instantDialogClose || event.to.pathname, event.to);
+		for (const key of open.searchParams.keys()) if (open.searchParams.get(key) !== close.searchParams.get(key)) keys.add(key);
+	}
+	if (!keys.size) return false;
+	const beneath = (url: URL) => { const base = new URL(url); keys.forEach(key => base.searchParams.delete(key)); return base; };
+	return sameState(beneath(event.from), beneath(event.to));
+}
+function swapOverlays(next: Document) {
+	const theirs = next.querySelectorAll('[data-portal-overlays]');
+	// A sheet that stays open across the swap (the family beneath a StackSheet) keeps its scroll.
+	const kept = new Map<string, number>();
+	document.querySelectorAll<HTMLElement>('[data-portal-overlays] [data-instant-dialog-url]:not([hidden])').forEach((node, index) => {
+		const body = node.querySelector<HTMLElement>('.sh-b');
+		if (body?.scrollTop) kept.set(`${index}:${node.dataset.instantDialogUrl}`, body.scrollTop);
+	});
+	document.querySelectorAll('[data-portal-overlays]').forEach((box, index) => box.replaceChildren(...Array.from(theirs[index].childNodes, node => document.importNode(node, true))));
+	if (!kept.size) return;
+	document.querySelectorAll<HTMLElement>('[data-portal-overlays] [data-instant-dialog-url]').forEach((node, index) => {
+		const top = kept.get(`${index}:${node.dataset.instantDialogUrl}`);
+		const body = node.querySelector<HTMLElement>('.sh-b');
+		if (top && body) requestAnimationFrame(() => { body.scrollTop = top; });
+	});
+}
 document.addEventListener('astro:after-swap', () => syncDialogs(document, dialogNavigation?.url ?? new URL(location.href)));
 window.addEventListener('popstate', () => {
 	dialogNavigation = undefined;
@@ -425,14 +480,24 @@ window.addEventListener('popstate', () => {
 });
 
 // Loading belongs to GET navigation only; optimistic POSTs retain their feedback.
+// Keys that open a sheet over the page without being general dialog keys (the calendar's item and new day,
+// a plan, a message being written), and the sheet keys whose sheet is a form rather than something to read.
+const SHEET_ONLY_KEYS = new Set(['item', 'new', 'plan', 'compose']);
+const FORM_SHEET_KEYS = new Set(['new', 'edit', 'doc', 'child', 'enroll', 'tour', 'reply', 'other', 'plan', 'compose', 'guardian', 'fee', 'line', 'tier']);
 let finishSkeleton: (() => void) | undefined;
 document.addEventListener('astro:before-preparation', (raw) => {
 	finishSkeleton?.(); finishSkeleton = undefined;
 	const event = raw as TransitionBeforePreparationEvent;
-	if (event.formData || event.info?.portalDialog || event.to.href === event.from.href) return;
-	const sheetKeys = ['sheet', 'event', 'slot', 'rule', 'reply', 'doc', 'student', 'submission', 'inquiry'];
-	const sheet = event.to.pathname === event.from.pathname && sheetKeys.some(key => event.to.searchParams.has(key) && event.to.searchParams.get(key) !== event.from.searchParams.get(key));
-	const finish = delayedSkeleton(() => sheet ? showSheetSkeleton(document) : showPageSkeleton(document));
+	if (event.formData || isLocal(event) || event.to.href === event.from.href) return;
+	// Only sheet keys change (opening another family, a child sheet back to its family): the list stays put.
+	const changed = [...new Set([...event.from.searchParams.keys(), ...event.to.searchParams.keys()])].filter(key => event.to.searchParams.get(key) !== event.from.searchParams.get(key));
+	const sheet = event.to.pathname === event.from.pathname && changed.length > 0 && changed.every(key => isDialogKey(key) || SHEET_ONLY_KEYS.has(key)) && changed.some(key => event.to.searchParams.has(key));
+	// A form sheet (adding or editing) loads as fields; a read sheet as rows. Another page loads in its own shape;
+	// the same page (a tab, filter or page of the list) keeps its measured shape.
+	const form = changed.some(key => FORM_SHEET_KEYS.has(key) && event.to.searchParams.has(key));
+	// Same page (a tab, filter, month): the header and tabs stay; what's below loads in the page's shape.
+	const finish = delayedSkeleton(() => sheet ? showSheetSkeleton(document, form)
+		: showDestinationSkeleton(document, event.to, event.sourceElement, event.to.pathname === event.from.pathname));
 	finishSkeleton = finish;
 	event.signal.addEventListener('abort', finish, { once: true });
 });

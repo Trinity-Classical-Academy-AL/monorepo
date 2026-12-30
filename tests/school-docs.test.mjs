@@ -115,6 +115,31 @@ dbtest('versions follow any cadence: many drafts and publishes in a row, labels 
 	assert.equal((await setDocVersionLabel('not-a-uuid', 'x')).ok, false);
 });
 
+dbtest('saving the draft with the editor\'s anchors keeps edited (and resolved) passages found', async (t) => {
+	await fresh(t);
+	const { createDoc, saveDocDraft, addDocComment, setDocThreadStatus, docThreads } = await school();
+	const doc = await createDoc({ title: 'Anchors', audience: 'families', by: 'a' });
+	await saveDocDraft({ versionId: doc.versionId, body: '# Health\n\nStay home with a fever of 100 degrees.', by: 'a' });
+	const author = { name: 'Claire Bennett', email: 'staff@example.com' };
+	const thread = await addDocComment({ versionId: doc.versionId, body: '100.4?', quote: '100 degrees', author });
+	assert.ok(thread.ok);
+	await setDocThreadStatus(thread.id, 'resolved', 'a');
+	// The passage is edited (the editor's highlight follows it) and saved with where it went.
+	assert.ok((await saveDocDraft({ versionId: doc.versionId, body: '# Health\n\nStay home with a fever of 100.4 degrees.', by: 'a',
+		anchors: [{ id: thread.id, quote: '100.4 degrees', occurrence: 0 }] })).ok);
+	let [found] = await docThreads(doc.versionId, 'resolved');
+	assert.deepEqual([found.quote, found.quoteOccurrence, found.anchored], ['100.4 degrees', 0, true], 'still found after the edit, resolved or not');
+	// An anchor that isn't in the saved text (or names another thread) changes nothing.
+	assert.ok((await saveDocDraft({ versionId: doc.versionId, body: '# Health\n\nStay home with a fever of 100.4 degrees.', by: 'a',
+		anchors: [{ id: thread.id, quote: 'not there', occurrence: 0 }, { id: '00000000-0000-4000-8000-000000000000', quote: 'Health', occurrence: 0 }] })).ok);
+	[found] = await docThreads(doc.versionId, 'resolved');
+	assert.equal(found.quote, '100.4 degrees');
+	// Without anchors (an older tab), an edit away from the quote loses it, as before.
+	await saveDocDraft({ versionId: doc.versionId, body: '# Health\n\nStay home with a fever.', by: 'a' });
+	[found] = await docThreads(doc.versionId, 'resolved');
+	assert.equal(found.anchored, false);
+});
+
 dbtest('comments anchor to a passage, follow the text, and import idempotently', async (t) => {
 	await fresh(t);
 	const { createDoc, saveDocDraft, publishDocVersion, startDocDraft, addDocComment, setDocThreadStatus, docThreads, importDocComment, listDocs } = await school();

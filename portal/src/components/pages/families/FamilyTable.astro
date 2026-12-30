@@ -1,9 +1,10 @@
 ---
 import ContactEmail from './ContactEmail.astro';
+import ContactStatus from './ContactStatus.astro';
 import DataTable from '../../ui/DataTable.astro';
 import Row from '../../ui/Row.astro';
 import EmptyState from '../../ui/EmptyState.astro';
-import { formatChicago } from '@tca/school';
+import { CONTACT_STATES, formatChicago } from '@tca/school';
 import { searchText, type FamilyDirectoryView } from '../../../lib/pages/families.ts';
 import { boardOnly } from '../../../lib/board-access.ts';
 interface Props { view: FamilyDirectoryView }
@@ -13,9 +14,10 @@ const selectable = !boardOnly(Astro.locals.roles ?? []);
 const emailId = (row: FamilyDirectoryView['visible'][number]) => row.account?.id ?? row.inquiries[0]?.id ?? null;
 // One primary column: the family's name (the email only when there's no name; it lives in the sheet's Details).
 // Status: where they are in the pipeline, the last thing that happened (lib/next-step.ts milestone()); the sheet holds what to do next.
+// Contact: whether anyone has contacted them, sorted not contacted, email opened, contacted.
 // Narrower windows reflow the rows into cards (portal.css, "Families directory", fd-*).
 const columns = [
-	{ label: 'Family', class: 'fd-c' }, { label: 'Status', class: 'fd-st' }, { label: 'Children', class: 'fd-kids' }, { label: 'Last activity', class: 'fd-last' },
+	{ label: 'Family', class: 'fd-c' }, { label: 'Status', class: 'fd-st' }, { label: 'Contact', class: 'fd-ct' }, { label: 'Children', class: 'fd-kids' }, { label: 'Last activity', class: 'fd-last' },
 ];
 ---
 {visible.length === 0 ? (
@@ -32,6 +34,7 @@ const columns = [
 						<span class="fd-l1">{row.name ? <span class="fd-n" title={row.name}>{row.name}</span> : id ? <ContactEmail id={id} email={email} csrf={csrf} label={contactedLabel} account={!!row.account} class="fd-n" /> : <a class="fd-n" href={`mailto:${email}`} title={email}>{email}</a>}{row.emails.length > 1 && <span class="badge b-gray">{row.emails.length} emails</span>}{row.account && joining.has(row.account.id) && <span class="badge b-gold">Join request</span>}</span>
 					</td>
 					<td class="fd-st" data-sort={status.rank}><span class:list={['ms-tag', `ms-${status.tone}`]}>{status.label}</span></td>
+					<td class="fd-ct" data-sort={CONTACT_STATES.findIndex((item) => item.value === row.contact.state)}><ContactStatus row={row} /></td>
 					<td class="fd-kids" title={row.children.length ? `Children: ${row.children.join(', ')}` : undefined}>{row.children.join(', ') || <span class="nil">—</span>}</td>
 					<td class="fd-last" title="Last activity">{formatChicago(row.lastAt, false)}</td>
 				</Row>

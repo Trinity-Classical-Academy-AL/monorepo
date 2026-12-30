@@ -1,4 +1,4 @@
-import { chicagoToday, incomingDate, type Application, type IncomingRow } from '@tca/school';
+import { chicagoToday, incomingDate, isPlaceholderInquiry, type Application, type IncomingRow } from '@tca/school';
 import type { DirectoryFamily } from './pages/families.ts';
 
 /**
@@ -68,7 +68,7 @@ export function milestone(row: DirectoryFamily, interview: { date: string; when:
 		if (app.status === 'interview') return milestoneOf(!interview ? 'invited' : interview.date < today ? 'interviewed' : 'interview-scheduled');
 		return milestoneOf(({ approved: 'approved', application_submitted: 'applied', accepted: 'accepted' } as Record<string, MilestoneKey>)[app.status] ?? 'interview-requested');
 	}
-	const real = row.inquiries.filter((inquiry) => inquiry.contactType !== 'newsletter' && inquiry.status !== 'cancelled');
+	const real = row.inquiries.filter((inquiry) => inquiry.contactType !== 'newsletter' && inquiry.status !== 'cancelled' && !isPlaceholderInquiry(inquiry));
 	// An interview request not yet on an application (applications sync from it).
 	if (!row.applications.length && real.some((inquiry) => inquiry.contactType === 'interview')) return milestoneOf('interview-requested');
 	if (row.tour.startsWith('Booked')) return milestoneOf(row.account?.tourDate && row.account.tourDate < today ? 'toured' : 'tour-scheduled');
@@ -125,7 +125,9 @@ const toHiring = (id: string): StepAction => ({ kind: 'post', label: 'Move to Hi
 
 type Draft = Omit<NextStep, 'title'>;
 function stepFor(row: DirectoryFamily, where: Milestone, interview: { date: string; when: string } | null, now: number, today: string): Draft {
-	const open = row.inquiries.filter((inquiry) => inquiry.status === 'new');
+	// A mailto click never answers an inquiry (buildDirectory takes off stamps old clicks left), so it stays open here.
+	// An account's placeholder inquiry holds only that click: the family wrote nothing to reply to.
+	const open = row.inquiries.filter((inquiry) => inquiry.status === 'new' && !isPlaceholderInquiry(inquiry));
 	const replied = { kind: 'post' as const, label: 'Mark replied', action: 'contacted', fields: { id: open.map((inquiry) => inquiry.id) } };
 
 	// A teaching inquiry and nothing else: it belongs in Hiring.
@@ -174,7 +176,7 @@ function stepFor(row: DirectoryFamily, where: Milestone, interview: { date: stri
 	}
 
 	// The family's tour (requested, proposed, booked or cancelled): staff propose, book, move or cancel it from the tour sheet, opened on this page (?tour=1).
-	const tourSheet = row.account?.tourId ? '?tour=1' : '/admin/calendar/rsvps?show=reply';
+	const tourSheet = row.account?.tourId ? '?tour=1' : '/admin/calendar';
 	const when = (prefix: RegExp) => row.tour.replace(prefix, '');
 	if (row.tour === 'Time requested') return {
 		key: 'propose', tone: 'act',

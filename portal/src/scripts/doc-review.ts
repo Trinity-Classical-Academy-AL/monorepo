@@ -35,10 +35,18 @@ function bind(root: HTMLElement, doc: DocView) {
 	let composerAt = 0;
 	let activeId = '';
 
-	// 1. Highlights: each thread's passage, found the way the server finds it.
-	const found = doc.setThreads(cards.map((card) => ({
-		id: card.dataset.sdThread!, quote: card.dataset.sdQuote ?? '', occurrence: card.dataset.sdOcc ? Number(card.dataset.sdOcc) : null, done: card.dataset.sdStatus === 'resolved',
-	})));
+	// 1. Highlights: each thread's passage, found the way the server finds it. Threads the rail hides
+	// (resolved, under "open") are followed too, unhighlighted, so edits carry their passages along and
+	// the save keeps them (doc-editor anchorsNow): showing resolved later still finds them.
+	const shownIds = new Set(cards.map((card) => card.dataset.sdThread!));
+	let hiddenThreads: { id: string; quote: string; occurrence: number | null; done: boolean }[] = [];
+	try { hiddenThreads = (JSON.parse(root.querySelector('[data-sd-anchors]')?.textContent || '[]') as typeof hiddenThreads).filter((thread) => !shownIds.has(thread.id)); } catch { /* none */ }
+	const found = doc.setThreads([
+		...cards.map((card) => ({
+			id: card.dataset.sdThread!, quote: card.dataset.sdQuote ?? '', occurrence: card.dataset.sdOcc ? Number(card.dataset.sdOcc) : null, done: card.dataset.sdStatus === 'resolved',
+		})),
+		...hiddenThreads.map((thread) => ({ ...thread, shown: false })),
+	]);
 	for (const card of cards) card.classList.toggle('loose', !found.has(card.dataset.sdThread!));
 	const paintMine = () => doc.paint(activeId, false);
 
@@ -195,6 +203,8 @@ function bind(root: HTMLElement, doc: DocView) {
 		if (!stepN) return;
 		const list = open(), at = list.findIndex((card) => card.classList.contains('on'));
 		stepN.textContent = at >= 0 ? `${at + 1} of ${list.length}` : title;
+		const total = root.querySelector<HTMLElement>('[data-sd-total]');
+		if (total) { total.hidden = at >= 0; total.textContent = String(list.length); }
 	}
 	for (const button of root.querySelectorAll<HTMLButtonElement>('[data-sd-step]')) button.addEventListener('click', () => {
 		const list = open();

@@ -471,6 +471,9 @@ export function contactedNote(name: string, now = new Date()): string {
 	return `Contacted by ${name.trim() || 'staff'} on ${formatChicago(now.toISOString(), false)}`;
 }
 
+/** Matches contactedNote's stamp (Postgres and JavaScript), not a note that merely starts "Contacted by phone". */
+export const CONTACTED_NOTE_PATTERN = '^Contacted by [^\\n]+ on [A-Z][a-z]+ [0-9]{1,2}, [0-9]{4}';
+
 /** A board member's name for this sign-in email, else ''. */
 export async function boardMemberName(email: string): Promise<string> {
 	await dbReady();

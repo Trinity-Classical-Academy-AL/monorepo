@@ -31,7 +31,7 @@ export function FilterSelect({ param, label, value, options, clears = [] }: {
 		setOpen(false);
 		if (next === value) return;
 		const url = new URL(location.href);
-		for (const key of [param, ...clears, 'contact']) url.searchParams.delete(key);
+		for (const key of [param, ...clears]) url.searchParams.delete(key);
 		if (next) url.searchParams.set(param, next);
 		void navigate(url.pathname + url.search);
 	}

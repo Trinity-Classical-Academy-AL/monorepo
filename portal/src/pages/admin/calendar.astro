@@ -7,7 +7,6 @@ import SheetBody from '../../components/ui/SheetBody.astro';
 import SheetFooter from '../../components/ui/SheetFooter.astro';
 import Toast from '../../components/ui/Toast.astro';
 import PortalLayout from '../../layouts/PortalLayout.astro';
-import { RouteTabs } from '../../components/RouteTabs.tsx';
 import { FilterSelect } from '../../components/FilterSelect.tsx';
 import { AUDIENCES, CALENDAR_TYPES, eventDate } from '@tca/school';
 import { itemPath, loadCalendar } from '../../lib/pages/calendar.ts';
@@ -21,7 +20,7 @@ const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
 const page = await loadCalendar(Astro);
 if (page instanceof Response) return page;
-const { csrf, error, today, month, byDay, shown, link, typeFilter, audienceFilter, sheetOpen, newDate, editing, sheetType, form, people, needReply, toast, viewing, skipped } = page;
+const { csrf, error, today, month, byDay, shown, link, dayOpen, typeFilter, audienceFilter, sheetOpen, newDate, editing, sheetType, form, people, toSchedule, toast, viewing, skipped } = page;
 
 const [year, monthIndex] = [Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1];
 const iso = (date: Date) => date.toISOString().slice(0, 10);
@@ -43,17 +42,32 @@ const closeUrl = link({});
 const REPEAT_LABEL = { weekdays: 'Every weekday', weekly: 'Every week', '2weeks': 'Every 2 weeks', '3weeks': 'Every 3 weeks', monthly: 'Every month' } as Record<string, string>;
 const typeLabel = (value: string) => CALENDAR_TYPES.find((item) => item.value === value)?.label ?? value;
 const weekday = (day: string) => new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+type Item = (typeof shown)[number];
+const span = (item: Item) => item.allDay ? 'All day' : `${clock(item.start)}${item.end ? `–${clock(item.end)}` : ''}`;
+// Sign-up state, the one number staff look for: who's coming or booked.
+const signupText = (list: Item[]) => {
+	const first = list[0];
+	const taken = list.reduce((sum, item) => sum + item.taken, 0), capacity = list.reduce((sum, item) => sum + (item.capacity ?? 0), 0);
+	return first.signup === 'booking' ? `${taken} of ${capacity} booked` : first.signup === 'rsvp' ? `${taken} coming${capacity ? ` of ${capacity}` : ''}` : '';
+};
+// The month as an agenda: one block per day; back-to-back items of the same kind and title (a run of
+// interview or tour slots) fold into one line that opens the day.
+const agenda = [...monthItems.reduce((days, item) => days.set(item.date, [...(days.get(item.date) ?? []), item]), new Map<string, Item[]>())]
+	.map(([date, list]) => ({ date, runs: list.reduce((runs, item) => {
+		const last = runs.at(-1);
+		if (last && last[0].type === item.type && last[0].title === item.title && !item.allDay && item.signup !== 'rsvp') last.push(item); else runs.push([item]);
+		return runs;
+	}, [] as Item[][]) }));
+const runTime = (run: Item[]) => run.length === 1 ? span(run[0]) : `${clock(run[0].start)}–${clock(run.at(-1)!.end || run.at(-1)!.start)}`;
+const dayItems = dayOpen ? byDay.get(dayOpen) ?? [] : [];
 ---
 <PortalLayout title="Calendar — TCA Portal" current="/admin/calendar" roles={family.roles} name={family.name} email={family.email}>
 	<PageHeader>
 		<h1>Calendar</h1>
-		<RouteTabs slot="tabs" client:load label="Calendar" tabs={[
-			{ href: '/admin/calendar', label: 'Calendar', current: true },
-			{ href: '/admin/calendar/rsvps', label: needReply ? `RSVPs · ${needReply}` : 'RSVPs', current: false },
-		]} />
-		<Fragment slot="actions"><a class="btn btn-p btn-sm" href={link({ new: month === today.slice(0, 7) ? today : `${month}-01` })}><Icon name="plus" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />New</a></Fragment>
+		<Fragment slot="actions"><a class="btn btn-s btn-sm" href="/admin/tours-export"><Icon name="download" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" />Export tours</a><a class="btn btn-p btn-sm" href={link({ new: month === today.slice(0, 7) ? today : `${month}-01` })}><Icon name="plus" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />New</a></Fragment>
 	</PageHeader>
 	{toast && <Toast>{toast}</Toast>}
+	{toSchedule.length > 0 && <p class="cal-ask"><span class="cal-ask-dot" aria-hidden="true"></span><span>{toSchedule.length === 1 ? 'A tour request needs a time:' : `${toSchedule.length} tour requests need a time:`}</span> {toSchedule.map((row, index) => <>{index > 0 && ', '}<a href={row.href}>{row.name}</a></>)}</p>}
 	<div class="cal-bar">
 		<div class="cal-nav">
 			<a class="cal-step" href={link({ m: shift(-1) })} aria-label="Previous month"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg></a>
@@ -75,12 +89,12 @@ const weekday = (day: string) => new Intl.DateTimeFormat('en-US', { weekday: 'sh
 					<span class="cal-n">{cell.day}</span>
 					<a class="cal-add" href={link({ new: cell.date, type: '' })} aria-label={`Add on ${cell.date}`}><Icon name="plus" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></a>
 					<div class="cal-evs">
-						{onDay.slice(0, 4).map((item) => (
+						{onDay.slice(0, 3).map((item) => (
 							<a class:list={['cal-ev', `ev-${item.type}`, item.type !== 'private_tour' && item.audience.length === 1 && item.audience[0] === 'staff' && 'ev-staff']} href={itemHref(item)} title={`${item.title}${item.allDay ? '' : ` · ${clock(item.start)}`} · ${audienceText(item.audience)}`}>
 								{!item.allDay && <span class="cal-t">{clock(item.start)}</span>} {item.title}
 							</a>
 						))}
-						{onDay.length > 4 && <a class="cal-more" href="#month-list">+{onDay.length - 4} more</a>}
+						{onDay.length > 3 && <a class="cal-more" href={link({ day: cell.date })}>+{onDay.length - 3} more</a>}
 					</div>
 					{onDay.length > 0 && <span class="cal-dots" aria-hidden="true">{onDay.slice(0, 3).map((item) => <i class={`dot-${item.type}`} />)}</span>}
 				</div>;
@@ -91,14 +105,34 @@ const weekday = (day: string) => new Intl.DateTimeFormat('en-US', { weekday: 'sh
 	<section class="cal-month-list" id="month-list">
 		<h2 class="ev-h">This month</h2>
 		{monthItems.length === 0 ? <p class="mute">Nothing on the calendar in {monthLabel}. Click a day to add something.</p> : (
-			<ul class="ev-list">{monthItems.map((item) => (
-				<li><a href={itemHref(item)}><span class="ev-date"><span>{weekday(item.date)}</span><strong>{Number(item.date.slice(8))}</strong></span>
-					<span class="ev-t"><strong><Icon name={typeIcon[item.type]} aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /> {item.title}</strong>
-						<span class="mute">{[item.allDay ? 'All day' : `${clock(item.start)}${item.end ? `–${clock(item.end)}` : ''}`, audienceText(item.audience), item.signup === 'booking' ? `${item.taken}/${item.capacity} booked` : item.signup === 'rsvp' ? `${item.taken} coming${item.capacity ? ` of ${item.capacity}` : ''}` : '', item.location].filter(Boolean).join(' · ')}</span></span></a></li>
+			<ul class="ev-list ev-agenda">{agenda.map(({ date, runs }) => (
+				<li><span class:list={['ev-date', date === today && 'today']}><span>{weekday(date)}</span><strong>{Number(date.slice(8))}</strong></span>
+					<div class="ev-lines">{runs.map((run) => {
+						const first = run[0], signups = signupText(run);
+						return <a class="ev-line" href={run.length > 1 ? link({ day: date }) : itemHref(first)}>
+							<span class="ev-time">{runTime(run)}</span>
+							<span class="ev-name"><i class={`dot-${first.type}`} />{first.title}{run.length > 1 && <span class="ev-x">{run.length} times</span>}</span>
+							{signups && <span class:list={['ev-sign', first.taken > 0 || run.some((item) => item.taken > 0) ? 'on' : '']}>{signups}</span>}
+						</a>;
+					})}</div>
+				</li>
 			))}</ul>
 		)}
 	</section>
 
+	{dayOpen && <Sheet slot="overlay" openUrl={link({ day: dayOpen })} closeUrl={closeUrl} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': `Everything on ${eventDate(`${dayOpen}T17:00:00Z`)}` }}>
+		<SheetHeader closeHref={closeUrl}><div class="sh-tt"><h2 class="h2">{eventDate(`${dayOpen}T17:00:00Z`)}</h2><p class="mute">{dayItems.length} {dayItems.length === 1 ? 'thing' : 'things'} on the calendar</p></div></SheetHeader>
+		<SheetBody>
+			{dayItems.length === 0 ? <p class="mute">Nothing on this day.</p> : <ul class="ev-day-list">{dayItems.map((item) => (
+				<li><a class="ev-line" href={itemHref(item)}>
+					<span class="ev-time">{span(item)}</span>
+					<span class="ev-name"><i class={`dot-${item.type}`} />{item.title}</span>
+					{signupText([item]) && <span class:list={['ev-sign', item.taken > 0 && 'on']}>{signupText([item])}</span>}
+				</a></li>
+			))}</ul>}
+		</SheetBody>
+		<SheetFooter><span class="grow"></span><a class="btn btn-s btn-sm" href={link({ new: dayOpen })}>Add on this day</a></SheetFooter>
+	</Sheet>}
 	{sheetOpen && <Sheet slot="overlay" openUrl={link(editing ? { item: editing.key, ...(viewing ? {} : { edit: '1' }) } : { new: newDate })} closeUrl={closeUrl} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': editing ? editing.title : 'Add to the calendar' }}>
 		{viewing && editing ? <div class="cal-view">
 			<SheetHeader closeHref={closeUrl}><div class="sh-tt"><h2 class="h2">{editing.title}</h2><p class="mute">{eventDate(`${editing.date}T17:00:00Z`)}{editing.allDay ? ' · All day' : ` · ${clock(editing.start)}${editing.end ? `–${clock(editing.end)}` : ''}`}</p></div><a class="sh-ic sh-expand" href={itemPath(editing.key)} aria-label="Open full page" title="Open full page"><Icon name="expand" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></a></SheetHeader>

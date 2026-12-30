@@ -12,7 +12,8 @@ const {id,email,csrf,label,account=false,class:className}=Astro.props;
   // Keep the browser's mailto default action synchronous and independent of this request.
   const id=link.dataset.contactEmail!;pending.add(id);
   const form=document.createElement('form');
-  form.dataset.optimistic='status:Contacted|contacted';form.dataset.optimisticTarget=id;form.dataset.contactedLabel=link.dataset.contactedLabel;
+  // Opening an email isn't sending it: only a "Not contacted" family changes, to "Email opened, not confirmed sent".
+  form.dataset.optimistic='email-opened';form.dataset.optimisticTarget=id;form.dataset.contactedLabel=link.dataset.contactedLabel;
   const body=new FormData();body.set('csrf',link.dataset.contactCsrf || '');body.set('action',link.dataset.contactAccount?'email-account':'emailed');body.set('id',id);
   const undo=optimisticUpdate(form,body);
   try {

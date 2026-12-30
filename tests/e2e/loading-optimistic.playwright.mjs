@@ -124,14 +124,12 @@ try {
   await selectContacted(page,inquiryRow);await committed;await settled(page);
   assert.equal((await db()`select status from inquiries where email=${inquiryEmail}`)[0].status,'contacted');
   await db()`update inquiries set status='new' where email=${inquiryEmail}`;
-  // No initial SSR loader; slow page navigation has exactly the source table's cells and rows.
-  // Calendar → RSVPs is a table page, like Tours was.
-  await goto('/admin/calendar/rsvps');assert.equal(await page.locator('[data-skeleton]').count(),0);
-  const cells=await visible('.tbox').locator('th,td').count(),rows=await visible('.tbox').locator('tr').count();
+  // No initial SSR loader; a slow navigation to another page shows that page's shape (Documents is a list).
+  await goto('/admin/families');assert.equal(await page.locator('[data-skeleton]').count(),0);
   const nav=await gate(page,'/admin/documents','GET');
   try {
    await link(page,`/admin/documents?r4=slow-${width}`);await visible('[data-skeleton]').waitFor();
-   const skeleton=visible('[data-skeleton]');assert.ok(await skeleton.locator('.skeleton-shape').count()>=cells);assert.equal(await skeleton.locator('.skeleton-rule').count(),rows);
+   const skeleton=visible('[data-skeleton]');assert.ok(await skeleton.locator('.sk-rows>div').count()>=5);assert.ok(await skeleton.locator('.sk-band').count());
    await capture(page,'page-skeleton',width);
    await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await skeleton.locator('.skeleton-shape').first().evaluate(el=>getComputedStyle(el,'::after').animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
    nav.release();await page.waitForURL(/r4=slow/);await page.waitForFunction(()=>!document.querySelector('.portal-loading'));await visible('h1').getByText('Documents',{exact:true}).waitFor();
@@ -139,12 +137,15 @@ try {
   // Sheet GETs fetch into a temporary sheet, then replace fields with the real form.
   const sheet=await gate(page,'/admin/documents','GET');
   try {
-   await link(page,`/admin/documents?doc=${doc}&r4=sheet-${width}`);await visible('[data-loading-sheet] .skeleton-input').first().waitFor();
+   // Keep the page's own r4 marker: the sheet skeleton shows only when nothing but sheet keys change.
+   await visible('main').evaluate(el=>{el.dataset.r4Behind='1';});
+   await link(page,`/admin/documents?r4=slow-${width}&doc=${doc}`);await visible('[data-loading-sheet] .sk-field').first().waitFor();
    await capture(page,'sheet-skeleton',width);
-   sheet.release();await page.waitForURL(/r4=sheet/);await visible('[name=title]').waitFor();assert.equal(await page.locator('[data-loading-sheet]').count(),0);
+   sheet.release();await page.waitForURL(url=>url.searchParams.get('doc')===doc);await visible('[name=title]').waitFor();assert.equal(await page.locator('[data-loading-sheet]').count(),0);
+   assert.equal(await visible('main').getAttribute('data-r4-behind'),'1','the page behind the sheet is not reloaded');
   } finally {await sheet.close();}
   // A fast response must not mount a skeleton at all (MutationObserver catches even a flash).
-  await goto('/admin/calendar/rsvps');await page.evaluate(()=>{window.r4Flashes=0;new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)if(node.nodeType===1&&(node.matches('[data-skeleton],[data-loading-sheet]')||node.querySelector('[data-skeleton],[data-loading-sheet]')))window.r4Flashes++;}).observe(document.body,{subtree:true,childList:true});});
+  await goto('/admin/families');await page.evaluate(()=>{window.r4Flashes=0;new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)if(node.nodeType===1&&(node.matches('[data-skeleton],[data-loading-sheet]')||node.querySelector('[data-skeleton],[data-loading-sheet]')))window.r4Flashes++;}).observe(document.body,{subtree:true,childList:true});});
   const fastHTML=await (await context.request.get(base+'/admin/documents')).text();
   const fastPath=`/admin/documents?r4=fast-${width}`;
   await page.route(`**${fastPath}`,route=>route.fulfill({status:200,contentType:'text/html',body:fastHTML}));

@@ -1,0 +1,22 @@
+---
+import Sheet from './Sheet.astro';
+import Icon from './Icon.astro';
+/**
+ * A panel stacked over another sheet (Stripe-style): the sheet beneath stays rendered and shows a strip at
+ * the left, so Back, Escape or a click on that strip return to it instantly, as it was (no request).
+ * Render it right after the sheet it covers, inside the same overlay slot. `openUrl` adds one key to the
+ * base sheet's URL (e.g. ?family=…&child=new); `backUrl` is the base sheet's own URL; `closeUrl` closes both.
+ */
+interface Props { openUrl: string; backUrl: string; closeUrl: string; back: string; title: string; label?: string }
+const { openUrl, backUrl, closeUrl, back, title, label } = Astro.props;
+---
+<Sheet openUrl={openUrl} closeUrl={backUrl} overlay={{ class: 'ov ov-side ov-stack' }} dialog={{ class: 'ssheet ssheet-stack', role: 'dialog', 'aria-modal': 'true', 'aria-label': label ?? title }}>
+	<div class="sh-h stack-h">
+		<a class="stack-back" href={backUrl} data-sheet-back aria-label={`Back to ${back}`}><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg><span>{back}</span></a>
+		<a class="sh-ic" href={closeUrl} aria-label="Close" title="Close"><Icon name="close" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" /></a>
+	</div>
+	<div class="sh-b stack-b">
+		<h2 class="h2 stack-t">{title}</h2>
+		<slot />
+	</div>
+</Sheet>

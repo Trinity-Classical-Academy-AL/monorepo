@@ -1,7 +1,6 @@
 ---
 import FamilyTable from '../../components/pages/families/FamilyTable.astro';
 import FamilySheet from '../../components/pages/families/FamilySheet.astro';
-import TourRequestSheet from '../../components/pages/tour/TourRequestSheet.astro';
 import PageHeader from '../../components/ui/PageHeader.astro';
 import EmptyState from '../../components/ui/EmptyState.astro';
 import Icon from '../../components/ui/Icon.astro';
@@ -32,9 +31,9 @@ if (Astro.url.searchParams.get('export') === '1' && Astro.request.method === 'GE
 // Status: the milestones families on this tab are at (the chosen one stays listed even at zero).
 const statuses = page.statusCounts.filter((item) => item.count > 0 || item.value === page.status);
 // Narrow screens fold the filter pills and the sort into one "Filters" toggle; its badge counts what's narrowed.
-const activeFilters = (tab === 'enrolled' ? ['activity'] : ['status', 'activity']).filter((key) => Astro.url.searchParams.get(key)).length;
+const activeFilters = (tab === 'enrolled' ? ['contact', 'activity'] : ['status', 'contact', 'activity']).filter((key) => Astro.url.searchParams.get(key)).length;
 const sort = Astro.url.searchParams.get('sort') ?? '';
-const sorts = [['', 'Default order'], ['-last-activity', 'Newest activity'], ['last-activity', 'Oldest activity'], ['family', 'Name A–Z'], ['-family', 'Name Z–A'], ['-status', 'Furthest along']];
+const sorts = [['', 'Default order'], ['-last-activity', 'Newest activity'], ['last-activity', 'Oldest activity'], ['family', 'Name A–Z'], ['-family', 'Name Z–A'], ['-status', 'Furthest along'], ['contact', 'Not contacted first']];
 ---
 <PortalLayout title="Families — TCA Portal" current="/admin/families" roles={family.roles} name={family.name} email={family.email}>
 	<PageHeader>
@@ -47,14 +46,15 @@ const sorts = [['', 'Default order'], ['-last-activity', 'Newest activity'], ['l
 		{!limited && <Fragment slot="actions"><a class="btn btn-s btn-sm" href={exportHref}>Export CSV</a></Fragment>}
 	</PageHeader>
 	{toast && <Toast>{toast}</Toast>}
-	{page.error && <p class="alert alert-err" role="alert">{page.error}</p>}
+	{page.error && !page.selected && <p class="alert alert-err" role="alert">{page.error}</p>}
 	<form class="tools" method="get" data-local-search={!q ? true : undefined}>
 		{tab !== 'all' && <input type="hidden" name="tab" value={tab} />}
-		{['status', 'activity'].map((key) => Astro.url.searchParams.get(key) && <input type="hidden" name={key} value={Astro.url.searchParams.get(key)} />)}
+		{['status', 'contact', 'activity'].map((key) => Astro.url.searchParams.get(key) && <input type="hidden" name={key} value={Astro.url.searchParams.get(key)} />)}
 		<label class="srch"><Icon name="search" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /><input class="inp" name="q" value={q} placeholder="Search name, email or child" aria-label="Search name, email or child" /></label>
 		<button type="button" class="fd-ftog" data-filters-toggle aria-expanded="false"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M4 7h16M7 12h10M10 17h4" /></svg>Filters{activeFilters > 0 && <span class="fd-fn" aria-label={`${activeFilters} active`}>{activeFilters}</span>}</button>
 		<div class="filters" role="group" aria-label="Filters">
 			{tab !== 'enrolled' && <FilterSelect client:idle param="status" label="Status" value={page.status} options={[{ value: '', label: 'All' }, ...statuses.map((item) => ({ value: item.value, label: `${item.label} · ${item.count}` }))]} />}
+			<FilterSelect client:idle param="contact" label="Contact" value={page.contact} options={[{ value: '', label: 'All' }, ...page.contactCounts.map((item) => ({ value: item.value, label: `${item.label} · ${item.count}` }))]} />
 			<FilterSelect client:idle param="activity" label="Last activity" value={page.activity} options={[
 				{ value: '', label: 'This school year' },
 				{ value: '7', label: 'Last 7 days' },
@@ -68,9 +68,8 @@ const sorts = [['', 'Default order'], ['-last-activity', 'Newest activity'], ['l
 	<FamilyTable view={page} />
 	<EmptyState data-search-empty hidden><p class="h3">No families match your search</p></EmptyState>
 	{!limited && <SelectionBar><button type="button" class="btn btn-gd btn-sm" data-selection-action="/admin/families/remove" title="Remove from the Families list">Remove…</button><button type="button" class="btn btn-p btn-sm" data-selection-action="/admin/families/merge" data-min="2" title="Select two or more families to merge">Merge families…</button></SelectionBar>}
-	{page.tourRequest && page.selected && !limited
-		? <TourRequestSheet slot="overlay" request={page.tourRequest} csrf={page.csrf} error={page.error} draft={page.tourDraft} openUrl={page.href({ family: page.selected.key, tour: '1' })} closeUrl={page.href({ family: page.selected.key })} />
-		: <FamilySheet slot="overlay" view={page} />}
+	{/* ?tour=1, ?child= and ?enroll=1 edit in place inside the family's sheet (TourTimeForm, ChildForm). */}
+	<FamilySheet slot="overlay" view={page} />
 </PortalLayout>
 <script>
 	// Narrow toolbar: the Filters button shows or hides the pills and sort (portal.css, "Families directory").

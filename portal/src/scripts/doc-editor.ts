@@ -30,7 +30,8 @@ import { docExtensions, docText, setHeadingStyle } from './doc-schema';
 const SAVE_AFTER = 800;
 const RETRY_AFTER = 5000;
 
-export type Thread = { id: string; quote: string; occurrence: number | null; done: boolean };
+/** `shown: false`: followed through edits (so its passage is saved) but not highlighted (a resolved thread the rail hides). */
+export type Thread = { id: string; quote: string; occurrence: number | null; done: boolean; shown?: boolean };
 export type DocView = {
 	editor: Editor;
 	editable: boolean;
@@ -44,6 +45,8 @@ export type DocView = {
 	passage: () => { quote: string; occurrence: number; top: number } | null;
 	onThreadClick: (handler: (id: string) => void) => void;
 	flush: () => Promise<void>;
+	/** Every followed comment's passage as it is now (quote + occurrence), for the save. */
+	anchors: () => { id: string; quote: string; occurrence: number }[];
 };
 
 type Saver = { root: HTMLElement; dirty: boolean; saving: Promise<void> | null; flush: () => Promise<void> };
@@ -214,12 +217,12 @@ function settleNumbering(state: EditorState) {
 	return tr;
 }
 
-type Range = { id: string; from: number; to: number; done: boolean };
+type Range = { id: string; from: number; to: number; done: boolean; shown: boolean };
 type Comments = { ranges: Range[]; active: string; hidden: boolean; decorations: DecorationSet };
 const commentsKey = new PluginKey<Comments>('docComments');
 const paintComments = (doc: PmNode, value: Omit<Comments, 'decorations'>): Comments => ({
 	...value,
-	decorations: value.hidden ? DecorationSet.empty : DecorationSet.create(doc, value.ranges.filter((range) => range.to > range.from).map((range) =>
+	decorations: value.hidden ? DecorationSet.empty : DecorationSet.create(doc, value.ranges.filter((range) => range.to > range.from && range.shown).map((range) =>
 		Decoration.inline(range.from, range.to, { class: `sd-hl${range.done ? ' sd-hl-done' : ''}${range.id === value.active ? ' sd-hl-on' : ''}` }))),
 });
 
@@ -344,6 +347,25 @@ export function mountDoc(root: HTMLElement): DocView {
 	setEmpty();
 
 	// ---- Comments' passages ----
+	// The text between two document positions as a comment quote, and which occurrence of it it is.
+	const quoteAt = ({ text, at }: { text: string; at: number[] }, from: number, to: number) => {
+		let start = -1, end = -1;
+		for (let i = 0; i < at.length; i += 1) if (at[i] >= from && at[i] < to) { if (start < 0) start = i; end = i + 1; }
+		if (start < 0) return null;
+		while (text[start] === ' ' && start < end) start += 1;
+		while (text[end - 1] === ' ' && end > start) end -= 1;
+		const quote = text.slice(start, end);
+		if (quote.length < 2) return null;
+		return { quote, occurrence: quoteIndexes(text, quote).filter((index) => index < start).length };
+	};
+	// Where every followed comment's passage is now, saved with the body (save-doc) so it's found after a reload.
+	// A passage deleted outright is left out: its comment keeps its old quote ("Passage not found").
+	const anchorsNow = () => {
+		const ranges = commentsKey.getState(view.state)?.ranges ?? [];
+		if (!ranges.length) return [];
+		const text = docText(view.state.doc);
+		return ranges.flatMap((range) => { const found = range.to > range.from ? quoteAt(text, range.from, range.to) : null; return found ? [{ id: range.id, ...found }] : []; });
+	};
 	const dispatchComments = (meta: Partial<Comments>) => view.dispatch(view.state.tr.setMeta(commentsKey, meta).setMeta('addToHistory', false));
 	const api: DocView = {
 		editor, editable,
@@ -354,10 +376,10 @@ export function mountDoc(root: HTMLElement): DocView {
 				const quote = normalizeSpace(thread.quote).trim();
 				const start = quote ? findQuote(text, quote, thread.occurrence) : -1;
 				if (start < 0) continue;
-				ranges.push({ id: thread.id, from: at[start], to: at[start + quote.length - 1] + 1, done: thread.done });
+				ranges.push({ id: thread.id, from: at[start], to: at[start + quote.length - 1] + 1, done: thread.done, shown: thread.shown !== false });
 			}
 			dispatchComments({ ranges });
-			return new Set(ranges.map((range) => range.id));
+			return new Set(ranges.filter((range) => range.shown).map((range) => range.id));
 		},
 		paint(active, hidden) { dispatchComments({ active, hidden }); },
 		threadTop(id) {
@@ -373,17 +395,11 @@ export function mountDoc(root: HTMLElement): DocView {
 		passage() {
 			const { from, to, empty } = view.state.selection;
 			if (empty) return null;
-			const { text, at } = docText(view.state.doc);
-			let start = -1, end = -1;
-			for (let i = 0; i < at.length; i += 1) if (at[i] >= from && at[i] < to) { if (start < 0) start = i; end = i + 1; }
-			if (start < 0) return null;
-			while (text[start] === ' ' && start < end) start += 1;
-			while (text[end - 1] === ' ' && end > start) end -= 1;
-			const quote = text.slice(start, end);
-			if (quote.length < 2) return null;
-			return { quote, occurrence: quoteIndexes(text, quote).filter((index) => index < start).length, top: view.coordsAtPos(from).top };
+			const found = quoteAt(docText(view.state.doc), from, to);
+			return found && { ...found, top: view.coordsAtPos(from).top };
 		},
 		onThreadClick(handler) { threadClick = handler; },
+		anchors: anchorsNow,
 		flush: async () => {},
 	};
 
@@ -479,6 +495,7 @@ function bindEditing(root: HTMLElement, editor: Editor, api: DocView, setOpenLin
 		form.set('version', versionId);
 		form.set('base', known.join(','));
 		form.set('body', body);
+		form.set('anchors', JSON.stringify(api.anchors()));
 		setState('saving');
 		clearTimeout(slow);
 		slow = window.setTimeout(() => { if (status.dataset.kind !== 'err') setStatus('Saving…'); }, 700);

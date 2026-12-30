@@ -5,6 +5,7 @@ import type { NextStep, StepAction } from '../../../lib/next-step.ts';
 /** rowKey + contactedLabel: marking replied updates that Families row at once (data-optimistic), as Mark contacted did. */
 /** limited (Board): only the Mark replied (contacted) button; every other next step is Admin's. */
 /** flat: the current-state node at the head of a Status timeline (Timeline's "now" slot): no box, no kicker. */
+/** The default slot sits under the detail (the family's tour request, TourAsk.astro). */
 interface Props { step: NextStep; csrf: string; rowKey?: string; contactedLabel?: string; limited?: boolean; flat?: boolean }
 const { step, csrf, rowKey, contactedLabel, limited = false, flat = false } = Astro.props;
 const actions = ([step.primary && { action: step.primary, main: true }, step.secondary && { action: step.secondary, main: false }, step.extra && { action: step.extra, main: false }].filter(Boolean) as { action: StepAction; main: boolean }[])
@@ -25,6 +26,7 @@ const Wrap = flat ? 'div' : 'section';
 	{!flat && step.tone !== 'done' && <span class="ns-k">{step.tone === 'act' ? 'Next step' : 'Waiting'}</span>}
 	<strong class="ns-t">{step.title}</strong>
 	{step.detail && <p class="ns-d">{step.detail}</p>}
+	<slot />
 	{actions.length > 0 && <div class="ns-acts">{actions.map(({ action, main }) => action.kind === 'link'
 		? <a class:list={cls(main)} href={link(action.href)} data-astro-reload={action.external ? true : undefined}>{action.label}</a>
 		: <form method="post" data-enhance data-confirm={action.confirm} data-confirm-yes={action.confirmYes} data-confirm-danger={action.danger ? '' : undefined}

@@ -381,7 +381,14 @@ export const DOC_BODY_MAX = 300_000;
  * since (another tab or admin saved), the save is refused with `conflict` rather than overwriting it.
  * A save of what's already stored always goes through. Answers with the draft's revision.
  */
-export async function saveDocDraft(input: { versionId: string; body: string; by: string; base?: string[] }): Promise<Result<{ revision: string }, { conflict?: true }>> {
+/** A comment's passage as the editor last saw it: its quote and which occurrence of it, in the body being saved. */
+export type DocAnchor = { id: string; quote: string; occurrence: number };
+/**
+ * `anchors`: the editor's comment passages as of this body. Editing a passage (or adding text that repeats
+ * it earlier) moves the comment along in the editor; saving them with the body keeps the comment found after
+ * a reload, resolved ones included. Each is checked against the saved text: one that doesn't match is left as is.
+ */
+export async function saveDocDraft(input: { versionId: string; body: string; by: string; base?: string[]; anchors?: DocAnchor[] }): Promise<Result<{ revision: string }, { conflict?: true }>> {
 	await docsReady();
 	if (!UUID.test(input.versionId)) return { ok: false, error: 'Only a draft can be edited.' };
 	let body = String(input.body ?? '').replace(/\r\n?/g, '\n');
@@ -399,6 +406,17 @@ export async function saveDocDraft(input: { versionId: string; body: string; by:
 		if (body !== kept && renderMarkdown(body) === renderMarkdown(kept)) body = kept;
 		if (body !== stored) {
 			await sql`update document_versions set body_markdown = ${body}, updated_at = now() where id = ${input.versionId}`;
+		}
+		const anchors = (input.anchors ?? []).filter((anchor) => UUID.test(String(anchor?.id ?? ''))).slice(0, 1000);
+		if (anchors.length) {
+			const text = docPlainText(body);
+			for (const anchor of anchors) {
+				const quote = clip(String(anchor.quote ?? ''), 1000).replace(/\s+/g, ' ');
+				const occurrence = Math.trunc(Number(anchor.occurrence));
+				if (!quote || !(occurrence >= 0) || occurrence >= quoteIndexes(text, quote).length) continue;
+				await sql`update document_comments set quote = ${quote}, quote_occurrence = ${occurrence}
+					where id = ${anchor.id} and version_id = ${input.versionId} and parent_id is null and (quote is distinct from ${quote} or quote_occurrence is distinct from ${occurrence})`;
+			}
 		}
 		return { ok: true as const, revision };
 	});
