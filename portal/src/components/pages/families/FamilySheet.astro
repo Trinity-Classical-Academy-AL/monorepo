@@ -14,7 +14,7 @@ import SheetBody from '../../ui/SheetBody.astro';
 import Icon from '../../ui/Icon.astro';
 import { applicationStatusLabel, formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, isPlaceholderInquiry, type IncomingRow } from '@tca/school';
 import { childStatus, stageLabel, unconfirmedInquiries, type FamilyDirectoryView } from '../../../lib/pages/families.ts';
-import { canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
+import { accountEntry, canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
 import { boardOnly } from '../../../lib/board-access.ts';
 interface Props { view: FamilyDirectoryView }
 const { selected: row, focus, feed, by, csrf, error, closeUrl, href, contactedLabel, stepOf, kids, students, childSheet, editingChild: kidOnFile, childDraft, childEnrolling, enrollParam, askedTour, tourRequest, tourParam, tourDraft } = Astro.props.view;
@@ -64,7 +64,7 @@ const history: TimelineEntry[] = row ? [
 		title: cap(inquiry.contactType), preview: inquiry.message || channel(inquiry), meta: inquiry.status === 'new' ? channel(inquiry) : `${cap(inquiry.status)} · ${channel(inquiry)}`,
 		body: inquiry.message || undefined, pre: details(inquiry) || undefined })),
 	...row.updates.map((signup) => ({ at: signup.createdAt, when: incomingDate(signup.createdAt), icon: 'announcement', title: 'Joined the updates list', preview: signup.source || 'Website' })),
-	...(row.account && row.account.claimed !== false ? [{ at: row.account.createdAt, when: incomingDate(row.account.createdAt), icon: 'home', title: 'Created a portal account', preview: '' }] : []),
+	...(row.account && (row.account.claimed !== false || row.account.selfStarted) ? [{ at: row.account.createdAt, when: incomingDate(row.account.createdAt), icon: 'home', ...accountEntry(row.account) }] : []),
 ] : [];
 ---
 {row && <Sheet openUrl={href({ family: row.key })} closeUrl={closeUrl} dialog={{ class: 'ssheet fd-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Family details' }}>

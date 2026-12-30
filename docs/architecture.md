@@ -106,6 +106,8 @@ The domain uses GoDaddy nameservers `ns17.domaincontrol.com` and `ns18.domaincon
 | `STAFF_NOTIFY_EMAIL` | yes | yes | Default `michelle.taylor@trinityclassical.academy`. Tour bookings, other-time requests, and inquiries. |
 | `FEEDBACK_NOTIFY_EMAIL` | | optional | Default `bryant.brock@trinityclassical.academy`. New portal feedback, with its screenshot. Staff inboxes only. |
 | `INQUIRY_AUTOREPLY` | | optional | Set `off` to prevent automatic inquiry replies regardless of the admin setting. Absent still defaults to off until staff enable the setting. |
+| `TURNSTILE_SITE_KEY` | | optional | Cloudflare Turnstile widget key. Set with the secret to turn on the bot check (see "Bot protection"). |
+| `TURNSTILE_SECRET_KEY` | | optional | Its secret. Only one of the two set: the public forms are refused and an error is logged. |
 | `PORTAL_ORIGIN` | | yes | Default `https://portal.trinityclassical.academy`. Used in email links. |
 | `PUBLIC_SITE_URL` | | yes | Default `https://trinityclassical.academy`. Links back to the main site. |
 | `FLYER_SITE_ID` | | yes | Website Netlify site id, so portal staff uploads land in the website blob store. |
@@ -114,6 +116,17 @@ The domain uses GoDaddy nameservers `ns17.domaincontrol.com` and `ns18.domaincon
 | `SCHOOL_NOTIFY_WEBHOOK_TOKEN` | optional | optional | Bearer token for that webhook. |
 
 If `RESEND_API_KEY` is missing, the account, booking, or note is still saved. The message is written to the function log instead of sent. In local dev the portal shows the confirmation link on screen.
+
+## Bot protection
+
+The portal's public forms that create an account or email a typed address are the sign-in form (`/`, also the target of "Resend email" on `/sent`), `/forgot`, `/interested` and `/interview`.
+
+- **Turnstile.** To turn it on, create a widget in Cloudflare (Turnstile → Add widget, Managed, hostname `portal.trinityclassical.academy`), set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` on the portal, and redeploy. The answer is checked on the server before anything is created or sent. If Cloudflare can't be reached, the form is refused. To try it locally, use Cloudflare's test keys: site `1x00000000000000000000AA`, secret `1x0000000000000000000000000000000AA` (always passes) or `2x0000000000000000000000000000000AA` (always fails).
+- **Email limits** (`packages/school/src/email-limits.ts`), counted in `auth_attempts`. Setup and sign-in links: 1 per address per 15 minutes and 3 per 24 hours. Password resets: 3 and 6 per address. Per IP, counted separately for each kind: 30 per 15 minutes and 100 per 24 hours from the US or an unknown country, 5 and 20 from any other country. Past a limit nothing is created or sent, and the page looks the same as when it was. A failed send doesn't count against the address.
+- **Client IP** (`clientKey`, `portal/src/lib/security.ts`): `x-nf-client-connection-ip` on Netlify, `x-real-ip` on Railway, otherwise the first `x-forwarded-for` address. An IPv6 /64 network counts as one client.
+- **Client country** (`clientCountry`, same file): Netlify's `context.geo.country.code`, from `Astro.locals.netlify.context`. It only picks the per-IP email limit; no country is blocked. Railway and local dev have no geo, so everyone there counts as unknown and gets the higher limit. On Railway the lower limit for other countries therefore doesn't apply.
+
+An account started at the sign-in form shows as "Sign-up not finished" until its setup link is used, and only then appears in the board's daily summary.
 
 ## Local development
 

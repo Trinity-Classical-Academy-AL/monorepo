@@ -377,6 +377,9 @@ table.t{width:100%;border-collapse:collapse;font-size:14px;min-width:720px}
 .who .em{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .si-foot{margin-top:28px;font-size:13px;color:var(--mute);text-align:center}
 .si .alert{border-radius:8px}
+/* Cloudflare's check fills the form's width; its height is held so the button doesn't jump. Its minimum is 300px, so it takes a little of the gutter on the narrowest phones. */
+.ts-check{min-height:65px}
+@media (max-width:331px){.ts-check{margin-inline:-6px}}
 
 /* nav groups for roles */
 .root .nav .nav-g:first-child{padding-top:4px}

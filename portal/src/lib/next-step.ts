@@ -1,4 +1,4 @@
-import { chicagoToday, incomingDate, isPlaceholderInquiry, type Application, type IncomingRow } from '@tca/school';
+import { chicagoToday, incomingDate, isPlaceholderInquiry, type Application, type FamilyAccount, type IncomingRow } from '@tca/school';
 import type { DirectoryFamily } from './pages/families.ts';
 
 /**
@@ -39,6 +39,7 @@ export const MILESTONES = [
 	{ value: 'teaching', label: 'Teaching inquiry', tone: 'quiet' },
 	{ value: 'withdrawn', label: 'Withdrawn', tone: 'quiet' },
 	{ value: 'declined', label: 'Not approved', tone: 'quiet' },
+	{ value: 'unfinished', label: 'Sign-up not finished', tone: 'quiet' },
 	{ value: 'added', label: 'Added by staff', tone: 'active' },
 	{ value: 'signed-up', label: 'Signed up', tone: 'active' },
 	{ value: 'inquired', label: 'Inquired', tone: 'active' },
@@ -83,9 +84,15 @@ export function milestone(row: DirectoryFamily, interview: { date: string; when:
 	if (closed) return milestoneOf(closed.status === 'withdrawn' ? 'withdrawn' : 'declined');
 	if (real.length && real.every((inquiry) => inquiry.contactType === 'teaching')) return milestoneOf('teaching');
 	if (real.length) return milestoneOf('inquired');
-	if (row.account) return milestoneOf(row.account.claimed === false ? 'added' : 'signed-up');
+	if (row.account) return milestoneOf(row.account.claimed !== false ? 'signed-up' : row.account.selfStarted ? 'unfinished' : 'added');
 	return milestoneOf('updates');
 }
+
+/** How the account came to be, for a family's timeline. */
+export const accountEntry = (account: Pick<FamilyAccount, 'claimed' | 'selfStarted'>, emailVerified?: boolean) =>
+	account.claimed !== false ? { title: 'Created a portal account', preview: emailVerified === undefined ? '' : emailVerified ? 'Verified email' : 'Email not verified' }
+		: account.selfStarted ? { title: 'Sign-up not finished', preview: 'Entered this email but hasn’t used the setup link' }
+			: { title: 'Added by staff', preview: 'Hasn’t signed in yet' };
 
 const DAY = 86400000;
 const first = (name: string) => name.trim().split(/\s+/)[0] || 'there';

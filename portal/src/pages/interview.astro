@@ -1,8 +1,10 @@
 ---
 import { runActions } from '../lib/actions.ts';
 import SignLayout from '../layouts/SignLayout.astro';
+import Turnstile from '../components/Turnstile.astro';
 import { CHILD_FIELDS, INTERVIEW_ANSWERS, INTERVIEW_STATEMENTS, createInquiry, interviewInput, recordAttempt, tooManyAttempts } from '@tca/school';
 import { clientKey, csrfToken } from '../lib/security.ts';
+import { turnstileError } from '../lib/turnstile.ts';
 
 export const prerender = false;
 const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
@@ -20,7 +22,7 @@ const actionResult = await runActions(Astro, {}, {
 		const key = clientKey(Astro.request);
 		if (String(form.get('website') ?? '')) sent = true;
 		else if (await tooManyAttempts('interview', key)) error = 'Too many tries. Wait 15 minutes and try again.';
-		else {
+		else if (!(error = await turnstileError(form))) {
 			await recordAttempt('interview', key);
 			const parsed = interviewInput(form);
 			if (!parsed.ok) error = parsed.error;
@@ -57,6 +59,7 @@ const childCount = Math.min(20, Math.max(3, ...Array.from(form.keys()).map((key)
 				<details><summary class="lbl">{statement.title}</summary>{statement.paragraphs.map((paragraph) => <p class="small">{paragraph}</p>)}</details>
 				{INTERVIEW_ANSWERS.filter((field) => index === 0 ? field.section === 'faith' : field.section !== 'faith').map((field) => <div class="field"><label class="lbl" for={`answer-${field.key}`}>{field.label} <span class="opt">(optional)</span></label>{field.type === 'textarea' ? <textarea class="inp" id={`answer-${field.key}`} name={`answer.${field.key}`} maxlength="2000" rows="3">{value(`answer.${field.key}`)}</textarea> : field.type === 'select' ? <select class="inp" id={`answer-${field.key}`} name={`answer.${field.key}`}><option value="">Choose an answer</option>{field.options.map((option) => <option value={option} selected={value(`answer.${field.key}`) === option}>{option}</option>)}</select> : <input class="inp" id={`answer-${field.key}`} name={`answer.${field.key}`} type={field.type} maxlength="2000" value={value(`answer.${field.key}`)} />}{field.key === 'gqJ8Xzhd' && <p class="hint">Type your name to acknowledge the statement above.</p>}</div>)}
 			</section>)}
+			<Turnstile />
 			{error && <p class="alert alert-err" role="alert">{error}</p>}
 			<button class="btn btn-p btn-pill btn-block">Request an interview</button>
 		</form>}

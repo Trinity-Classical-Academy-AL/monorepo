@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { db, dbReady } from './db.ts';
+import { claimedSql, selfStartedSql } from './account-origin.ts';
 import { portalOrigin, sendEmail } from './email.ts';
 import { isLocalDev } from './dev/local-guard.ts';
 import { grantAccess, personEmails, PERSON_ROLES, type PersonRole } from './access.ts';
@@ -298,8 +299,12 @@ export async function composeBoardDailySummary(now = new Date()): Promise<{ subj
 	const [inquiries, signups, accounts, tours, member] = await Promise.all([
 		db()`select id, name, email, phone, contact_type, source, created_at from inquiries where created_at > ${since} and created_at <= ${until} and not prior_year and not already_family order by created_at`,
 		db()`select email, source, created_at from updates_list where created_at > ${since} and created_at <= ${until} order by created_at`,
-		db()`select f.id, f.name, f.email, f.created_at from families f where f.created_at > ${since} and f.created_at <= ${until} and f.merged_into_id is null and not ('guardian' = any(f.roles))
-			and not exists (select 1 from family_emails e where e.family_id = f.id and cardinality(e.roles) > 0) and not exists (select 1 from board_members b where b.email = lower(f.email)) order by f.created_at`,
+		// An account someone started themselves is news once its setup is finished (then, not when it was started); until then it may be a bot.
+		db()`select f.id, f.name, f.email, n.at from families f
+			cross join lateral (select case when not ${selfStartedSql()} then f.created_at when ${claimedSql()} then
+				coalesce(least(f.email_verified_at, (select min(e.verified_at) from family_emails e where e.family_id = f.id)), f.created_at) end as at) n
+			where n.at > ${since} and n.at <= ${until} and f.merged_into_id is null and not ('guardian' = any(f.roles))
+			and not exists (select 1 from family_emails e where e.family_id = f.id and cardinality(e.roles) > 0) and not exists (select 1 from board_members b where b.email = lower(f.email)) order by n.at`,
 		db()`select family_id, family_name, email, kind, created_at from tour_holds where created_at > ${since} and created_at <= ${until} and status <> 'cancelled' order by created_at`,
 		currentOnCall(now),
 	]);
