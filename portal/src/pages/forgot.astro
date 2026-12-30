@@ -1,12 +1,14 @@
 ---
 import SignLayout from '../layouts/SignLayout.astro';
+import Turnstile from '../components/Turnstile.astro';
 import { requestPasswordReset, recordAttempt, tooManyAttempts } from '@tca/school';
 import { clientKey, csrfOk, csrfToken } from '../lib/security.ts';
+import { turnstileError } from '../lib/turnstile.ts';
 
 export const prerender = false;
 const secure = Astro.url.protocol === 'https:';
 const csrf = csrfToken(Astro.cookies, secure);
-const preset = Astro.url.searchParams.get('email') || '';
+let preset = Astro.url.searchParams.get('email') || '';
 let done = false;
 let error = '';
 let sentTo = '';
@@ -14,13 +16,14 @@ let devLink = '';
 if (Astro.request.method === 'POST') {
 	const form = await Astro.request.formData();
 	const email = String(form.get('email') ?? '').trim().toLowerCase();
+	preset = email || preset;
 	const key = `${clientKey(Astro.request)}:${email}`;
 	if (!csrfOk(Astro.cookies, form)) error = 'That request expired. Try again.';
 	else if (await tooManyAttempts('reset', key)) error = 'Too many tries. Wait 15 minutes and try again.';
 	else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) error = 'Enter the email on your account.';
-	else {
+	else if (!(error = await turnstileError(form))) {
 		await recordAttempt('reset', key);
-		const result = await requestPasswordReset(email);
+		const result = await requestPasswordReset(email, { ip: clientKey(Astro.request) });
 		done = true;
 		sentTo = email;
 		if (import.meta.env.DEV && result.verifyUrl && result.email && !result.email.delivered) devLink = result.verifyUrl;
@@ -43,6 +46,7 @@ if (Astro.request.method === 'POST') {
 					<form class="form" method="post">
 						<input type="hidden" name="csrf" value={csrf} />
 						<div class="field"><label class="lbl" for="email">Email</label><input id="email" name="email" class="inp" type="email" value={preset} placeholder="name@example.com" autocomplete="email" /></div>
+						<Turnstile />
 						{error && <p class="alert alert-err" role="alert">{error}</p>}
 						<button class="btn btn-p btn-pill btn-block">Send reset link</button>
 					</form>

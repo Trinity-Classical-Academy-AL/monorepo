@@ -209,6 +209,7 @@ In Netlify: **Site configuration → Environment variables**. The full matrix is
 | `FAMILY_SESSION_SECRET` | Portal site. Required in production. | A long random secret. |
 | `PORTAL_ORIGIN` | Portal site. | `https://portal.trinityclassical.academy`. Used in email links. |
 | `RESEND_API_KEY` | Website and portal. | Resend API key. Mail is logged until this is set. |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | Portal site. Set both or neither. | Cloudflare Turnstile keys for the public forms. See "Bot protection" in `docs/architecture.md`. |
 | `EMAIL_FROM` | Website and portal. | Verified sender, for example `Trinity Classical Academy <noreply@trinityclassical.academy>`. |
 | `STAFF_NOTIFY_EMAIL` | Website and portal. | Inbox for new requests, bookings, questions, and RSVPs. |
 | `FLYER_SITE_ID` / `FLYER_BLOB_TOKEN` | Portal site. | So flyer uploads land in the website's blob store. |

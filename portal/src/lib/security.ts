@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { isIPv4, isIPv6 } from 'node:net';
 import { tokensMatch, safeNext } from '@tca/school';
 export { safeNext } from '@tca/school';
 
@@ -24,9 +25,28 @@ export function csrfTokenOk(cookies: import('astro').AstroCookies, provided: unk
 	return Boolean(expected) && typeof provided === 'string' && tokensMatch(provided, expected);
 }
 
+/**
+ * The caller's address, for rate limits. A host's own header is trusted only on that host: anywhere
+ * else a client could send it. Netlify sets NETLIFY for builds and SITE_ID for running functions.
+ */
 export function clientKey(request: Request): string {
-	const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-	return forwarded || 'local';
+	const trusted = process.env.RAILWAY_ENVIRONMENT ? 'x-real-ip' : process.env.NETLIFY || process.env.SITE_ID ? 'x-nf-client-connection-ip' : '';
+	const address = (trusted && request.headers.get(trusted)?.trim()) || request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+	return address ? network(address) : 'local';
+}
+
+/** One IPv6 connection has a whole /64 to pick addresses from, so that network counts as one client. */
+function network(address: string): string {
+	const mapped = address.replace(/^::ffff:/i, '');
+	if (isIPv4(mapped)) return mapped;
+	if (!isIPv6(address) || address.includes('.')) return address;
+	const [head, tail] = address.split('%')[0].split('::');
+	const groups = head ? head.split(':') : [];
+	if (tail !== undefined) {
+		const end = tail ? tail.split(':') : [];
+		groups.push(...Array<string>(8 - groups.length - end.length).fill('0'), ...end);
+	}
+	return `${groups.slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(':')}::/64`;
 }
 
 const AFTER_LOGIN = 'tca_after_login';

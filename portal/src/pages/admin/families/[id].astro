@@ -20,7 +20,7 @@ import SheetBody from '../../../components/ui/SheetBody.astro';
 import SheetFooter from '../../../components/ui/SheetFooter.astro';
 import { applicationStatusLabel, schoolYearOf, formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, type IncomingRow } from '@tca/school';
 import { loadFamily } from '../../../lib/pages/family.ts';
-import { canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
+import { accountEntry, canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
 import { boardOnly } from '../../../lib/board-access.ts';
 
 export const prerender = false;
@@ -57,7 +57,7 @@ const events: TimelineEntry[] = [
 	...(directory?.updates ?? []).map((row) => ({ at: row.createdAt, when: short(row.createdAt), icon: 'announcement', title: 'Joined the updates list', preview: row.source || 'Website' })),
 	// RSVPs, tour and interview bookings, tour-time requests and submitted forms, each with its current state.
 	...activity.map((row) => ({ at: row.at, when: short(row.at), icon: ACTIVITY_ICONS[row.kind], title: row.title, preview: row.preview, badge: row.badge })),
-	{ at: subject.createdAt, when: short(subject.createdAt), icon: 'home', ...(directory?.account?.claimed === false ? { title: 'Added by staff', preview: 'Hasn’t signed in yet' } : { title: 'Created a portal account', preview: subject.emailVerifiedAt ? 'Verified email' : 'Email not verified' }) },
+	{ at: subject.createdAt, when: short(subject.createdAt), icon: 'home', ...accountEntry(directory?.account ?? { claimed: true, selfStarted: false }, !!subject.emailVerifiedAt) },
 ];
 ---
 <PortalLayout title={`${displayName} — TCA Portal`} current="/admin/families" roles={family.roles} name={family.name} email={family.email}>
