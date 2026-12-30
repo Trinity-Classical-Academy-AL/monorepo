@@ -289,15 +289,22 @@ test('add child: wired into the family page and Families sheet with CSRF, the ad
 		assert.match(source, /'remove-child': async/, loader);
 	}
 	assert.match(read('portal/src/lib/pages/families.ts'), /roles: Astro\.locals\.roles/);
-	const sheet = read('portal/src/components/pages/families/ChildSheet.astro');
-	assert.match(sheet, /name="csrf"/);
-	assert.match(sheet, /<p class="hint">This records a prospective child on the family\. It does not enroll them or send any email\.<\/p>/);
-	assert.equal((sheet.match(/class="hint"/g) || []).length, 1, 'one hint line');
-	assert.doesNotMatch(sheet, /No email is sent to the family/, 'the old hint is gone');
-	assert.match(sheet, /data-confirm=\{`Remove /, 'remove asks first');
+	// The fields (and the confirmed remove form) are shared by the family page's sheet and the Families sheet's inline form.
+	const fields = read('portal/src/components/pages/families/ChildFields.astro');
+	assert.match(fields, /name="csrf"/);
+	assert.match(fields, /data-confirm=\{`Remove /, 'remove asks first');
+	for (const path of ['ChildSheet.astro', 'ChildForm.astro']) {
+		const form = read(`portal/src/components/pages/families/${path}`);
+		assert.match(form, /<ChildFields part="fields" /, path);
+		assert.match(form, /<ChildFields part="remove" /, path);
+		assert.match(form, /This records a prospective child on the family\. It does not enroll them or send any email\./, path);
+	}
 	const familySheet = read('portal/src/components/pages/families/FamilySheet.astro');
-	assert.match(familySheet, /child: 'new' \}\)}>Add child<\/a>/);
-	assert.match(familySheet, /<ChildSheet /);
+	// The Families sheet adds and edits a child in place, under its Children row (?child=new|<id>), for admins only.
+	assert.match(familySheet, /child: 'new' \}\)\}>Add child<\/a>/);
+	assert.match(familySheet, /<ChildForm /);
+	assert.doesNotMatch(familySheet, /<ChildSheet /);
+	assert.match(familySheet, /const editingChild = canEnroll \? childSheet : null/);
 	// The library never reaches for email.
 	const lib = read('packages/school/src/applications.ts');
 	const body = lib.slice(lib.indexOf('export async function saveProspectChild'), lib.indexOf('/** Enrollment status per child and school year'));
@@ -306,4 +313,73 @@ test('add child: wired into the family page and Families sheet with CSRF, the ad
 	// Only children rows (and the activity log) are written: never enrollments or the family's roles.
 	assert.doesNotMatch(body, /insert into enrollments|update enrollments|delete from enrollments|update families|roles =/);
 	assert.deepEqual([...body.matchAll(/(insert into|update|delete from) (\w+)/g)].map((match) => match[2]).sort(), ['children', 'children', 'children']);
+});
+
+test('child status: the Families sheet’s Children row summary, and the form’s starting year when enrolling', async () => {
+	const { childStatus, childSheetView } = await import('../portal/src/lib/pages/families.ts');
+	assert.equal(childStatus({ grade: '4', schoolYear: '2026–27', enrolled: true }), 'Grade 4 · Enrolled 2026–27');
+	assert.equal(childStatus({ grade: 'Rising K', schoolYear: '2027–28', enrolled: false }), 'Kindergarten · Prospective 2027–28');
+	// A sentence typed in as a grade is left off; a missing year leaves just the status.
+	assert.equal(childStatus({ grade: 'Homeschooling kindergarten, but…', schoolYear: '', enrolled: false }), 'Prospective');
+	const years = ['2027–28', '2026–27'];
+	const kid = { id: 'k1', firstName: 'Sky Addchild', grade: 'Rising 3rd', schoolYear: '2024–25' };
+	// Prospective keeps the child's own (past) year on the list; enrolling starts from this school year.
+	assert.deepEqual([childSheetView(kid, null, years).schoolYear, childSheetView(kid, null, years, true).schoolYear], ['2024–25', '2026–27']);
+	assert.equal(childSheetView(null, null, years, true).schoolYear, '2027–28', 'a new child: next year, either way');
+	assert.equal(childSheetView(kid, { id: 'k1', first: 'Sky', last: '', grade: '3', schoolYear: '2024–25' }, years, true).schoolYear, '2024–25', 'what was typed wins');
+	assert.deepEqual([childSheetView(kid, null, years).first, childSheetView(kid, null, years).last, childSheetView(kid, null, years).grade], ['Sky', 'Addchild', '3']);
+});
+
+test('enroll child: the child form with Status Enrolled enrolls that one child (and the family), saves what was typed, no email', async (t) => {
+	if (!process.env.DATABASE_URL) return t.skip('DATABASE_URL is not set');
+	const { db, getFamily, prospectChildYears, saveProspectChild, listProspectChildren } = await school();
+	const { enrollChildFrom } = await import('../portal/src/lib/pages/families.ts');
+	const sql = db();
+	const email = `enrollchild-${Date.now()}@example.com`;
+	const family = await makeFamily(sql, getFamily, 'Wren Ellis', email);
+	const [next, current] = prospectChildYears();
+	const astro = (roles) => ({ locals: { roles } });
+	const form = (fields) => { const data = new FormData(); for (const [key, value] of Object.entries({ family, ...fields })) data.set(key, value); return data; };
+	try {
+		const emailsBefore = await allEmails(sql);
+		const sky = await saveProspectChild({ familyId: family, name: 'Sky Ellis', grade: '3', schoolYear: next, by, roles: ADMIN });
+		const rue = await saveProspectChild({ familyId: family, name: 'Rue Ellis', grade: 'K', schoolYear: next, by, roles: ADMIN });
+		assert.equal(sky.ok && rue.ok, true);
+		// Not an admin, or a year enrolling can't take: nothing changes.
+		assert.equal((await enrollChildFrom(astro(['board']), form({ id: sky.id, first: 'Sky', last: 'Ellis', grade: '3', year: current }), by)).ok, false);
+		assert.equal((await enrollChildFrom(astro(ADMIN), form({ first: 'New', last: 'Kid', grade: '2', year: '2019–20' }), by)).ok, false);
+		assert.equal((await sql`select count(*)::int as n from enrollments e join children c on c.id = e.child_id where c.family_id = ${family}`)[0].n, 0);
+		// Sky, with the grade fixed in the form, for this school year.
+		const outcome = await enrollChildFrom(astro(ADMIN), form({ id: sky.id, first: 'Sky', last: 'Ellis', grade: '4', year: current }), by);
+		assert.equal(outcome.ok, true, outcome.error);
+		const kids = await kidsOf(sql, family);
+		assert.deepEqual(kids.map((kid) => [kid.name, kid.kind, kid.grade, kid.school_year]), [['Sky Ellis', 'student', '4', current], ['Rue Ellis', 'prospective', 'K', next]]);
+		assert.deepEqual((await sql`select c.name, e.grade, e.school_year, e.status from enrollments e join children c on c.id = e.child_id where c.family_id = ${family}`).map((row) => [row.name, row.grade, row.school_year, row.status]), [['Sky Ellis', '4', current, 'enrolled']]);
+		assert.ok((await sql`select roles from families where id = ${family}`)[0].roles.includes('guardian'), 'the family is enrolled');
+		assert.deepEqual((await listProspectChildren(family)).children.map((kid) => kid.firstName), ['Rue Ellis'], 'the sibling stays prospective');
+		assert.equal(await allEmails(sql), emailsBefore, 'no email');
+	} finally {
+		await sql`delete from enrollments where child_id in (select id from children where family_id = ${family})`;
+		await cleanup(sql, [family], [email]);
+	}
+});
+
+test('enroll child: a new child added with Status Enrolled becomes a student, no twin', async (t) => {
+	if (!process.env.DATABASE_URL) return t.skip('DATABASE_URL is not set');
+	const { db, getFamily, prospectChildYears } = await school();
+	const { enrollChildFrom } = await import('../portal/src/lib/pages/families.ts');
+	const sql = db();
+	const email = `enrollnew-${Date.now()}@example.com`;
+	const family = await makeFamily(sql, getFamily, 'Ash Moss', email);
+	const [, current] = prospectChildYears();
+	const data = new FormData();
+	for (const [key, value] of Object.entries({ family, first: 'Lark', last: 'Moss', grade: 'K', year: current })) data.set(key, value);
+	try {
+		const outcome = await enrollChildFrom({ locals: { roles: ADMIN } }, data, by);
+		assert.equal(outcome.ok, true, outcome.error);
+		assert.deepEqual((await kidsOf(sql, family)).map((kid) => [kid.name, kid.kind, kid.grade, kid.school_year]), [['Lark Moss', 'student', 'K', current]]);
+	} finally {
+		await sql`delete from enrollments where child_id in (select id from children where family_id = ${family})`;
+		await cleanup(sql, [family], [email]);
+	}
 });

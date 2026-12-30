@@ -26,7 +26,7 @@ test('tours fall on the second Wednesday of January, February, and March', () =>
 	assert.equal(defaultTourDates('2026-11-02')[0].capacity, 12);
 	assert.equal(TOUR_DEFAULTS.startTime, '09:00');
 	assert.equal(TOUR_DEFAULTS.endTime, '10:00');
-	assert.equal(TOUR_DEFAULTS.dismissalStorageKey, 'tca:banner:dismissed');
+	assert.equal('dismissalStorageKey' in TOUR_DEFAULTS, false, 'banners cannot be dismissed');
 });
 
 test('tour validation matches the approved field messages', () => {
@@ -50,7 +50,7 @@ test('tour validation matches the approved field messages', () => {
 	assert.ok(interest.errors.email);
 });
 
-test('banner dismissal version changes when the text changes and respects the date window', () => {
+test('banner version changes when the text changes and respects the date window', () => {
 	const banner = {
 		...emptyBanner(),
 		enabled: true,
@@ -100,7 +100,7 @@ test('a full tour date rejects the next family and keeps the first', async (t) =
 	process.env.ADMISSIONS_STORE = 'file';
 	process.env.ADMISSIONS_DATA_DIR = dir;
 	await dbReady();
-	await db()`truncate table teacher_applicant_notes, teacher_applicants, finance_entries, finance_plans, announcement_reads, students, prospect_children, applications, family_people, family_join_requests, enrollments, children, family_activity, classreach_alerts, classreach_families, classreach_students, classreach_guardians, classreach_events, classreach_sessions, classreach_sync_runs, form_assignments, school_documents, school_forms, activity, event_guest_rsvps, rsvps, questions, tour_bookings, tour_requests, tour_holds, interest_notes, inquiry_activity, inquiries, tour_dates, tour_slots, schedule_series, email_tokens, email_codes, notification_routes, family_emails, time_requests, announcements, auth_attempts, updates_list, families, settings, events, grade_alerts, report_cards, scores, assignments, message_reads, messages, message_threads, attendance, courses, class_roster_events, class_students, classes, school_years, class_groupings, school_terms restart identity`;
+	await db()`truncate table portal_feedback, teacher_applicant_notes, teacher_applicants, finance_entries, finance_plans, announcement_reads, students, prospect_children, applications, family_people, family_join_requests, enrollments, children, family_activity, classreach_alerts, classreach_families, classreach_students, classreach_guardians, classreach_events, classreach_sessions, classreach_sync_runs, form_assignments, school_documents, school_forms, activity, event_guest_rsvps, rsvps, questions, tour_bookings, tour_requests, tour_holds, interest_notes, inquiry_activity, inquiries, tour_dates, tour_slots, schedule_series, email_tokens, email_codes, notification_routes, family_emails, time_requests, announcements, auth_attempts, updates_list, families, settings, events, grade_alerts, report_cards, scores, assignments, message_reads, messages, message_threads, attendance, courses, class_roster_events, class_students, classes, school_years, class_groupings, school_terms restart identity`;
 	// Truncating settings also drops the one-time migration markers. The per-family applications step adds a
 	// constraint that already exists, so it must not run twice; production never loses this marker.
 	await db()`insert into settings (key, value) values ('applications_per_family_v1', 'true'::jsonb) on conflict (key) do nothing`;

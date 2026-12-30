@@ -214,6 +214,8 @@ export type Signup = {
 	/** A booking's time type (tour, private_tour, open_house, …); '' for RSVPs and requests. */
 	slotType: string;
 	name: string; email: string; phone: string; headCount: number; status: string; note: string; otherTime: string; createdAt: string;
+	/** The portal family a booking or request belongs to; '' for RSVPs and holds with no account. */
+	familyId: string;
 };
 /** Tour requests for a different time still waiting on staff (listSignups' 'request' rows that are new or contacted). */
 export async function openTourRequestCount(): Promise<number> {
@@ -229,7 +231,7 @@ export async function listSignups(): Promise<Signup[]> {
 			from rsvps r join events e on e.id = r.event_id join families f on f.id = r.family_id
 			union all select g.event_id, e.title, e.starts_at, e.all_day, g.name, g.email, g.head_count, g.note, g.created_at
 			from event_guest_rsvps g join events e on e.id = g.event_id`,
-		db()`select h.id, h.kind, h.status, h.family_name, h.email, h.phone, h.head_count, h.note, h.other_time, h.created_at, h.slot_id,
+		db()`select h.id, h.family_id, h.kind, h.status, h.family_name, h.email, h.phone, h.head_count, h.note, h.other_time, h.created_at, h.slot_id,
 			s.slot_date::text as slot_date, s.start_time, s.slot_type
 			from tour_holds h left join tour_slots s on s.id = h.slot_id`,
 	]);
@@ -237,14 +239,14 @@ export async function listSignups(): Promise<Signup[]> {
 	const fromRsvps: Signup[] = rsvps.map((row, index) => {
 		const when = chicagoParts(new Date(row.starts_at).toISOString());
 		return { id: `rsvp-${row.event_id}-${index}`, kind: 'rsvp', itemKey: `event:${row.event_id}`, itemTitle: String(row.title), date: when.date, start: row.all_day ? '' : when.time, slotType: '',
-			name: String(row.name || row.email), email: String(row.email || ''), phone: '', headCount: Number(row.head_count || 1), status: 'coming', note: String(row.note || ''), otherTime: '', createdAt: stamp(row.created_at) };
+			name: String(row.name || row.email), email: String(row.email || ''), phone: '', headCount: Number(row.head_count || 1), status: 'coming', note: String(row.note || ''), otherTime: '', createdAt: stamp(row.created_at), familyId: '' };
 	});
 	const fromHolds: Signup[] = holds.map((row) => ({
 		id: String(row.id), kind: row.kind === 'other' ? 'request' : 'booking', itemKey: row.slot_id ? `tour:${row.slot_id}` : '',
 		itemTitle: row.slot_type === 'open_house' ? 'Open house' : row.slot_type === 'info_night' ? 'Info night' : row.slot_type === 'interview' ? 'Interview' : 'Campus tour',
 		date: String(row.slot_date ?? ''), start: row.start_time ? String(row.start_time).slice(0, 5) : '', slotType: String(row.slot_type ?? ''),
 		name: String(row.family_name || row.email), email: String(row.email || ''), phone: String(row.phone || ''), headCount: Number(row.head_count || 1),
-		status: String(row.status), note: String(row.note || ''), otherTime: String(row.other_time || ''), createdAt: stamp(row.created_at),
+		status: String(row.status), note: String(row.note || ''), otherTime: String(row.other_time || ''), createdAt: stamp(row.created_at), familyId: String(row.family_id ?? ''),
 	}));
 	return [...fromRsvps, ...fromHolds].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.start.localeCompare(b.start) || a.createdAt.localeCompare(b.createdAt));
 }

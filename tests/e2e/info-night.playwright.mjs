@@ -213,7 +213,8 @@ try {
 	await staff.goto(`${base}/admin/events?event=${INFO_NIGHT_ID}`);
 	const guestList = staff.getByRole('dialog', { name: 'Edit event' });
 	await guestList.getByText(guestName, { exact: true }).waitFor();
-	await guestList.getByText(email, { exact: false }).waitFor();
+	// List rows show the name only; the email is in the CSV export below.
+	assert.equal(await guestList.getByText(email, { exact: false }).count(), 0);
 	assert.match(await guestList.innerText(), /4 attending/);
 	assert.match(await guestList.innerText(), /guest \(legacy\)/);
 	assert.match(await guestList.innerText(), /Updated to four/);

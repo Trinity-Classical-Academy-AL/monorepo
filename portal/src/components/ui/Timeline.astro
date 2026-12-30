@@ -5,6 +5,7 @@ import Icon from './Icon.astro';
  * preview, date, status). Entries with more to read expand in place. Entries
  * that need attention come first; past `limit`, older ones fold away and open
  * a few at a time ("Show 5 more"), so a busy family never floods the page.
+ * An optional "now" slot heads the same track with the current state.
  */
 export type TimelineEntry = {
 	at: string; when: string; icon: string; title: string; meta?: string; preview?: string;
@@ -14,17 +15,20 @@ interface Props { entries: TimelineEntry[]; limit?: number; /** How many each "S
 const { entries, limit = 5, step = 5, nested = false } = Astro.props;
 const sorted = nested ? entries : [...entries].sort((a, b) => Number(!!b.attention) - Number(!!a.attention) || Date.parse(b.at) - Date.parse(a.at));
 const shown = sorted.slice(0, limit), rest = sorted.slice(limit);
+// Rendered up front: a slot whose expression came out empty still "has" content.
+const now = !nested && Astro.slots.has('now') ? (await Astro.slots.render('now')).trim() : '';
 const svg = { 'aria-hidden': 'true', width: '14', height: '14', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const;
 ---
-{entries.length === 0 ? <p class="mute">Nothing yet.</p> : (
+{entries.length === 0 && !now ? <p class="mute">Nothing yet.</p> : (
 	<ol class="tl">
+		{now && <li class="tl-i tl-now"><Fragment set:html={now} /></li>}
 		{shown.map((entry) => (entry.body || entry.pre) ? (
 			<li class:list={['tl-i', entry.attention && 'tl-hot']}><details>
-				<summary class="tl-row"><span class="tl-ic"><Icon name={entry.icon} {...svg} /></span><strong class="tl-t">{entry.title}</strong><span class="tl-p">{entry.preview || entry.meta}</span><span class="tl-d">{entry.when}</span>{entry.badge && <span class:list={['badge', entry.badge.tone]}>{entry.badge.text}</span>}</summary>
+				<summary class="tl-row"><span class="tl-ic"><Icon name={entry.icon} {...svg} /></span><strong class="tl-t">{entry.title}</strong><span class="tl-p" title={entry.preview || entry.meta || undefined}>{entry.preview || entry.meta}</span><span class="tl-d">{entry.when}</span>{entry.badge && <span class:list={['badge', entry.badge.tone]}>{entry.badge.text}</span>}</summary>
 				<div class="tl-body">{entry.meta && <p class="mute">{entry.meta}</p>}{entry.body && <p>{entry.body}</p>}{entry.pre && <pre class="sh-pre">{entry.pre}</pre>}</div>
 			</details></li>
 		) : (
-			<li class="tl-i"><div class="tl-row"><span class="tl-ic"><Icon name={entry.icon} {...svg} /></span><strong class="tl-t">{entry.title}</strong><span class="tl-p">{entry.preview || entry.meta}</span><span class="tl-d">{entry.when}</span>{entry.badge && <span class:list={['badge', entry.badge.tone]}>{entry.badge.text}</span>}</div></li>
+			<li class="tl-i"><div class="tl-row"><span class="tl-ic"><Icon name={entry.icon} {...svg} /></span><strong class="tl-t">{entry.title}</strong><span class="tl-p" title={entry.preview || entry.meta || undefined}>{entry.preview || entry.meta}</span><span class="tl-d">{entry.when}</span>{entry.badge && <span class:list={['badge', entry.badge.tone]}>{entry.badge.text}</span>}</div></li>
 		))}
 		{rest.length > 0 && <li class="tl-more"><details><summary>Show {Math.min(rest.length, step)} more</summary><Astro.self entries={rest} limit={step} step={step} nested /></details></li>}
 	</ol>

@@ -29,8 +29,6 @@ export const TOUR_DEFAULTS = {
 	sessionDays: 14,
 	notifyWebhookEnv: 'SCHOOL_NOTIFY_WEBHOOK_URL',
 	notifyTokenEnv: 'SCHOOL_NOTIFY_WEBHOOK_TOKEN',
-	/** localStorage key. The stored value is the banner version, not a boolean. */
-	dismissalStorageKey: 'tca:banner:dismissed',
 } as const;
 
 export const GRADE_OPTIONS = [

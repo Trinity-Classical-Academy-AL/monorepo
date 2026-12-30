@@ -5,11 +5,11 @@ import { csrfToken } from '../security.ts';
 import {
 	addFamilyNote, addGuardianEmail, familyTimeline, addIncomingNote, answerJoinRequest, familyTourView, listJoinRequests, getFamily, incomingDate, listFamilyAccounts,
 	listIncoming, listProspectChildren, listApplications, listGuardians, listSignInEmails, listStudents, listUpdateSignups, markContacted, readHouseholdName, 
-	removeStudent, saveHouseholdName, saveStudent, getTourRequest, enrollmentDraft, prospectChildYears,
+	removeStudent, saveHouseholdName, saveStudent, getTourRequest, enrollmentDraft, prospectChildYears, loadContactEvidence,
 } from '@tca/school';
 import { TOUR_REQUEST_TOASTS, newTour, tourRequestActions } from './tour-request.ts';
-import { buildDirectory, contactedActions, familyFeed, noteChangeActions, interviewDates, markEnrolledFrom, nextStepActions, removeProspectChildFrom, saveProspectChildFrom, childDraftFrom, childSheetView, type ChildDraft } from './families.ts';
-import { canProposeTour, nextStep } from '../next-step.ts';
+import { buildDirectory, contactedActions, familyFeed, noteChangeActions, interviewDates, markEnrolledFrom, openTourAsk, nextStepActions, removeProspectChildFrom, saveProspectChildFrom, childDraftFrom, childSheetView, type ChildDraft } from './families.ts';
+import { canProposeTour, milestone, nextStep } from '../next-step.ts';
 
 /**
  * Full family page for any family with a portal account, prospect or enrolled.
@@ -88,13 +88,18 @@ export async function loadFamily(Astro: AstroGlobal, family: NonNullable<AstroGl
 	]);
 	const guardians = await listGuardians(subject.id);
 	// The same grouping as the Families list, so stage and follow-up always agree.
-	const directory = buildDirectory(accounts, inquiries, signups, Date.now(), await listApplications()).find((row) => row.account?.id === subject.id) ?? null;
+	const directory = buildDirectory(accounts, inquiries, signups, Date.now(), await listApplications(), await loadContactEvidence()).find((row) => row.account?.id === subject.id) ?? null;
 	const focus = directory?.inquiries.find((row) => row.status === 'new') ?? directory?.inquiries[0] ?? null;
 	const feed = directory ? await familyFeed(directory, viewer) : [];
-	const step = directory ? nextStep(directory, (await interviewDates()).get(subject.id) ?? null) : null;
+	const interview = directory ? (await interviewDates()).get(subject.id) ?? null : null;
+	const step = directory ? nextStep(directory, interview) : null;
+	// Where they are in the pipeline: the header badge (the Status timeline's head says the same).
+	const status = directory ? milestone(directory, interview) : null;
 	const tourId = Astro.url.searchParams.get('tour') === '1' ? directory?.account?.tourId : null;
 	const tourRequest = tourId ? await getTourRequest(tourId)
 		: Astro.url.searchParams.get('tour') === '1' && directory && canProposeTour(directory) ? await newTour(directory) : null;
+	// What the family asked for, under "Tour requested" in the Status timeline.
+	const askedTour = tourRequest ? null : await openTourAsk(directory);
 
 	const grades = ['K', '1', '2', '3', '4', '5', '6', '7', '8'];
 	const sheet = Astro.url.searchParams.get('sheet');
@@ -111,8 +116,8 @@ export async function loadFamily(Astro: AstroGlobal, family: NonNullable<AstroGl
 		enrolled: (value) => `Marked enrolled. No email was sent.${value === '1' ? '' : ` ${value}`}`,
 	});
 	return {
-		subject, householdName, displayName: householdName || subject.name || subject.email, self, csrf, error: actionResult.error, by, students, emails, guardians, kids, tours, requests, directory, focus, feed, step, activity,
-		grades, sheet, editing, editFirst, editRest, toast, childSheet, childFailed, tourRequest, tourDraft,
+		subject, householdName, displayName: householdName || subject.name || subject.email, self, csrf, error: actionResult.error, by, students, emails, guardians, kids, tours, requests, directory, focus, feed, step, status, activity,
+		grades, sheet, editing, editFirst, editRest, toast, childSheet, childFailed, tourRequest, askedTour, tourDraft,
 		// Mark as enrolled: rendered hidden for any prospective family, so ?enroll=1 opens at once.
 		enrollDraft: subject.roles.includes('guardian') ? null : await enrollmentDraft(subject.id),
 		enrolling: Astro.url.searchParams.get('enroll') === '1',

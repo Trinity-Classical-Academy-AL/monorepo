@@ -1,5 +1,6 @@
 ---
 import SignLayout from '../layouts/SignLayout.astro';
+import Turnstile from '../components/Turnstile.astro';
 import RsvpReturnNotice from '../components/RsvpReturnNotice.astro';
 import { csrfToken } from '../lib/security.ts';
 export const prerender = false;
@@ -15,9 +16,10 @@ const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
 			<RsvpReturnNotice />
 			{dev && <p class="hint">Dev only: <a href={dev}>Open the verification link</a></p>}
 			{email ? (
-				<form method="post" action="/">
+				<form class="form" method="post" action="/">
 					<input type="hidden" name="csrf" value={csrf} />
 					<input type="hidden" name="email" value={email} />
+					<Turnstile />
 					<button class="btn btn-s btn-pill btn-block">Resend email</button>
 				</form>
 			) : <a class="btn btn-s btn-pill btn-block" href="/">Resend email</a>}
