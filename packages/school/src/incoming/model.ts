@@ -20,6 +20,8 @@ export type IncomingInput = {
 export type IncomingRow = Omit<IncomingInput, 'externalSource' | 'externalId' | 'details'> & {
  id: string; externalSource: string; externalId: string | null; details: IncomingDetails & Record<string, unknown>;
 };
+/** Holds a portal account's contact history (markProspectEmailed); the family never wrote in, so nothing waits on a reply. */
+export const isPlaceholderInquiry = (row: { externalSource?: string }) => row.externalSource === 'portal-account';
 export type IncomingActivity = { id: string; at: string; by: string; kind: 'imported' | 'contacted' | 'note' | 'status' | 'emailed'; note: string; editedAt: string | null };
 export type IncomingEnv = Record<string, string | undefined>;
 export function incomingWritesAllowed(env: IncomingEnv = process.env): boolean {

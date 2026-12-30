@@ -5,7 +5,7 @@ import { csrfToken } from '../security.ts';
 import {
 	addFamilyNote, addGuardianEmail, familyTimeline, addIncomingNote, answerJoinRequest, familyTourView, listJoinRequests, getFamily, incomingDate, listFamilyAccounts,
 	listIncoming, listProspectChildren, listApplications, listGuardians, listSignInEmails, listStudents, listUpdateSignups, markContacted, readHouseholdName, 
-	removeStudent, saveHouseholdName, saveStudent, getTourRequest, enrollmentDraft, prospectChildYears,
+	removeStudent, saveHouseholdName, saveStudent, getTourRequest, enrollmentDraft, prospectChildYears, loadContactEvidence,
 } from '@tca/school';
 import { TOUR_REQUEST_TOASTS, newTour, tourRequestActions } from './tour-request.ts';
 import { buildDirectory, contactedActions, familyFeed, noteChangeActions, interviewDates, markEnrolledFrom, openTourAsk, nextStepActions, removeProspectChildFrom, saveProspectChildFrom, childDraftFrom, childSheetView, type ChildDraft } from './families.ts';
@@ -88,7 +88,7 @@ export async function loadFamily(Astro: AstroGlobal, family: NonNullable<AstroGl
 	]);
 	const guardians = await listGuardians(subject.id);
 	// The same grouping as the Families list, so stage and follow-up always agree.
-	const directory = buildDirectory(accounts, inquiries, signups, Date.now(), await listApplications()).find((row) => row.account?.id === subject.id) ?? null;
+	const directory = buildDirectory(accounts, inquiries, signups, Date.now(), await listApplications(), await loadContactEvidence()).find((row) => row.account?.id === subject.id) ?? null;
 	const focus = directory?.inquiries.find((row) => row.status === 'new') ?? directory?.inquiries[0] ?? null;
 	const feed = directory ? await familyFeed(directory, viewer) : [];
 	const interview = directory ? (await interviewDates()).get(subject.id) ?? null : null;

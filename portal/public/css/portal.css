@@ -3334,7 +3334,7 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 
 /* ===================================================================
    Families directory (FamilyTable, the families.astro toolbar, FamilySheet).
-   Wide: four calm columns led by the family's name, then its Status milestone. Under 1180px the rows
+   Wide: five calm columns led by the family's name, then its Status milestone and Contact status. Under 1280px the rows
    become cards and the filter pills + sort fold behind one "Filters" button.
    =================================================================== */
 .root button.fd-ftog{display:none;align-items:center;gap:6px;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--surface);color:var(--soft);font:500 var(--t-sec)/1 var(--sans);cursor:pointer;white-space:nowrap;flex:none}
@@ -3345,7 +3345,7 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 /* the table */
 .fd-t{table-layout:fixed;width:100%}
 .fd-t th.sel{width:44px}
-.fd-t .fd-st{width:200px}.fd-t .fd-kids{width:200px}.fd-t .fd-last{width:128px}
+.fd-t .fd-st{width:176px}.fd-t .fd-ct{width:236px}.fd-t .fd-kids{width:168px}.fd-t .fd-last{width:128px}
 .fd-t th{padding:10px 12px}
 .fd-t td{height:62px;padding:12px;font-size:var(--t-sec);color:var(--soft);font-variant-numeric:tabular-nums}
 .fd-t td.fd-kids{overflow:hidden;text-overflow:ellipsis}
@@ -3360,8 +3360,17 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .ms-tag{display:inline-flex;align-items:center;max-width:100%;height:24px;padding:0 10px;border:1px solid #ebe1d0;border-radius:var(--r-pill);background:#f7f2e9;color:#5c4a33;font-size:var(--t-meta);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms-tag.ms-done{border-color:#cfe0cb;background:var(--forest-tint);color:var(--forest-dark)}
 .ms-tag.ms-quiet{border-color:#e3e0d6;background:#f3f2ee;color:#5f5e57}
-/* narrow: cards. Line 1 name + status, then quiet facts. */
-@media (max-width:1179px){
+/* Contact: words first (the color only repeats them), then the date and who. */
+.ct{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:1.35;font-size:var(--t-sec)}
+.ct-l{color:var(--ink);font-weight:500}
+.ct[data-contact-state="contacted"] .ct-l{color:var(--forest-dark)}
+.ct[data-contact-state="opened"] .ct-l{color:#5c4a33}
+.ct-d{color:var(--mute);font-size:var(--t-meta);overflow:hidden;text-overflow:ellipsis}
+.ct-d:empty{display:none}
+/* The quiet one-line form in a sheet's or family page's Details: the row's own text; " · date · who" only when known. */
+.ctq-d:has(>[data-contact-detail]:empty){display:none}
+/* narrow: cards. Line 1 name + status, then contact, then quiet facts. */
+@media (max-width:1279px){
   .tools:has(.fd-ftog){flex-wrap:wrap}
   .tools:has(.fd-ftog) .srch{flex:1 1 0;max-width:none;min-width:0}
   .root button.fd-ftog,.fd-sort{display:inline-flex}
@@ -3375,6 +3384,9 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
   .fd-t thead .selbox::after{content:"Select all"}
   .fd-t tbody tr{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--s3);row-gap:3px;position:relative;padding:14px var(--s4) 14px 44px;border-bottom:1px solid var(--line)}
   .fd-t tbody tr:last-child{border-bottom:0}
+  /* above the pager the card itself is ruled off, not each cell in it */
+  .tbox:has(>.tpager:not([hidden])) .fd-t tbody tr:last-child{border-bottom:1px solid var(--line)}
+  .fd-t tbody tr:last-child>td{border-bottom:0 !important}
   .fd-t tbody tr[hidden]{display:none}
   .fd-t tbody tr:hover{background:var(--info-tint)}
   .fd-t tbody tr.is-selected{background:var(--forest-tint)}
@@ -3385,6 +3397,9 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
   .fd-t .fd-l1{flex:1 1 0;order:1}
   .fd-t td.fd-st{order:1;align-self:flex-start;flex:none;max-width:55%}
   .fd-t tbody tr::after{content:"";order:2;flex-basis:100%}
+  /* line 2: contact, its date and who beside it (wrapping under it when there's no room) */
+  .fd-t td.fd-ct{order:3;flex:1 1 100%;white-space:normal}
+  .fd-t .ct{flex-flow:row wrap;align-items:baseline;gap:0 var(--s2)}
   /* line 3: children; line 4: the quiet last-activity date */
   .fd-t td.fd-kids{order:5}
   .fd-t tbody tr::before{content:"";order:6;flex-basis:100%}
@@ -3396,7 +3411,7 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
   .root .fd-t .fd-n{font-size:var(--t-body)}
 }
 /* wide cards: lines 3 and 4 share one line */
-@media (min-width:700px) and (max-width:1179px){
+@media (min-width:700px) and (max-width:1279px){
   .fd-t tbody tr::before{display:none}
   .fd-t td.fd-last{margin-top:6px}
   .fd-t td.fd-last{margin-left:var(--s2)}

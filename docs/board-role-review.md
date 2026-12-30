@@ -117,8 +117,8 @@ on a disposable database (`tests/e2e/board-role.request.mjs`, 10 tests).
 - Turning Board off on People removes the role but leaves them on the board list (and the rotation
   and its emails). People is the super admin's full access editor; Board members is where the list is
   managed. Intended.
-- The emailed marker on an account family creates its "portal-account" inquiry (if missing) and marks
-  it Contacted, as it already does for admins. Board was given exactly this action; nothing is sent.
+- The emailed marker on an account family creates its "portal-account" inquiry (if missing) and logs
+  "Opened email" on it, as it does for admins; it doesn't mark them Contacted. Board was given exactly this action; nothing is sent.
 - Dev login only: it looks the family up by `families.email`, so a dev account whose family was merged
   would land at home. Dev only; real sign-in resolves merges.
 - The meeting dev server (3510) currently fails to hydrate the password field (duplicate React from its
