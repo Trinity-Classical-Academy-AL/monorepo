@@ -104,6 +104,7 @@ The domain uses GoDaddy nameservers `ns17.domaincontrol.com` and `ns18.domaincon
 | `RESEND_API_KEY` | yes | yes | Verification, password reset, booking and RSVP confirmations, staff notices. |
 | `EMAIL_FROM` | yes | yes | Default `Trinity Classical Academy <noreply@trinityclassical.academy>`. The domain must be verified in Resend. |
 | `STAFF_NOTIFY_EMAIL` | yes | yes | Default `michelle.taylor@trinityclassical.academy`. Tour bookings, other-time requests, and inquiries. |
+| `FEEDBACK_NOTIFY_EMAIL` | | optional | Default `bryant.brock@trinityclassical.academy`. New portal feedback, with its screenshot. Staff inboxes only. |
 | `INQUIRY_AUTOREPLY` | | optional | Set `off` to prevent automatic inquiry replies regardless of the admin setting. Absent still defaults to off until staff enable the setting. |
 | `PORTAL_ORIGIN` | | yes | Default `https://portal.trinityclassical.academy`. Used in email links. |
 | `PUBLIC_SITE_URL` | | yes | Default `https://trinityclassical.academy`. Links back to the main site. |
