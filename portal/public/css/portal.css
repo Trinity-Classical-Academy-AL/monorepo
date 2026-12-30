@@ -3591,3 +3591,34 @@ a.fbk-shot:hover{border-color:var(--forest)}
 .m .fbk-kv>div{grid-template-columns:64px minmax(0,1fr)}
 .m .fbk-status [data-scope="select"][data-part="root"]{flex:1;width:auto}
 .m .fbk-status .inp{min-height:44px}
+
+/* Admin → Events list: columns keep their natural width (slightly tighter gutters so all five fit at 1280; narrower desktops scroll inside the box); on phones each row is a stacked card (A-Events-M) with the pager count sitting plainly beneath. */
+.evt-t th,.evt-t td{padding-left:12px;padding-right:12px}
+.evt-t th:first-child,.evt-t td:first-child{padding-left:16px}
+.evt-t td:nth-child(3){max-width:190px}
+.evt-t th:last-child,.evt-t td:last-child{padding-right:16px}
+.m .tbox:has(>.evt-t){background:none;border:0;border-radius:0;overflow:visible}
+.m .tbox:has(>.evt-t)>.tpager{min-height:0;padding:10px 4px 0;background:none}
+.m .evt-t{display:block}
+.m .evt-t thead{display:none}
+.m .evt-t tbody{display:flex;flex-direction:column;gap:8px}
+.m .evt-t tbody tr:not(.paged-out){display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden}
+.m .evt-t tbody td{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;max-width:none;width:auto;padding:2px 14px;border:0;font-size:13px;white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.m .evt-t tbody td::before{content:attr(data-label);color:var(--mute)}
+.m .evt-t tbody td.evt-title{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px 6px;font-size:14px}
+.m .evt-t tbody td.evt-title::before{content:none}
+.m .evt-t tbody td.evt-title::after{content:"";flex:none;width:7px;height:7px;margin-right:3px;border:solid var(--mute);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+.m .evt-t tbody td:last-child{padding-bottom:12px}
+.m .tbox:has(>.evt-t):has(>.tpager:not([hidden]))>table>tbody>tr:last-child>td{border-bottom:0}
+/* Edit event sheet: Date / Start / End share one row on desktop, stacked on phones; scannable RSVP list. */
+.root .f3.ev-when>.field{margin-top:0}
+.m .f3.ev-when{grid-template-columns:minmax(0,1fr)}
+.ev-rsvps{display:flex;flex-direction:column;gap:10px}
+.ev-rsvps .between{flex-wrap:nowrap;align-items:flex-start}
+.ev-rsvp-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.ev-rsvp-list li{display:flex;flex-direction:column;gap:3px;padding:10px 0;border-top:1px solid var(--line)}
+.ev-rsvp-r{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.ev-rsvp-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-rsvp-n{flex:none;font-size:14px;font-weight:600;white-space:nowrap}
+.ev-rsvp-r .badge{flex:none}
+.ev-rsvp-note{margin:2px 0 0;font-size:14px;color:var(--soft);white-space:pre-line}
