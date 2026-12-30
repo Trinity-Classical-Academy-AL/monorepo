@@ -26,7 +26,7 @@ test('tours fall on the second Wednesday of January, February, and March', () =>
 	assert.equal(defaultTourDates('2026-11-02')[0].capacity, 12);
 	assert.equal(TOUR_DEFAULTS.startTime, '09:00');
 	assert.equal(TOUR_DEFAULTS.endTime, '10:00');
-	assert.equal(TOUR_DEFAULTS.dismissalStorageKey, 'tca:banner:dismissed');
+	assert.equal('dismissalStorageKey' in TOUR_DEFAULTS, false, 'banners cannot be dismissed');
 });
 
 test('tour validation matches the approved field messages', () => {
@@ -50,7 +50,7 @@ test('tour validation matches the approved field messages', () => {
 	assert.ok(interest.errors.email);
 });
 
-test('banner dismissal version changes when the text changes and respects the date window', () => {
+test('banner version changes when the text changes and respects the date window', () => {
 	const banner = {
 		...emptyBanner(),
 		enabled: true,
