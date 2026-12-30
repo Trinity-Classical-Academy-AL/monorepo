@@ -2,7 +2,7 @@
 import SignLayout from '../layouts/SignLayout.astro';
 import Turnstile from '../components/Turnstile.astro';
 import { requestPasswordReset, recordAttempt, tooManyAttempts } from '@tca/school';
-import { clientKey, csrfOk, csrfToken } from '../lib/security.ts';
+import { clientCountry, clientKey, csrfOk, csrfToken } from '../lib/security.ts';
 import { turnstileError } from '../lib/turnstile.ts';
 
 export const prerender = false;
@@ -23,7 +23,7 @@ if (Astro.request.method === 'POST') {
 	else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) error = 'Enter the email on your account.';
 	else if (!(error = await turnstileError(form))) {
 		await recordAttempt('reset', key);
-		const result = await requestPasswordReset(email, { ip: clientKey(Astro.request) });
+		const result = await requestPasswordReset(email, { ip: clientKey(Astro.request), country: clientCountry(Astro.locals) });
 		done = true;
 		sentTo = email;
 		if (import.meta.env.DEV && result.verifyUrl && result.email && !result.email.delivered) devLink = result.verifyUrl;

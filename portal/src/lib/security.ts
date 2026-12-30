@@ -49,6 +49,17 @@ function network(address: string): string {
 	return `${groups.slice(0, 4).map((group) => parseInt(group, 16).toString(16)).join(':')}::/64`;
 }
 
+/**
+ * The caller's two-letter country code, or '' when unknown, for the email limits. Netlify gives each
+ * function the visitor's geo, which its Astro adapter puts in `locals.netlify.context`; a visitor
+ * can't set that. Railway has no geo, so everyone there is unknown and gets the standard limits.
+ */
+export function clientCountry(locals: unknown): string {
+	const code = (locals as { netlify?: { context?: { geo?: { country?: { code?: unknown } | null } | null } | null } } | null | undefined)?.netlify?.context?.geo?.country?.code;
+	const country = typeof code === 'string' ? code.trim().toUpperCase() : '';
+	return /^[A-Z]{2}$/.test(country) && country !== 'XX' ? country : '';
+}
+
 const AFTER_LOGIN = 'tca_after_login';
 
 /** Where someone lands after signing in: Admin, else Staff, else their family home. */

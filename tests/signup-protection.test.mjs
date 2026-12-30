@@ -124,6 +124,18 @@ test('clientKey counts an IPv6 network (/64) as one client', async (t) => {
 	assert.equal(key('not:an:address'), 'not:an:address');
 });
 
+test('clientCountry reads the geo Netlify gives the function; anything else is unknown', async () => {
+	const { clientCountry } = await import('../portal/src/lib/security.ts');
+	const country = (geo) => clientCountry({ netlify: { context: { geo } } });
+	assert.equal(country({ country: { code: 'US', name: 'United States' } }), 'US');
+	assert.equal(country({ country: { code: 'de' } }), 'DE');
+	// 'mock' is what the adapter's dev server says; XX and T1 are codes for an unknown place and Tor.
+	for (const code of ['mock', 'XX', 'T1', '', ' ', 'USA', 7, null, undefined, {}]) assert.equal(country({ country: { code } }), '', String(code));
+	for (const geo of [{}, null, undefined, 'US', { country: 'US' }, { country: null }]) assert.equal(country(geo), '', JSON.stringify(geo));
+	// Railway and other hosts have no Netlify context.
+	for (const locals of [{}, undefined, null, { netlify: {} }, { netlify: { context: null } }]) assert.equal(clientCountry(locals), '');
+});
+
 // ---- Email limits ----
 
 /** The school package with a mocked Resend; `sent` lists who was emailed. */
@@ -169,30 +181,60 @@ test('sign-in email: one per address per 15 minutes, three per 24 hours, and the
 	assert.equal(box.sent.at(-1), at('two'), 'another address is unaffected');
 });
 
-test('sign-in email: five per IP per 15 minutes, twenty per 24 hours; past that no account and no email', async (t) => {
-	if (skip(t)) return;
-	const { beginPortalEmail, box, age, at, families, stamp } = await mailbox(t);
-	const ip = `ip-${stamp}`;
-	let n = 0;
-	const go = async () => { const email = at(`n${++n}`); const result = await beginPortalEmail(email, '', { ip }); assert.equal(result.step, 'sent'); return email; };
-	for (let i = 0; i < 5; i++) await go();
-	assert.equal(box.sent.length, 5);
-	const blocked = await go();
-	assert.equal(box.sent.length, 5);
-	assert.equal(await families(blocked), 0);
-	assert.equal((await beginPortalEmail(at('elsewhere'), '', { ip: `other-${stamp}` })).step, 'sent');
-	assert.equal(box.sent.length, 6);
-	for (let batch = 0; batch < 3; batch++) { await age(16); for (let i = 0; i < 5; i++) await go(); }
-	assert.equal(box.sent.length, 21);
-	await age(16);
-	assert.equal(await families(await go()), 0, 'twenty in a day');
-	assert.equal(box.sent.length, 21);
-});
+/** Per-IP limits by country: `undefined` is a caller with no country at all (Railway, local dev). */
+const IP_LIMITS = [['US', 30, 100], ['', 30, 100], [undefined, 30, 100], ['DE', 5, 20]];
+
+for (const [country, quarterHour, day] of IP_LIMITS) {
+	test(`sign-in email, country ${country || (country === '' ? 'unknown' : 'not given')}: ${quarterHour} per IP per 15 minutes, ${day} per 24 hours; past that no account and no email`, async (t) => {
+		if (skip(t)) return;
+		const { beginPortalEmail, box, age, at, families, stamp } = await mailbox(t);
+		const ip = `ip-${stamp}`;
+		let n = 0;
+		const go = async () => { const email = at(`n${++n}`); const result = await beginPortalEmail(email, '', { ip, country }); assert.equal(result.step, 'sent', 'same answer'); return email; };
+		for (let i = 0; i < quarterHour; i++) await go();
+		assert.equal(box.sent.length, quarterHour);
+		assert.equal(await families(await go()), 0);
+		assert.equal(box.sent.length, quarterHour);
+		await beginPortalEmail(at('elsewhere'), '', { ip: `other-${stamp}`, country });
+		assert.equal(box.sent.pop(), at('elsewhere'), 'another IP is unaffected');
+		while (box.sent.length < day) {
+			await age(16);
+			const more = Math.min(quarterHour, day - box.sent.length), before = box.sent.length;
+			for (let i = 0; i < more; i++) await go();
+			assert.equal(box.sent.length, before + more);
+		}
+		await age(16);
+		assert.equal(await families(await go()), 0, 'the day is used up');
+		assert.equal(box.sent.length, day);
+	});
+
+	test(`reset email, country ${country || (country === '' ? 'unknown' : 'not given')}: ${quarterHour} per IP per 15 minutes, ${day} per 24 hours`, async (t) => {
+		if (skip(t)) return;
+		const { requestPasswordReset, box, sql, age, at, stamp } = await mailbox(t);
+		let n = 0;
+		const go = async () => {
+			const email = at(`r${++n}`);
+			await sql`insert into families (id, name, email, phone, password_hash) values (${randomUUID()}, 'Reset', ${email}, '', 'x')`;
+			return requestPasswordReset(email, { ip: `ip-${stamp}`, country });
+		};
+		for (let i = 0; i < quarterHour; i++) assert.ok((await go()).verifyUrl);
+		assert.deepEqual(await go(), { verifyUrl: null, email: null }, 'as for an unknown email');
+		assert.equal(box.sent.length, quarterHour);
+		while (box.sent.length < day) {
+			await age(16);
+			const more = Math.min(quarterHour, day - box.sent.length);
+			for (let i = 0; i < more; i++) assert.ok((await go()).verifyUrl);
+		}
+		await age(16);
+		assert.deepEqual(await go(), { verifyUrl: null, email: null }, 'the day is used up');
+		assert.equal(box.sent.length, day);
+	});
+}
 
 test('sign-in email: simultaneous posts cannot slip past the limit', async (t) => {
 	if (skip(t)) return;
 	const { beginPortalEmail, box, at, stamp } = await mailbox(t);
-	await Promise.all(Array.from({ length: 9 }, (_, i) => beginPortalEmail(at(`burst${i}`), '', { ip: `burst-${stamp}` })));
+	await Promise.all(Array.from({ length: 9 }, (_, i) => beginPortalEmail(at(`burst${i}`), '', { ip: `burst-${stamp}`, country: 'DE' })));
 	assert.equal(box.sent.length, 5);
 });
 
@@ -235,16 +277,16 @@ test('reset email: limited per address and per IP, answering as it does for an u
 	for (let i = 0; i < 3; i++) assert.ok((await requestPasswordReset(at('r0'), { ip: '' })).verifyUrl);
 	assert.deepEqual(await requestPasswordReset(at('r0'), { ip: '' }), unknown);
 	assert.equal(box.sent.length, 3);
-	for (let i = 1; i <= 6; i++) { await make(at(`r${i}`)); await requestPasswordReset(at(`r${i}`), { ip: `ip-${stamp}` }); }
+	for (let i = 1; i <= 6; i++) { await make(at(`r${i}`)); await requestPasswordReset(at(`r${i}`), { ip: `ip-${stamp}`, country: 'DE' }); }
 	assert.equal(box.sent.length, 8, 'five for the IP');
 	const { beginPortalEmail } = await import('@tca/school');
-	await beginPortalEmail(at('fresh'), '', { ip: `ip-${stamp}` });
+	await beginPortalEmail(at('fresh'), '', { ip: `ip-${stamp}`, country: 'DE' });
 	assert.equal(box.sent.length, 9, 'reset and sign-in emails are counted apart');
 });
 
-test('the sign-in and reset pages pass the client address to the limits', () => {
-	assert.match(read('portal/src/pages/index.astro'), /beginPortalEmail\(email, [^\n]*\{ ip: clientKey\(Astro\.request\) \}\)/);
-	assert.match(read('portal/src/pages/forgot.astro'), /requestPasswordReset\(email, \{ ip: clientKey\(Astro\.request\) \}\)/);
+test('the sign-in and reset pages pass the client address and country to the limits', () => {
+	assert.match(read('portal/src/pages/index.astro'), /beginPortalEmail\(email, [^\n]*\{ ip: clientKey\(Astro\.request\), country: clientCountry\(Astro\.locals\) \}\)/);
+	assert.match(read('portal/src/pages/forgot.astro'), /requestPasswordReset\(email, \{ ip: clientKey\(Astro\.request\), country: clientCountry\(Astro\.locals\) \}\)/);
 });
 
 // ---- "Sign-up not finished" ----
