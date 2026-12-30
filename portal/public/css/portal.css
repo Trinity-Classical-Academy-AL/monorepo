@@ -1471,8 +1471,10 @@ summary.tl-row::-webkit-details-marker{display:none}
 .tl-hot .tl-ic{background:var(--gold-tint);color:var(--gold-ink)}
 .tl-t{flex:none;font-weight:600}
 .tl-p{flex:1;min-width:0;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
-.tl-d{flex:none;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
+.tl-d{flex:none;margin-left:auto;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}
 .tl-row .badge{flex:none}
+/* An opened entry shows the whole message below, so its preview steps aside. */
+.tl details[open]>summary .tl-p{display:none}
 .tl-body{margin:2px 0 10px 34px;padding:10px 12px;background:#fbfaf6;border:1px solid var(--line);border-radius:8px;font-size:14px;display:flex;flex-direction:column;gap:6px}
 .tl-body pre{font-size:13px}
 .tl-more>details>summary{list-style:none;cursor:pointer;margin:6px 0 4px 34px;font-size:13px;font-weight:500;color:var(--forest)}
@@ -3420,12 +3422,13 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 /* the family sheet: name + stage, then Status (current state + history on one track), Details, Notes */
 .fd-sheet .sh-tt-row{gap:var(--s2)}
 .fd-sheet .sh-tt-row .badge{flex:none}
-.fd-sheet .tl-row{flex-wrap:wrap;row-gap:0;padding-top:6px;padding-bottom:6px;min-height:0}
-.fd-sheet .tl-d{margin-left:auto}
+/* timeline rows here and on phones (the full family page): the preview, then any badge, sit under the title */
+:is(.fd-sheet,.m) .tl-row{flex-wrap:wrap;row-gap:0;padding-top:6px;padding-bottom:6px;min-height:0}
+.m .tl-row .badge{order:10;margin:4px 0 0 34px}
 .fd-sheet .feed:not(:has(li)){display:none}
 /* the drawer itself takes focus (tabindex=-1) when it opens: no ring around the whole drawer; its controls keep their :focus-visible rings */
 .ssheet:focus,[role="dialog"][tabindex="-1"]:focus{outline:none}
-.fd-sheet .tl-p{order:9;flex:1 1 100%;padding-left:34px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.45}
+:is(.fd-sheet,.m) .tl-p{order:9;flex:1 1 100%;padding-left:34px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.45}
 
 /* Phone account menu: a full-width bottom sheet, like the document's comments sheet. */
 .mobile-account .acct-pop.sheet-pop{position:relative;width:100%;max-width:none;margin:0;border:0;border-top:1px solid var(--line);border-radius:16px 16px 0 0;padding:14px 0 calc(10px + env(safe-area-inset-bottom));box-shadow:0 -12px 32px rgba(0,0,0,.14)}
