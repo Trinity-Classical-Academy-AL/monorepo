@@ -211,6 +211,7 @@ In Netlify: **Site configuration → Environment variables**. The full matrix is
 | `RESEND_API_KEY` | Website and portal. | Resend API key. Mail is logged until this is set. |
 | `EMAIL_FROM` | Website and portal. | Verified sender, for example `Trinity Classical Academy <noreply@trinityclassical.academy>`. |
 | `STAFF_NOTIFY_EMAIL` | Website and portal. | Inbox for new requests, bookings, questions, and RSVPs. |
+| `FEEDBACK_NOTIFY_EMAIL` | Portal site, optional. | Staff inbox for new portal feedback. Default `bryant.brock@trinityclassical.academy`. |
 | `FLYER_SITE_ID` / `FLYER_BLOB_TOKEN` | Portal site. | So flyer uploads land in the website's blob store. |
 
 `SCHOOL_NOTIFY_WEBHOOK_URL` is still an optional extra POST. Resend is the mail path. See `packages/school/src/email.ts`.

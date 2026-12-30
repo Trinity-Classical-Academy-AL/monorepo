@@ -65,6 +65,7 @@ export const BOARD_ROUTES: Record<string, BoardRule> = {
 	'/admin/groups': deny,
 	'/admin/reenrollment': deny,
 	'/admin/api/places': deny,
+	'/admin/feedback': deny,
 	'/admin/api/feedback': deny,
 	'/admin/api/feedback/[id]': deny,
 	'/admin/api/feedback/[id]/screenshot': deny,

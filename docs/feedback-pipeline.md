@@ -10,7 +10,8 @@ People send feedback from a button on every portal page. Each report is saved wi
 2. **The picture** (`portal/src/scripts/feedback-capture.ts`) is drawn from the page when they press Send, with no screen-share prompt. It leaves out the feedback panel and blanks passwords and other secret fields. If it can't be drawn, the note is sent without it and the reason is saved.
 3. **`POST /api/feedback`** checks the CSRF token and a rate limit (12 per address every 10 minutes, per server instance), then cleans the address and browser details. Who sent it comes only from the signed-in session.
 4. **`portal_feedback`** holds the report (`packages/school/src/feedback-schema.ts`). It starts as `new`.
-5. **Whoever triages** reads the queue with the command line or as an admin over HTTP.
+5. **An email** goes to `FEEDBACK_NOTIFY_EMAIL` (default `bryant.brock@trinityclassical.academy`) with the note, who sent it, the page, the device and the picture (`packages/school/src/feedback-notify.ts`). It is sent after the report is saved and never holds up or fails the answer. It is logged as `feedback.new` in Developer → Emails.
+6. **Whoever triages** reads the queue on Admin → Feedback, with the command line, or as an admin over HTTP.
 
 | Status | Meaning |
 |---|---|
@@ -19,6 +20,12 @@ People send feedback from a button on every portal page. Each report is saved wi
 | `shipped` | Live in production |
 | `needs_review` | Held for Bryant |
 | `wont_fix` | Skipped: a duplicate, too vague, or not worth changing |
+
+### Admin → Feedback
+
+`/admin/feedback` (admins only) lists reports newest first, filters by status and changes a report's status. The email links to one report with `?id=<id>`; `#feedback-<id>` works too.
+
+To see the email without sending one, run `node scripts/feedback-email-preview.mjs <folder> [picture.jpg]`. It writes a sample as HTML and text.
 
 ### Command line
 
@@ -45,7 +52,7 @@ Admins only. Signed out gets 401; everyone else, including Board, gets 403.
 
 - **Verified:** `family_id`, `submitter_email`, `submitter_name` and `submitter_roles`. The name is the account's name, so in a shared household the email says which person it was. Signed-out reports have none of these.
 - **Not verified:** everything else, including the message, page title, picture and browser details. Anyone can write anything in them.
-- **Private:** a picture shows whatever was on the page, which can include children's names, addresses or balances. Keep pictures out of pull requests, issues and other public or shared places.
+- **Private:** a picture shows whatever was on the page, which can include children's names, addresses or balances. The notification email carries it too, so `FEEDBACK_NOTIFY_EMAIL` must only ever be a staff inbox. Keep pictures out of pull requests, issues and other public or shared places.
 - **Speech:** the portal never records or uploads audio. The browser does the transcribing, and some browsers (Chrome, for one) send the audio to their own speech service to do it.
 - **Kept until deleted:** nothing removes old reports or pictures yet.
 

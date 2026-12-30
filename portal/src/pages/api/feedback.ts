@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
-import { FEEDBACK_MESSAGE_MAX, createPortalFeedback, logPortalEvent, readFeedbackScreenshot, sanitizeFeedbackUrl } from '@tca/school';
+import { FEEDBACK_MESSAGE_MAX, createPortalFeedback, logPortalEvent, notifyFeedback, readFeedbackScreenshot, sanitizeFeedbackUrl } from '@tca/school';
 import { clientKey, csrfTokenOk } from '../../lib/security.ts';
+import { finishAfterResponse } from '../../lib/after-response.ts';
 import { feedbackAllowed } from '../../lib/feedback-limit.ts';
 
 /**
@@ -28,6 +29,12 @@ function reportedPage(raw: unknown, request: Request, origin: string): string {
 		} catch { /* try the next one */ }
 	}
 	return `${origin}/`;
+}
+
+const emailFailed = (id: string, reason: string) => logPortalEvent('error', 'portal_feedback_email_failed', { id, reason });
+async function emailReport(id: string, screenshot: { data: Buffer; mime: string } | null) {
+	const result = await notifyFeedback(id, screenshot);
+	if (!result.delivered && result.reason !== 'dev-local') emailFailed(id, result.reason ?? '');
 }
 
 export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
@@ -70,6 +77,8 @@ export const POST: APIRoute = async ({ request, cookies, locals, url }) => {
 			submitterRoles: family ? locals.roles : [],
 			metadata,
 		});
+		// Saved is saved: a slow or failed email never changes the answer.
+		await finishAfterResponse(locals, emailReport(saved.id, screenshot), (error) => emailFailed(saved.id, (error as { code?: string })?.code || (error as Error)?.name || 'error'));
 		return json({ ok: true, id: saved.id, screenshotStatus: saved.screenshotStatus }, 201);
 	} catch (error) {
 		logPortalEvent('error', 'portal_feedback_failed', { code: (error as { code?: string }).code ?? '' });
