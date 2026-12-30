@@ -4,17 +4,11 @@ import { PasswordField } from '../components/PasswordField.tsx';
 import { FAMILY_COOKIE, FAMILY_SESSION_DAYS, finishPortalSetup, issueFamilySession, portalTokenLive } from '@tca/school';
 import { csrfOk, csrfToken, rememberNext } from '../lib/security.ts';
 import { signInLanding } from '../lib/landing.ts';
+import { leaveSetup } from '../lib/leave-setup.ts';
 
 export const prerender = false;
 
-function redirectClean(path: string) {
-	const url = new URL(path, Astro.url.origin);
-	url.search = '';
-	url.hash = '';
-	// 303, and an absolute URL with an empty query. Netlify copies the request
-	// query onto a 301/302 whose Location has no query of its own.
-	return Astro.redirect(url.href, 303);
-}
+const expired = () => leaveSetup(new URL('/reset-expired', Astro.url));
 
 let token = Astro.url.searchParams.get('token') || '';
 const secure = Astro.url.protocol === 'https:';
@@ -27,13 +21,13 @@ if (Astro.request.method === 'POST') {
 	const lastName = String(form.get('lastName') ?? '').trim();
 	const password = String(form.get('password') ?? '');
 	const live = token ? await portalTokenLive(token) : null;
-	if (!live) return redirectClean('/reset-expired');
+	if (!live) return expired();
 	if (!csrfOk(Astro.cookies, form)) error = 'That request expired. Try again.';
 	else if (firstName.length < 1 || lastName.length < 1) error = 'Enter your first and last name.';
 	else if (password.length < 10) error = 'Use at least 10 characters.';
 	else {
 		const family = await finishPortalSetup({ token, firstName, lastName, password });
-		if (!family) return redirectClean('/reset-expired');
+		if (!family) return expired();
 		Astro.cookies.set(FAMILY_COOKIE, issueFamilySession(family.id, family.email), {
 			httpOnly: true, path: '/', sameSite: 'lax', secure, maxAge: FAMILY_SESSION_DAYS * 86400,
 		});
@@ -42,11 +36,11 @@ if (Astro.request.method === 'POST') {
 		const landing = await signInLanding(Astro.cookies, family.id, family.email);
 		const url = new URL(landing, Astro.url.origin);
 		if (landing === '/home') url.searchParams.set('welcome', '1');
-		return Astro.redirect(url.href, 303);
+		return leaveSetup(url);
 	}
 }
 const live = token ? await portalTokenLive(token) : null;
-if (!live) return redirectClean('/reset-expired');
+if (!live) return expired();
 ---
 <SignLayout title="Finish your account — TCA Portal">
 	<div class="si">
