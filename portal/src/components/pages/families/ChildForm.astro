@@ -24,7 +24,7 @@ const title = view.id ? `Edit ${view.name}` : 'Add child';
 <form method="post" data-enhance class="tt-form child-form" aria-label={title}>
 	<div class="tt-body">
 		<strong class="child-form-t">{title}</strong>
-		{error && <p class="alert alert-err" role="alert">{error}</p>}
+		<div data-form-error style="display:contents">{error && <p class="alert alert-err" role="alert">{error}</p>}</div>
 		<ChildFields part="fields" child={view} familyId={familyId} csrf={csrf} status={enrolled ? 'enrolled' : 'prospective'} />
 		<p class="tt-hint if-pro">This records a prospective child on the family. It does not enroll them or send any email.</p>
 		<p class="tt-hint if-enr">This enrolls them for that school year and moves the family to Enrolled. <strong>No email is sent to the family.</strong></p>
