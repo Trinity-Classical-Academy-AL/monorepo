@@ -19,6 +19,9 @@ test('mail preserves missing-key, Resend and webhook delivery outside local mode
   assert.equal(calls[0].url, 'https://api.resend.com/emails');
   assert.deepEqual(JSON.parse(calls[0].options.body).to, [input.to]);
   assert.equal(JSON.parse(calls[0].options.body).reply_to, input.replyTo);
+  assert.ok(!('attachments' in JSON.parse(calls[0].options.body)), 'no attachments unless given');
+  await sendEmail({...input, subject:'With files', template:'feedback.new', attachments:[{filename:'page.png', content:Buffer.from('picture'), contentId:'shot'}, {filename:'plain.jpg', content:Buffer.from('b')}]});
+  assert.deepEqual(JSON.parse(calls[1].options.body).attachments, [{filename:'page.png', content:Buffer.from('picture').toString('base64'), content_id:'shot'}, {filename:'plain.jpg', content:'Yg=='}]);
   process.env.SCHOOL_NOTIFY_WEBHOOK_URL = 'https://example.com/notify';
   process.env.SCHOOL_NOTIFY_WEBHOOK_TOKEN = 'fake-token';
   await notifyStaff('New inquiry', 'Hello', { kind: 'staff.inquiry' });

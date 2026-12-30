@@ -3557,3 +3557,37 @@ button.tb-d:focus-visible,.tb-step:focus-visible{outline:2px solid var(--forest)
 .m .sk-tools{overflow:hidden}
 .m .sk-tools>.skeleton-shape:not(:first-child){display:none}
 .m .sk-tools>.skeleton-shape:first-child{max-width:100%}
+
+/* ===================================================================
+   Admin → Feedback: one card per report, its picture on the right.
+   =================================================================== */
+.fbk-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s4)}
+.fbk{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:var(--s5);align-items:start;scroll-margin-top:var(--s4)}
+.fbk:focus{outline:none}
+.fbk.is-linked{border-color:var(--forest);box-shadow:0 0 0 3px rgba(39,109,51,.14)}
+.fbk-main{min-width:0;display:flex;flex-direction:column;gap:var(--s3)}
+.fbk-top{display:flex;align-items:center;gap:10px}
+.fbk-msg{margin:0;font-size:16px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.fbk-voice{padding-left:12px;border-left:2px solid var(--line-strong);font-size:14px}
+.fbk-voice p{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.fbk-kv{font-size:14px}
+.fbk-kv dd{overflow-wrap:anywhere}
+.fbk-roles,.fbk-path{display:block;margin-top:2px}
+.fbk-notes{white-space:pre-wrap}
+.fbk-status{display:flex;align-items:center;gap:10px;margin:0}
+.fbk-status .lbl{margin:0}
+.fbk-status [data-scope="select"][data-part="root"]{width:180px}
+.fbk-shot{position:relative;display:block;height:190px;border:1px solid var(--line);border-radius:var(--r-md);background:#f1efe9;overflow:hidden}
+.fbk-shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+.fbk-zoom{position:absolute;right:8px;bottom:8px;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line-strong);border-radius:999px;background:var(--surface);color:var(--ink);font-size:12px;font-weight:600}
+.root a.fbk-shot{text-decoration:none}
+a.fbk-shot:hover{border-color:var(--forest)}
+.fbk-noshot{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:96px;padding:12px;border-style:dashed;background:none;color:var(--soft);font-size:13px;text-align:center;overflow-wrap:anywhere}
+.fbk-more{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);margin-top:var(--s4)}
+.fbk-lb img{background:#f1efe9}
+.m .fbk{grid-template-columns:minmax(0,1fr);gap:var(--s4)}
+.m .fbk-shot{height:180px}
+.m .fbk-noshot{height:auto}
+.m .fbk-kv>div{grid-template-columns:64px minmax(0,1fr)}
+.m .fbk-status [data-scope="select"][data-part="root"]{flex:1;width:auto}
+.m .fbk-status .inp{min-height:44px}
