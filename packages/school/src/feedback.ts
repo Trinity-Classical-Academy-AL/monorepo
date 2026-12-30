@@ -7,6 +7,7 @@ export { cleanFeedbackText, redactFeedbackText, sanitizeFeedbackMetadata, saniti
 /** Portal feedback: what someone sent from the feedback button. The pipeline is in docs/feedback-pipeline.md. */
 export const FEEDBACK_STATUSES = ['new', 'in_progress', 'shipped', 'needs_review', 'wont_fix'] as const;
 export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
+export const FEEDBACK_STATUS_LABELS: Record<FeedbackStatus, string> = { new: 'New', in_progress: 'In progress', needs_review: 'Needs review', shipped: 'Shipped', wont_fix: 'Won’t fix' };
 export type FeedbackScreenshotStatus = 'captured' | 'failed' | 'skipped';
 export const FEEDBACK_MESSAGE_MAX = 5000;
 export const FEEDBACK_SCREENSHOT_MAX = 2 * 1024 * 1024;
@@ -38,6 +39,13 @@ export type NewPortalFeedback = {
 	submitterRoles?: readonly string[];
 	metadata?: unknown;
 };
+
+/** What they were using, from the browser's own (unverified) details: "Safari on iOS, touch · 390 × 844". */
+export function feedbackDevice(metadata: Record<string, unknown>): string {
+	const viewport = metadata.viewport as { width?: unknown; height?: unknown } | null | undefined;
+	const size = typeof viewport?.width === 'number' && typeof viewport.height === 'number' ? `${viewport.width} × ${viewport.height}` : '';
+	return [typeof metadata.device === 'string' ? metadata.device : '', size].filter(Boolean).join(' · ');
+}
 
 /** `migrate: false` reads the database as it is (scripts/feedback-queue.mjs): a checkout must never apply its schema to production. */
 export type FeedbackDbOptions = { migrate?: boolean };
@@ -108,6 +116,13 @@ export async function listPortalFeedback({ status, limit = 50 }: { status?: Feed
 	const count = Math.min(200, Math.max(1, Math.trunc(limit) || 50));
 	const rows = await sql`select ${sql(COLUMNS)} from portal_feedback ${status ? sql`where status = ${status}` : sql``} order by created_at desc, id limit ${count}`;
 	return rows.map(fromRow);
+}
+
+/** How many reports have each status. */
+export async function countPortalFeedback(options: FeedbackDbOptions = {}): Promise<Record<FeedbackStatus, number>> {
+	const sql = await connect(options);
+	const rows = await sql`select status, count(*)::int as n from portal_feedback group by status`;
+	return Object.fromEntries(FEEDBACK_STATUSES.map((status) => [status, Number(rows.find((row) => row.status === status)?.n ?? 0)])) as Record<FeedbackStatus, number>;
 }
 
 export async function getPortalFeedback(id: string, options: FeedbackDbOptions = {}): Promise<PortalFeedback | null> {

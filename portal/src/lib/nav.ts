@@ -52,6 +52,8 @@ export function navSections({ roles, applying = false, teaching = false }: NavIn
 			{ href: '/admin/forms', label: 'Forms', icon: 'edit' }, { href: '/admin/classreach', label: 'ClassReach', icon: 'families' },
 			// The board's on-call rotation, members and email previews (/admin/board/*).
 			{ href: '/admin/board', label: 'Board', icon: 'calendar' },
+			// What people send from the feedback button.
+			{ href: '/admin/feedback', label: 'Feedback', icon: 'message' },
 			...(has('super_admin') ? [{ href: '/admin/hiring', label: 'Hiring', icon: 'student' }, { href: '/admin/people', label: 'People', icon: 'lock' }] : []),
 		] }] : has('board') ? [{ key: 'admin' as const, label: 'Board', items: [
 			// Board without Admin (lib/board-access.ts): families, their applications and the on-call schedule.
