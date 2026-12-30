@@ -89,7 +89,7 @@ const iso = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
 						{['modal.rsvpUrl', 'modal.secondaryUrl'].map((key) => err(key) && <p class="errm"><span>{err(key)}</span></p>)}
 					</div>
 				</section>
-				<div class="wb-bar">
+				<div class="wb-bar" data-corner-control>
 					<a class="btn btn-g btn-sm" href="/admin/website">Discard changes</a>
 					<button class="btn btn-p btn-sm" id="banner-save" data-banner-node="banner-save" data-busy="Saving…">Save</button>
 				</div>

@@ -70,13 +70,25 @@ const { csrf, person = '' } = Astro.props;
 		/* A round button on phones, sized for a thumb. 16px text keeps iOS from zooming the page. */
 		.fb-open { justify-content: center; width: 44px; height: 44px; padding: 0; }
 		.fb-open span { display: none; }
-		/* Room at the end of a page, so its last row can scroll clear of the button. */
-		.shell-m .mwrap { padding-bottom: 72px; }
-		/* A document under review keeps its Comments button in this corner. */
-		body:has(.shell-m .sd-work .sd-rail-open) .fb { bottom: calc(66px + env(safe-area-inset-bottom)); }
+		/* The button has a strip of its own along the bottom, so it never sits on a page's text or controls.
+		   The strip slides away while someone reads down a page (scripts/feedback.ts). */
+		body { --fb-strip: calc(56px + env(safe-area-inset-bottom)); }
+		.fb { margin: 0; bottom: calc(6px + env(safe-area-inset-bottom)); transition: transform .18s ease, visibility .18s; }
+		.fb::before { content: ''; position: absolute; z-index: -1; left: -100vw; right: -16px; bottom: calc(-6px - env(safe-area-inset-bottom)); height: var(--fb-strip); box-sizing: border-box; border-top: 1px solid var(--line); background: var(--bg); pointer-events: auto; }
+		.fb[data-aside]:not(:has(:focus-visible)) { transform: translateY(calc(var(--fb-strip) + 8px)); }
+		.fb-open { box-shadow: none; }
+		.fb-panel { max-height: calc(100vh - 84px); max-height: calc(100dvh - 84px); }
+		/* A page's own controls at the bottom (data-corner-control, the selection bar) sit above the strip. */
+		.shell-m [data-corner-control] { bottom: calc(var(--fb-strip) + 10px); }
+		.shell-m .wb-bar[data-corner-control] { bottom: var(--fb-strip); }
+		.shell-m .selbar { bottom: calc(var(--fb-strip) + 10px); }
+		/* Room at the end of every layout, so the last row or button can scroll clear of all of it. */
+		.shell-m .mwrap, .shell-m .mauth-main, .root .si, .root .pub-doc-main { padding-bottom: calc(var(--fb-strip) + 16px); }
+		.shell-m .mwrap:has([data-corner-control], .selbar[data-open]) { padding-bottom: calc(var(--fb-strip) + 68px); }
 		.fb-text { font-size: 16px; }
 		.fb-mic, .fb-send { height: 44px; }
 		.fb-x { width: 44px; height: 44px; margin: -10px -12px -10px 0; }
 	}
+	@media (prefers-reduced-motion: reduce) { .fb { transition: none; } }
 	@media print { .fb { display: none; } }
 </style>
