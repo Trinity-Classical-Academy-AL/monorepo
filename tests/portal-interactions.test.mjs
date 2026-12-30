@@ -71,6 +71,16 @@ test('server field validation preserves typed drafts and targets the matching ac
  applyValidation(form,server);assert.equal(form.querySelectorAll('.errm').length,1);
 });
 
+test('a form with a place for its error shows the server’s there once, keeping the draft', async () => {
+ const {applyValidation}=await import('../portal/src/scripts/interactions-core.ts');
+ const form=dom('<form><div data-form-error></div><input name="action" value="tour-reply"><input name="date" value="my draft"></form>').querySelector('form');
+ for(const error of ['That time is full.','That request is no longer open.']) {
+  applyValidation(form,dom(`<p class="alert alert-err">${error}</p>`));
+  assert.deepEqual([...form.querySelectorAll('.alert-err')].map(node=>node.textContent),[error]);
+ }
+ assert.equal(form.querySelector('[name=date]').value,'my draft');
+});
+
 test('scroll policy preserves query/POST swaps, resets new paths, and prioritizes history restoration', async () => {
  const {navigationScrollMode}=await import('../portal/src/scripts/interactions-core.ts');
  const from=new URL('https://portal.test/admin/tours?sheet=add');
@@ -170,4 +180,37 @@ test('incoming contacted feedback updates both responsive rows and rolls back id
  const undo=optimisticUpdate(document.querySelector('form'),new FormData());
  assert.deepEqual([...document.querySelectorAll('[data-contacted]')].map(n=>n.textContent),['office@example.com · 11/19/2026','office@example.com · 11/19/2026']);
  undo();assert.deepEqual([...document.querySelectorAll('[data-contacted]')].map(n=>n.textContent),['Not yet','Not yet']);
+});
+
+test('a mailto click moves only a Not contacted family, never Contacted, and rolls back', () => {
+ const cell=(key,state,label,detail)=>`<span data-contact-for="${key}" data-contact-state="${state}"><span data-contact-label>${label}</span><span data-contact-detail>${detail}</span></span>`;
+ const read=doc=>[...doc.querySelectorAll('[data-contact-for]')].map(n=>[n.dataset.contactState,n.textContent]);
+ const doc=dom(cell('a','none','Not contacted','')+cell('a','none','Not contacted','')+cell('b','none','Not contacted','')+cell('c','contacted','Contacted','12/1/2026 · Ann')+'<form data-optimistic="email-opened" data-contacted-label="12/28/2026 · Ann"></form>');
+ const form=doc.querySelector('form'),before=read(doc);
+ form.dataset.optimisticTarget='a';const restore=optimisticUpdate(form,new FormData());
+ const opened=['opened','Email opened, not confirmed sent12/28/2026 · Ann'];
+ assert.deepEqual(read(doc),[opened,opened,before[2],before[3]]);restore();assert.deepEqual(read(doc),before);
+ form.dataset.optimisticTarget='c';optimisticUpdate(form,new FormData());assert.deepEqual(read(doc),before);
+});
+
+test('a mailto click updates the quiet Details row (ContactStatus plain) too, and rolls back', () => {
+ const doc=dom('<dl><dd><span class="ctq" data-contact-for="a" data-contact-state="none"><span data-contact-label>Not contacted</span><span class="ctq-d"> · <span data-contact-detail></span></span></span></dd></dl><form data-optimistic="email-opened" data-optimistic-target="a" data-contacted-label="12/28/2026 · Office"></form>');
+ const row=doc.querySelector('.ctq'),before=[row.dataset.contactState,row.textContent];
+ const restore=optimisticUpdate(doc.querySelector('form'),new FormData());
+ assert.deepEqual([row.dataset.contactState,row.textContent],['opened','Email opened, not confirmed sent · 12/28/2026 · Office']);
+ restore();assert.deepEqual([row.dataset.contactState,row.textContent],before);
+});
+
+test('the note box: Mark contacted leads with the stamp, an empty Add note adds nothing', () => {
+ const doc = dom('<ul data-note-feed></ul><form data-optimistic="append-note" data-note-by="Ann" data-contact-stamp="Contacted by Ann on Dec 21, 2026"><textarea name="note"></textarea></form>');
+ const form = doc.querySelector('form'), field = doc.querySelector('textarea'), feed = doc.querySelector('[data-note-feed]');
+ const send = (action, note) => { field.value = note; const data = new FormData(); data.set('action', action); data.set('note', note); return optimisticUpdate(form, data); };
+ send('note', '  ');
+ assert.equal(feed.children.length, 0, 'empty Add note shows nothing');
+ const restore = send('contacted-note', 'Left a voicemail');
+ assert.equal(feed.querySelector('.feed-t').textContent, 'Contacted by Ann on Dec 21, 2026 · Left a voicemail');
+ assert.equal(field.value, '');
+ restore(); assert.equal(feed.children.length, 0); assert.equal(field.value, 'Left a voicemail');
+ send('contacted-note', '');
+ assert.equal(feed.querySelector('.feed-t').textContent, 'Contacted by Ann on Dec 21, 2026');
 });

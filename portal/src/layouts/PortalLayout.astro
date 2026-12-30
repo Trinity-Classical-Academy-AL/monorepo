@@ -1,12 +1,13 @@
 ---
 import Icon from '../components/ui/Icon.astro';
-import Skeleton from '../components/ui/Skeleton.astro';
 import { cssHref } from '../lib/assets';
 import type { PortalRole } from '@tca/school';
 import { csrfToken } from '../lib/security.ts';
+import { mobileIds } from '../lib/mobile-ids.ts';
 import FontHead from '../components/FontHead.astro';
 import AccountMenu from '../components/AccountMenu.astro';
 import MobileMenu from '../components/MobileMenu.astro';
+import FeedbackWidget from '../components/FeedbackWidget.astro';
 import { AREA_COOKIE, globalItems, inItem, navSections, resolveArea, type NavItem } from '../lib/nav.ts';
 
 interface Props {
@@ -19,11 +20,10 @@ interface Props {
 const { title, current, roles, name, email } = Astro.props;
 const content = await Astro.slots.render('default');
 const overlay = await Astro.slots.render('overlay');
-// The phone copy gets its own ids. A button's form="…" must follow, or it would submit
-// (and confirm in) the hidden desktop copy's form.
-const mobileIds = (html: string) => html.replace(/\b(id|for)="([^"]+)"/g, '$1="$2-m"').replace(/(\s)form="([^"]+)"/g, '$1form="$2-m"');
+// The phone copy gets its own ids (lib/mobile-ids.ts).
 const mobileContent = mobileIds(content ?? '');
 const mobileOverlay = mobileIds(overlay ?? '');
+// Overlays sit in their own box per copy: opening another sheet swaps only these (scripts/interactions.ts).
 const initials = name.split(' ').filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'TCA';
 // The page's roles come from middleware: the household's stage (prospect or
 // guardian) plus this person's access (staff, admin, developer).
@@ -88,7 +88,7 @@ const sideCollapsed = Astro.cookies.get('side')?.value === 'collapsed';
 						</div>
 					</aside>
 					<main class="main portal-main"><div class="awrap" set:html={content} /></main>
-					<Fragment set:html={overlay} />
+					<div class="ov-root" data-portal-overlays><Fragment set:html={overlay} /></div>
 				</div>
 			</div>
 		</div>
@@ -113,13 +113,13 @@ const sideCollapsed = Astro.cookies.get('side')?.value === 'collapsed';
 					</nav>
 					</MobileMenu>
 					<main class="mwrap"><div class="awrap" set:html={mobileContent} /></main>
-					<Fragment set:html={mobileOverlay} />
+					<div class="ov-root" data-portal-overlays><Fragment set:html={mobileOverlay} /></div>
 				</div>
 			</div>
 		</div>
 		</div>
-		<template data-page-skeleton><Skeleton /></template>
-		<template data-sheet-skeleton><div class="ov ov-side" data-loading-sheet><div class="ssheet" aria-busy="true"><div class="sh-h"><span class="skeleton-shape" style="width:180px;height:24px"></span></div><div class="sh-b"><Skeleton kind="sheet" /></div></div></div></template>
+		<template data-sheet-skeleton><div class="ov ov-side" data-loading-sheet><div class="ssheet" aria-busy="true"><div class="sh-h"><span class="skeleton-shape" style="width:180px;height:24px"></span></div><div class="sh-b"></div></div></div></template>
+		<FeedbackWidget csrf={csrf} person={sessionEmail} />
 		<div class="interaction-toasts" data-interaction-toasts aria-live="polite" aria-atomic="true"></div>
 		<script>
 			import '../scripts/portal-shell.ts';

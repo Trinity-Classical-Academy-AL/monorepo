@@ -146,6 +146,17 @@ export const EMAILS: EmailTemplate[] = [
 		subject: '{{roles}} access on TCA Portal', body: '{{roles}} access was added to your TCA Portal account. {{signin}}\n\n{{link}}', vars: [v('roles', 'Teacher', 'What was added'), v('signin', 'Sign in to see it in the sidebar.', 'Sign-in hint'), v('link', 'https://portal.trinityclassical.academy', 'Portal address')] },
 ];
 
+// Written to the school's own people, not to a family.
+const TO_SCHOOL = ['message.to-school', 'attendance.reported'];
+/**
+ * Emails that count as the school contacting a family (contact-status.ts). Left out: account mail
+ * (sign-up and reset links, codes, password notices), staff access and alerts, and test sends.
+ */
+export const OUTREACH_TEMPLATES: string[] = [
+	...EMAILS.filter((item) => item.stage !== 'account' && item.stage !== 'staff' && !TO_SCHOOL.includes(item.key)).map((item) => item.key),
+	'tour.booked-legacy',
+];
+
 export const emailTemplate = (key: string) => EMAILS.find((item) => item.key === key);
 
 export type EmailOverride = { subject?: string; body?: string; updatedAt: string; updatedBy: string };
