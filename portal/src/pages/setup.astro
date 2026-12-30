@@ -1,7 +1,9 @@
 ---
 import SignLayout from '../layouts/SignLayout.astro';
+import { PasswordField } from '../components/PasswordField.tsx';
 import { FAMILY_COOKIE, FAMILY_SESSION_DAYS, finishPortalSetup, issueFamilySession, portalTokenLive } from '@tca/school';
-import { csrfOk, csrfToken, roleHome } from '../lib/security.ts';
+import { csrfOk, csrfToken, rememberNext } from '../lib/security.ts';
+import { signInLanding } from '../lib/landing.ts';
 
 export const prerender = false;
 
@@ -42,10 +44,15 @@ if (Astro.request.method === 'POST') {
 	else {
 		const family = await finishPortalSetup({ token, firstName, lastName, password });
 		if (!family) return redirectClean('/reset-expired');
-		Astro.cookies.set(FAMILY_COOKIE, issueFamilySession(family.id), {
+		Astro.cookies.set(FAMILY_COOKIE, issueFamilySession(family.id, family.email), {
 			httpOnly: true, path: '/', sameSite: 'lax', secure, maxAge: FAMILY_SESSION_DAYS * 86400,
 		});
-		return redirectClean(roleHome(family.roles));
+		// The verification token carries the return even if email opens in another browser.
+		rememberNext(Astro.cookies, secure, live.next);
+		const landing = await signInLanding(Astro.cookies, family.id, family.email);
+		const url = new URL(landing, Astro.url.origin);
+		if (landing === '/home') url.searchParams.set('welcome', '1');
+		return Astro.redirect(url.href, 303);
 	}
 }
 const live = token ? await portalTokenLive(token) : null;
@@ -54,17 +61,21 @@ if (!live) return redirectClean('/reset-expired');
 <SignLayout title="Finish your account — TCA Portal">
 	<div class="si">
 		<div class="si-col">
-			<div class="si-mark"><img src="/assets/img/emblem-green.svg" alt="" /><h1>Finish creating your account</h1><p>{live.email} · Verified</p></div>
+			<div class="si-mark"><img src="/assets/img/emblem-green.svg" alt="Trinity Classical Academy" /><h1>Finish creating your account</h1></div>
+			<div class="who"><span class="em">{live.email}</span><span class="badge b-green">Verified</span></div>
 			<form class="form" method="post" action="/setup">
 				<input type="hidden" name="token" value={token} />
 				<input type="hidden" name="csrf" value={csrf} />
-				<div class="field"><label class="lbl" for="first">First name</label><input id="first" name="firstName" class="inp" autocomplete="given-name" /></div>
-				<div class="field"><label class="lbl" for="last">Last name</label><input id="last" name="lastName" class="inp" autocomplete="family-name" /></div>
-				<div class="field"><label class="lbl" for="password">Password</label><p class="hint">At least 10 characters</p><input id="password" name="password" class="inp" type="password" autocomplete="new-password" /></div>
+				<div class="f2">
+					<div class="field"><label class="lbl" for="first">First name</label><input id="first" name="firstName" class="inp" autocomplete="given-name" /></div>
+					<div class="field"><label class="lbl" for="last">Last name</label><input id="last" name="lastName" class="inp" autocomplete="family-name" /></div>
+				</div>
+				<div class="field"><label class="lbl" for="password">Password</label><p class="hint">At least 10 characters</p><PasswordField client:load id="password" name="password" autoComplete="new-password" /></div>
 				{error && <p class="alert alert-err" role="alert">{error}</p>}
 				<button class="btn btn-p btn-pill btn-block">Create account</button>
 			</form>
-			<p class="mute">You can also link Google later in Account.</p>
+			<p class="mute" style="text-align:center">You can link Google later in Settings.</p>
 		</div>
+		<p class="si-foot">Trouble signing in? <a href="https://trinityclassical.academy/contact" target="_blank" rel="noopener">Contact the school office</a>.</p>
 	</div>
 </SignLayout>

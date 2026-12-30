@@ -1,0 +1,118 @@
+---
+import EmailsHeader from '../../../components/pages/developer/EmailsHeader.astro';
+import EmailLogSheet from '../../../components/pages/developer/EmailLogSheet.astro';
+import DataTable from '../../../components/ui/DataTable.astro';
+import EmptyState from '../../../components/ui/EmptyState.astro';
+import Icon from '../../../components/ui/Icon.astro';
+import Row from '../../../components/ui/Row.astro';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import { FilterSelect } from '../../../components/FilterSelect.tsx';
+import { AUDIT_PAGE, AUDIT_MAX, AUDIT_RANGES, AUDIT_RESULTS, UNLABELED_FILTER, emailLabel, emailLogSummary, getEmailLogEntry, listEmailLog, loggedTemplates, parseAuditFilters, resendStatus } from '@tca/school';
+
+/**
+ * Developer → Emails → Audit log: every email the portal tried to send (one row per
+ * recipient attempt), newest first. Search and filters run in SQL; the summary counts the
+ * same range, search and email so noisy emails and over-emailed people stand out.
+ * A row opens the attempt: when (Central time), what, to whom, the result, Resend's id
+ * and the body as sent (rows from before bodies were kept say so).
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const params = Astro.url.searchParams;
+const filters = parseAuditFilters(params);
+const [list, summary, templates] = await Promise.all([listEmailLog(filters), emailLogSummary(filters), loggedTemplates()]);
+const entryId = params.get('entry') || '';
+const entry = entryId ? await getEmailLogEntry(entryId) : null;
+// Resend's own status: only when asked for (a link in the sheet), never on page load.
+const status = entry?.resendId && params.get('status') === '1' ? await resendStatus(entry.resendId) : null;
+
+/** This page's URL with some params changed ('' or null removes one). */
+const href = (changes: Record<string, string | number | null>) => {
+	const url = new URL(Astro.url.pathname + Astro.url.search, 'http://x');
+	for (const [key, value] of Object.entries(changes)) {
+		if (value === null || value === '') url.searchParams.delete(key); else url.searchParams.set(key, String(value));
+	}
+	return url.pathname + url.search;
+};
+const closeUrl = href({ entry: null, status: null });
+const rowHref = (id: string) => href({ entry: id, status: null });
+const filterHref = (changes: Record<string, string | null>) => href({ ...changes, entry: null, status: null, limit: null });
+
+const templateOptions = [{ value: '', label: 'Every email' }, { value: 'group:staff', label: 'All staff alerts' }, { value: 'group:test', label: 'All test sends' }, ...templates];
+if (filters.template && !templateOptions.some((item) => item.value === filters.template)) templateOptions.push({ value: filters.template, label: filters.template === UNLABELED_FILTER ? 'Unlabeled (legacy)' : emailLabel(filters.template) });
+const rangeLabel = AUDIT_RANGES.find((item) => item.value === filters.range)!.label.toLowerCase();
+const resultCount: Record<string, number> = { sent: summary.sent, failed: summary.failed, 'turned-off': summary.turnedOff, duplicate: summary.duplicate, 'not-sent': summary.notSent };
+const matching = filters.result ? resultCount[filters.result] : summary.total;
+const notDelivered = summary.total - summary.sent;
+const topTemplate = Math.max(1, ...summary.byTemplate.map((item) => item.count));
+const topRecipient = Math.max(1, ...summary.byRecipient.map((item) => item.count));
+const filtered = !!(filters.q || filters.template || filters.result);
+
+const when = (iso: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }).format(new Date(iso));
+const tone = (result: string) => AUDIT_RESULTS.find((item) => item.value === result)!;
+const nf = new Intl.NumberFormat('en-US');
+---
+<PortalLayout title="Email audit log — Developer — TCA Portal" current="/developer/emails/log" roles={family.roles} name={family.name} email={family.email}>
+	<EmailsHeader view="log" />
+	<form class="tools" method="get">
+		{['template', 'result', 'range'].map((key) => params.get(key) && <input type="hidden" name={key} value={params.get(key)} />)}
+		<label class="srch"><Icon name="search" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /><input class="inp" name="q" value={filters.q} placeholder="Search recipient or subject" aria-label="Search recipient or subject" autocomplete="off" /></label>
+		<div class="filters" role="group" aria-label="Filters">
+			<FilterSelect client:idle param="template" label="Email" value={filters.template} options={templateOptions} clears={['limit', 'entry', 'status']} />
+			<FilterSelect client:idle param="result" label="Result" value={filters.result} options={[{ value: '', label: 'Any' }, ...AUDIT_RESULTS.map((item) => ({ value: item.value, label: item.label }))]} clears={['limit', 'entry', 'status']} />
+			<FilterSelect client:idle param="range" label="Period" value={filters.range === '30' ? '' : filters.range} options={[{ value: '', label: 'Last 30 days' }, ...AUDIT_RANGES.filter((item) => item.value !== '30').map((item) => ({ value: item.value, label: item.label }))]} clears={['limit', 'entry', 'status']} />
+			{filtered && <a class="al-clear" href={filterHref({ q: null, template: null, result: null })}>Clear</a>}
+		</div>
+	</form>
+
+	<section class="al-sum" aria-label={`Volume, ${rangeLabel}`}>
+		<div class="al-stats">
+			<a class:list={['al-stat', !filters.result && 'on']} href={filterHref({ result: null })}><span class="k">Attempts</span><span class="v">{nf.format(summary.total)}</span><span class="s">{nf.format(summary.recipients)} {summary.recipients === 1 ? 'recipient' : 'recipients'}</span></a>
+			<a class:list={['al-stat', filters.result === 'sent' && 'on']} href={filterHref({ result: 'sent' })}><span class="k">Sent</span><span class="v">{nf.format(summary.sent)}</span><span class="s">{summary.total ? `${Math.round((summary.sent / summary.total) * 100)}% of attempts` : '—'}</span></a>
+			<a class:list={['al-stat', filters.result === 'failed' && 'on', summary.failed > 0 && 'warn']} href={filterHref({ result: 'failed' })}><span class="k">Rejected</span><span class="v">{nf.format(summary.failed)}</span><span class="s">By Resend</span></a>
+			<div class="al-stat al-stat-split"><span class="k">Skipped</span><span class="v">{nf.format(notDelivered - summary.failed)}</span><span class="s al-skip">
+				<a class:list={[filters.result === 'turned-off' && 'on']} href={filterHref({ result: 'turned-off' })}>{summary.turnedOff} off</a> · <a class:list={[filters.result === 'duplicate' && 'on']} href={filterHref({ result: 'duplicate' })}>{summary.duplicate} duplicate</a> · <a class:list={[filters.result === 'not-sent' && 'on']} href={filterHref({ result: 'not-sent' })}>{summary.notSent} not sent</a>
+			</span></div>
+		</div>
+		{summary.total > 0 && <div class="al-tops">
+			<div class="al-top">
+				<h2 class="al-k">Most sent emails</h2>
+				<ol>{summary.byTemplate.map((item) => <li><a href={filterHref({ template: item.template || UNLABELED_FILTER })} title={item.template || 'No key (logged before keys were required)'}>
+					<span class="al-name">{item.label}</span><span class="al-n">{nf.format(item.count)}</span>
+					<span class="al-bar" aria-hidden="true"><span style={`width:${Math.max(2, Math.round((item.count / topTemplate) * 100))}%`} /></span>
+				</a></li>)}</ol>
+			</div>
+			<div class="al-top">
+				<h2 class="al-k">Most emailed people</h2>
+				<ol>{summary.byRecipient.map((item) => <li><a href={filterHref({ q: item.recipient })}>
+					<span class="al-name">{item.recipient}</span><span class="al-n">{nf.format(item.count)}</span>
+					<span class="al-bar" aria-hidden="true"><span style={`width:${Math.max(2, Math.round((item.count / topRecipient) * 100))}%`} /></span>
+				</a></li>)}</ol>
+			</div>
+		</div>}
+	</section>
+
+	{list.rows.length === 0 ? (
+		<EmptyState><p class="h3">{filtered ? 'No emails match' : `No emails in the ${rangeLabel}`}</p><p class="mute">{filtered ? 'Try another search or clear the filters.' : 'Every email the portal tries to send shows here.'}</p></EmptyState>
+	) : (
+		<DataTable class="al-t" pageSize={AUDIT_MAX} columns={['When', 'Email', 'To', 'Subject', 'Result']}>
+			{list.rows.map((row) => (
+				<Row href={rowHref(row.id)} data-row={row.id} class={row.id === entry?.id ? 'is-open' : undefined}>
+					<td data-sort={row.at} class="al-when">{when(row.at)}</td>
+					<td class="trunc al-email" title={row.template || 'No key (logged before keys were required)'}>{row.template ? row.label : <span class="mute">{row.label}</span>}</td>
+					<td class="trunc al-to">{row.recipient}</td>
+					<td class="trunc al-subj">{row.subject}</td>
+					<td class="al-res"><span class:list={["badge", tone(row.result).tone]}>{tone(row.result).label}</span></td>
+				</Row>
+			))}
+		</DataTable>
+	)}
+	{list.rows.length > 0 && <div class="al-more">
+		<span class="mute small">Showing {nf.format(list.rows.length)} of {nf.format(matching)} · Times are Central</span>
+		{list.more && (filters.limit < AUDIT_MAX
+			? <a class="btn btn-s btn-sm" href={href({ limit: filters.limit + AUDIT_PAGE, entry: null, status: null })} data-astro-prefetch="false">Load {AUDIT_PAGE} more</a>
+			: <span class="mute small">Narrow the search or period to see older emails.</span>)}
+	</div>}
+	<EmailLogSheet slot="overlay" entry={entry} status={status} openUrl={entry ? rowHref(entry.id) : ''} closeUrl={closeUrl} statusUrl={entry ? href({ entry: entry.id, status: '1' }) : ''} canCheck={!!process.env.RESEND_API_KEY} origin={Astro.url.origin} />
+</PortalLayout>

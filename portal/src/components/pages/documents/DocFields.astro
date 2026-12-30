@@ -1,0 +1,36 @@
+---
+import Field from '../../ui/Field.astro';
+import type { DocumentsView } from '../../../lib/pages/documents.ts';
+
+/**
+ * The fields every new document shares, written or uploaded: Title, Category and Who can see it
+ * (Public, Families and staff, Staff only; uploads also One grade and One family, with a grade or
+ * family picker), with "Admins always see everything".
+ */
+interface Props {
+	view: DocumentsView;
+	kind: 'page' | 'file';
+	value?: { title?: string; category?: string; audience?: string; grade?: string; familyId?: string };
+}
+const { view, kind, value = {} } = Astro.props;
+const { fileCategories, pageCategory, visibility, grades, families, fields } = view;
+const id = (name: string) => `${kind}-${name}`;
+const options = visibility[kind];
+// New documents start at Families and staff, never Public: going public is always a choice.
+const checked = options.some((option) => option.value === value.audience) ? value.audience : kind === 'page' ? 'families' : 'everyone';
+const categoryNow = fileCategories.find((item) => item.value === value.category || item.label === value.category)?.value ?? 'Letters';
+---
+<Field label="Title" labelFor={id('title')} error={fields?.title} input={{ id: id('title'), name: 'title', class: 'inp', value: value.title ?? '', required: true, maxlength: 160, placeholder: kind === 'page' ? 'Family Handbook' : 'Spring calendar' }} />
+{kind === 'page' ? (
+	<Field label="Category" labelFor={id('category')} hint="Written documents are filed under Handbooks & policies."><select id={id('category')} class="inp" disabled><option>{pageCategory}</option></select></Field>
+) : (
+	<Field label="Category" labelFor={id('category')}><select id={id('category')} name="category" class="inp">{fileCategories.map((item) => <option value={item.value} selected={item.value === categoryNow}>{item.label}</option>)}</select></Field>
+)}
+<fieldset class="field field-reset doc-vis">
+	<legend class="lbl">Who can see it</legend>
+	<div class="chips">{options.map((option) => <label class="chip"><input type="radio" name="audience" value={option.value} checked={option.value === checked} />{option.label}</label>)}</div>
+	<ul class="doc-vis-hints">{options.map((option) => <li class="hint" data-vis={option.value}>{option.hint}</li>)}</ul>
+	{kind === 'file' && <div class="doc-vis-grade"><label class="lbl" for={id('grade')}>Grade</label><select id={id('grade')} name="grade" class="inp"><option value="">Choose one</option>{grades.map((grade) => <option value={grade} selected={value.grade === grade}>{grade === 'K' ? 'Kindergarten' : `Grade ${grade}`}</option>)}</select></div>}
+	{kind === 'file' && <div class="doc-vis-family"><label class="lbl" for={id('family')}>Family</label><select id={id('family')} name="familyId" class="inp"><option value="">Choose one</option>{families.slice(0, 200).map((row) => <option value={row.id} selected={value.familyId === row.id}>{row.name || row.email}</option>)}</select></div>}
+	<p class="hint doc-vis-admins">Admins always see everything.</p>
+</fieldset>

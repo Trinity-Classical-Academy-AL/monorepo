@@ -1,14 +1,104 @@
 ---
+import PageHeader from '../../components/ui/PageHeader.astro';
+import Sheet from '../../components/ui/Sheet.astro';
+import SheetHeader from '../../components/ui/SheetHeader.astro';
+import SheetBody from '../../components/ui/SheetBody.astro';
+import SheetFooter from '../../components/ui/SheetFooter.astro';
 import PortalLayout from '../../layouts/PortalLayout.astro';
-import { formatChicago, getFamily, upcomingEvents } from '@tca/school';
+import { canSee, chicagoToday, eventClock, eventDate, listEvents } from '@tca/school';
+
+/**
+ * Family calendar: a navigable month grid (?m=YYYY-MM) with each event on its
+ * day, and the month's events listed below.
+ * Clicking an event opens its details (?event=<id>). Dates are Chicago dates.
+ */
 export const prerender = false;
-const family = await getFamily(Astro.locals.familyId);
+const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
-const events = await upcomingEvents();
+const params = Astro.url.searchParams;
+const today = chicagoToday();
+const month = /^\d{4}-\d{2}$/.test(params.get('m') || '') ? params.get('m')! : today.slice(0, 7);
+const [year, monthIndex] = [Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1];
+
+const dayOf = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+const events = (await listEvents()).filter((event) => canSee(event, 'enrolled')).map((event) => ({ ...event, day: dayOf(event.startsAt), time: event.allDay ? 'All day' : eventClock(event.startsAt), endTime: event.endsAt && !event.allDay ? eventClock(event.endsAt) : '' }));
+const byDay = new Map<string, typeof events>();
+for (const event of events) byDay.set(event.day, [...(byDay.get(event.day) ?? []), event]);
+
+// Month grid: whole weeks, Sunday first.
+const iso = (date: Date) => date.toISOString().slice(0, 10);
+const first = new Date(Date.UTC(year, monthIndex, 1));
+const start = new Date(first); start.setUTCDate(1 - first.getUTCDay());
+const last = new Date(Date.UTC(year, monthIndex + 1, 0));
+const end = new Date(last); end.setUTCDate(last.getUTCDate() + (6 - last.getUTCDay()));
+const days: { date: string; day: number; inMonth: boolean }[] = [];
+for (const cursor = new Date(start); cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+	days.push({ date: iso(cursor), day: cursor.getUTCDate(), inMonth: cursor.getUTCMonth() === monthIndex });
+}
+const shift = (by: number) => { const date = new Date(Date.UTC(year, monthIndex + by, 1)); return iso(date).slice(0, 7); };
+const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(first);
+const monthEvents = events.filter((event) => event.day.startsWith(month));
+
+/** This page's URL with some params changed ('' removes one). */
+const link = (changes: Record<string, string>) => {
+	const url = new URL(Astro.url);
+	for (const [key, value] of Object.entries(changes)) value ? url.searchParams.set(key, value) : url.searchParams.delete(key);
+	return url.pathname + url.search;
+};
+
+const weekday = (day: string) => new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+
+const selected = events.find((event) => event.id === params.get('event'));
+const closeUrl = link({ event: '' });
 ---
 <PortalLayout title="Calendar — TCA Portal" current="/g/calendar" roles={family.roles} name={family.name} email={family.email}>
-	<header class="phead"><h1 class="h1">Calendar</h1></header>
-	{events.length === 0 ? <div class="empty"><p class="h3">Nothing on the calendar</p><p class="mute">School days and events show up here.</p></div> : events.map((event) => (
-		<p class="r"><span><strong>{event.title}</strong><br /><span class="mute">{formatChicago(event.startsAt)}{event.location ? ` · ${event.location}` : ''}</span></span></p>
-	))}
+	<PageHeader>
+		<h1>Calendar</h1>
+	</PageHeader>
+			<div class="cal-bar">
+				<div class="cal-nav">
+					<a class="cal-step" href={link({ m: shift(-1), event: '' })} aria-label="Previous month"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg></a>
+					<a class="cal-step" href={link({ m: shift(1), event: '' })} aria-label="Next month"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg></a>
+					<h2 class="cal-title" aria-live="polite">{monthLabel}</h2>
+				</div>
+				{month !== today.slice(0, 7) && <a class="btn btn-s btn-sm" href={link({ m: '', event: '' })}>Today</a>}
+			</div>
+			<div class="cal" role="grid" aria-label={monthLabel}>
+				<div class="cal-head" role="row">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((name) => <span role="columnheader">{name}</span>)}</div>
+				<div class="cal-grid">
+					{days.map((cell) => {
+						const onDay = byDay.get(cell.date) ?? [];
+						return <div role="gridcell" class:list={['cal-day', !cell.inMonth && 'out', cell.date === today && 'today', onDay.length > 0 && 'has']}>
+							<span class="cal-n">{cell.day}</span>
+							<div class="cal-evs">
+								{onDay.slice(0, 3).map((event) => <a class="cal-ev" href={link({ event: event.id })} title={`${event.title} · ${event.time}`}><span class="cal-t">{event.time}</span> {event.title}</a>)}
+								{onDay.length > 3 && <a class="cal-more" href="#month-list">+{onDay.length - 3} more</a>}
+							</div>
+							{onDay.length > 0 && <span class="cal-dots" aria-hidden="true">{onDay.slice(0, 3).map(() => <i />)}</span>}
+						</div>;
+					})}
+				</div>
+			</div>
+			<section class="cal-month-list" id="month-list">
+				<h2 class="ev-h">This month</h2>
+				{monthEvents.length === 0 ? <p class="mute">No events in {monthLabel}.</p> : (
+					<ul class="ev-list">{monthEvents.map((event) => (
+						<li><a href={link({ event: event.id })}><span class="ev-date"><span>{weekday(event.day)}</span><strong>{Number(event.day.slice(8))}</strong></span><span class="ev-t"><strong>{event.title}</strong><span class="mute">{event.time}{event.endTime ? `–${event.endTime}` : ''}{event.location ? ` · ${event.location}` : ''}</span></span></a></li>
+					))}</ul>
+				)}
+			</section>
+	{selected && <Sheet slot="overlay" openUrl={link({ event: selected.id })} closeUrl={closeUrl} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': selected.title }}>
+		<SheetHeader closeHref={closeUrl}><h2 class="h2">{selected.title}</h2></SheetHeader>
+		<SheetBody>
+			<section class="sh-sec">
+				<dl class="kv">
+					<div><dt>Date</dt><dd>{eventDate(selected.startsAt)}</dd></div>
+					<div><dt>Time</dt><dd>{selected.time}{selected.endTime ? ` – ${selected.endTime}` : ''}</dd></div>
+					{selected.location && <div><dt>Where</dt><dd>{selected.location}</dd></div>}
+				</dl>
+			</section>
+			{selected.description && <section class="sh-sec"><p class="ev-desc">{selected.description}</p></section>}
+		</SheetBody>
+		{selected.collectRsvp && <SheetFooter><a class="btn btn-p btn-sm" href={`/rsvp/${selected.id}`}>RSVP</a></SheetFooter>}
+	</Sheet>}
 </PortalLayout>

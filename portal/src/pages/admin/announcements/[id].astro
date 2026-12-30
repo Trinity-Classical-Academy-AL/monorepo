@@ -1,0 +1,459 @@
+---
+import PageHeader from '../../../components/ui/PageHeader.astro';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import { runActions } from '../../../lib/actions.ts';
+import { csrfToken } from '../../../lib/security.ts';
+import LetterFlyer from '../../../components/LetterFlyer.astro';
+import Icon from '../../../components/ui/Icon.astro';
+import { ANNOUNCEMENT_FLYER_MAX, FLYER_TYPE_ERROR, ANNOUNCEMENT_AUDIENCES, announcementRecipients, audienceLabel, deleteAnnouncement, formatChicago, listAccess, listAdminAnnouncements, sanitizeRichText, saveAnnouncement, sendAnnouncementPreview } from '@tca/school';
+import { toastFrom } from '../../../lib/actions.ts';
+import Toast from '../../../components/ui/Toast.astro';
+
+/**
+ * Write an announcement on the letter itself, the way families will read it,
+ * and switch to Email to see exactly what goes to inboxes. Delivery: in the
+ * portal, by email, or both (email only suits one-time notices and newsletters).
+ * Sent announcements are read-only. A draft can carry one flyer (PDF, PNG or JPG):
+ * it shows in the letter under the body; a PDF gets a page-1 preview made in this browser.
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
+const id = Astro.params.id === 'new' ? '' : Astro.params.id || '';
+const existing = id ? (await listAdminAnnouncements()).find((row) => row.id === id) : undefined;
+if (id && !existing) return Astro.redirect('/admin/announcements');
+let draft = { title: existing?.title ?? '', body: existing?.body ?? '', audience: existing?.audience ?? 'all', delivery: existing ? (existing.inPortal && existing.emailed ? 'both' : existing.emailed ? 'email' : 'portal') : 'both', signOff: existing?.signOff ?? 'Warmly,', signedBy: existing?.signedBy ?? 'Trinity Classical Academy', flyerAlt: existing?.flyer?.alt ?? '' };
+const me = Astro.locals.sessionEmail || family.email;
+const read = (form: FormData) => ({ title: String(form.get('title') ?? ''), body: String(form.get('body') ?? ''), audience: String(form.get('audience') ?? 'all'), delivery: String(form.get('delivery') ?? 'both'), signOff: String(form.get('signOff') ?? ''), signedBy: String(form.get('signedBy') ?? ''), flyerAlt: String(form.get('flyerAlt') ?? '') });
+// The flyer fields: a new file (with a PDF's page-1 preview), Remove, and the description.
+// The server sniffs and caps both files; the browser's checks are only for quick feedback.
+const flyerFields = async (form: FormData) => {
+	const file = form.get('flyer');
+	const thumb = form.get('flyerThumb');
+	if (file instanceof File && file.size > ANNOUNCEMENT_FLYER_MAX) return { error: FLYER_TYPE_ERROR };
+	return {
+		flyer: file instanceof File && (file.size || file.name) ? { bytes: new Uint8Array(await file.arrayBuffer()), name: file.name, thumb: thumb instanceof File && thumb.size ? new Uint8Array(await thumb.arrayBuffer()) : null } : null,
+		removeFlyer: form.get('removeFlyer') === 'yes',
+		flyerAlt: form.has('flyerAlt') ? String(form.get('flyerAlt')) : undefined,
+	};
+};
+const save = async (form: FormData) => {
+		draft = read(form);
+		const publish = form.get('publish') === 'yes';
+		const flyer = await flyerFields(form);
+		if ('error' in flyer) return { error: flyer.error };
+		const outcome = await saveAnnouncement({ id: id || undefined, title: draft.title, body: draft.body, audience: draft.audience, publish, emailIt: draft.delivery !== 'portal', inPortal: draft.delivery !== 'email', signOff: draft.signOff, signedBy: draft.signedBy, ...flyer });
+		if (!outcome.ok) return { error: outcome.error };
+		return { redirect: publish ? `/admin/announcements?published=${outcome.mailed}` : `/admin/announcements/${outcome.id}?saved=1` };
+};
+const result = await runActions(Astro, {
+	// Email this draft to chosen admins to look over; it's also saved as a draft.
+	preview: async (form) => {
+		draft = read(form);
+		const to = form.getAll('previewTo').map(String).filter(Boolean);
+		if (!to.length) return { error: 'Choose who should get the preview.' };
+		if (!draft.title.trim() || !draft.body.trim()) return { error: 'Add a title and a message first.' };
+		const flyer = await flyerFields(form);
+		if ('error' in flyer) return { error: flyer.error };
+		const saved = await saveAnnouncement({ id: id || undefined, title: draft.title, body: draft.body, audience: draft.audience, publish: false, emailIt: draft.delivery !== 'portal', inPortal: draft.delivery !== 'email', signOff: draft.signOff, signedBy: draft.signedBy, ...flyer });
+		if (!saved.ok) return { error: saved.error };
+		const count = await sendAnnouncementPreview({ ...draft, to, by: family.name || me });
+		return { redirect: `/admin/announcements/${saved.id}?previewed=${count}` };
+	},
+	delete: async () => { if (id) await deleteAnnouncement(id); return { redirect: '/admin/announcements?removed=1' }; },
+}, { fallback: save });
+if ('redirect' in result) return Astro.redirect(result.redirect, result.status);
+const sent = existing?.status === 'sent';
+// How many households each audience reaches, so the send button can say.
+const counts = Object.fromEntries(await Promise.all(ANNOUNCEMENT_AUDIENCES.map(async (item) => [item.value, (await announcementRecipients(item.value)).length] as const)));
+const DELIVERY = [['both', 'Portal + email', 'On the Announcements page and in their inbox'], ['portal', 'Portal only', 'On the Announcements page'], ['email', 'Email only', 'A one-time notice or newsletter']] as const;
+const admins = (await listAccess()).filter((person) => person.roles.includes('admin'));
+const signers = [...new Set(['Trinity Classical Academy', 'The Board of Trinity Classical Academy', family.name].filter(Boolean))];
+const toast = toastFrom(Astro.url, { saved: 'Draft saved.', previewed: (value) => `Preview sent to ${value} ${value === '1' ? 'person' : 'people'}.` });
+const flyer = existing?.flyer ?? null;
+const flyerSrc = id ? `/admin/announcements/${id}/flyer` : '';
+const kb = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+const ic = { 'aria-hidden': 'true', width: '16', height: '16', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.75', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const;
+// Email is unchanged: the flyer is on the portal letter only.
+const flyerNote = (delivery: string, audience: string) => audience === 'prospective' ? 'Letters to prospective families aren’t on the portal, so they won’t see the flyer.' : delivery === 'email' ? 'Email only letters aren’t on the portal, so families won’t see the flyer. Choose Portal + email to include it.' : 'The email doesn’t include the flyer. Families see it on the portal letter.';
+const today = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' }).format(existing?.sentAt ? new Date(existing.sentAt) : new Date());
+---
+<PortalLayout title={`${existing ? existing.title : 'New announcement'} — TCA Portal`} current="/admin/announcements" roles={family.roles} name={family.name} email={family.email}>
+	<PageHeader>
+		<div><a class="back" href="/admin/announcements">Announcements</a><h1>{sent ? existing!.title : existing ? 'Edit draft' : 'New announcement'}</h1></div>
+		{!sent && <Fragment slot="actions">
+			<button class="btn btn-s btn-sm" form="an-form" name="publish" value="no" data-busy="Saving…">Save draft</button>
+			<button class="btn btn-p btn-sm" form="an-form" name="publish" value="yes" data-busy="Sending…" data-an-send>Publish</button>
+		</Fragment>}
+	</PageHeader>
+	<form id="an-form" class="an" method="post" enctype="multipart/form-data" data-enhance data-counts={JSON.stringify(counts)}>
+		<input type="hidden" name="csrf" value={csrf} />
+		{result.error && <p class="alert alert-err" role="alert">{result.error}</p>}
+		{toast && <Toast>{toast}</Toast>}
+		<div class="an-grid">
+			<section class="an-main">
+				<nav class="an-tabs" aria-label="Preview">
+					<button type="button" class="seg on" data-an-tab="letter">Portal letter</button>
+					<button type="button" class="seg" data-an-tab="email">Email</button>
+				</nav>
+				<div data-an-pane="letter">
+					<article class="letter an-letter">
+						<header class="letter-head">
+							<img src="/assets/img/emblem-green.svg" alt="" width="32" height="32" />
+							<span>Trinity Classical Academy</span>
+							<time class="letter-date">{today}</time>
+						</header>
+						{sent ? <h2 class="letter-title">{existing!.title}</h2> : <input class="letter-title an-title" name="title" value={draft.title} placeholder="Title" aria-label="Title" required maxlength="160" autocomplete="off" />}
+						<p class="letter-greet">Dear Trinity families,</p>
+						{sent ? <div class="letter-body" set:html={sanitizeRichText(existing!.body)} />
+							: <>
+								<div class="an-body letter-body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Letter" data-placeholder="Write your letter…" data-an-editor set:html={draft.body ? sanitizeRichText(draft.body) : ''} />
+								<input type="hidden" name="body" value={draft.body ? sanitizeRichText(draft.body) : ''} data-an-html />
+								<div class="an-float" role="toolbar" aria-label="Formatting" data-an-float hidden>
+									<button type="button" data-cmd="bold" title="Bold (⌘B)" aria-label="Bold"><strong>B</strong></button>
+									<button type="button" data-cmd="italic" title="Italic (⌘I)" aria-label="Italic"><em>I</em></button>
+									<button type="button" data-cmd="underline" title="Underline (⌘U)" aria-label="Underline"><u>U</u></button>
+									<span class="an-float-sep" aria-hidden="true" />
+									<button type="button" data-cmd="insertUnorderedList" title="Bulleted list (⌘⇧8)" aria-label="Bulleted list"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" fill="currentColor" /><circle cx="4.5" cy="12" r="1" fill="currentColor" /><circle cx="4.5" cy="18" r="1" fill="currentColor" /></svg></button>
+									<button type="button" data-cmd="insertOrderedList" title="Numbered list (⌘⇧7)" aria-label="Numbered list"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 6h10M10 12h10M10 18h10" /><path d="M4 5h1v4M4 9h2M4 14.5c0-.8 1.8-.8 1.8 0 0 .7-1.8 1.5-1.8 2.5h2" stroke-width="1.5" /></svg></button>
+								</div>
+							</>}
+						<div data-an-fly-pv>{flyer && <LetterFlyer flyer={flyer} src={flyerSrc} />}</div>
+						{sent ? <footer class="letter-sign"><p>{existing!.signOff}</p><p class="letter-from">{existing!.signedBy}</p></footer> : (
+							<footer class="letter-sign an-sign">
+								<input class="an-signoff" name="signOff" value={draft.signOff} aria-label="Closing" placeholder="Warmly," maxlength="80" />
+								<input class="letter-from an-signer" name="signedBy" value={draft.signedBy} aria-label="Signed by" placeholder="Your name, or the board" list="an-signers" maxlength="200" />
+								<datalist id="an-signers">{signers.map((name) => <option value={name} />)}</datalist>
+								<span class="mute small">Click to change the closing or who it’s from.</span>
+							</footer>
+						)}
+					</article>
+				</div>
+				<div data-an-pane="email" hidden>
+					<p class="mute small an-subject">Subject: <strong data-an-subject>{draft.title || 'Untitled'}</strong></p>
+					<iframe class="mail-frame an-frame" title="Email preview" sandbox="allow-same-origin" data-an-frame></iframe>
+				</div>
+			</section>
+			<aside class="an-side">
+				<label class="field"><span class="lbl">To</span>
+					{sent ? <span>{audienceLabel(existing!.audience)}</span> : <select class="inp" name="audience" data-an-audience>{ANNOUNCEMENT_AUDIENCES.map((item) => <option value={item.value} selected={draft.audience === item.value}>{item.label}</option>)}</select>}
+				</label>
+				<fieldset class="field field-reset"><legend class="lbl">Delivery</legend>
+					<div class="an-deliv">{DELIVERY.map(([value, label, hint]) => <label class="acc-opt"><input type="radio" name="delivery" value={value} checked={draft.delivery === value} disabled={sent} data-an-delivery /><span><strong>{label}</strong><span class="mute">{hint}</span></span></label>)}</div>
+				</fieldset>
+				<div class="field"><span class="lbl">Flyer</span>
+					{sent ? (flyer ? <span class="mute small">{flyer.name} · {kb(flyer.size)}. Shown under the letter.</span> : <span class="mute small">None</span>) : <>
+						{/* The Website banner's flyer box: empty (drop or choose), a file (Replace, Remove), or removed (Undo until Save). */}
+						<div class="wb-fly" data-fly data-state={flyer ? 'file' : 'empty'} data-kind={flyer?.type ?? ''}>
+							<button type="button" class="wb-fly-drop" data-fly-pick>
+								<span class="wb-fly-drop-ic"><Icon name="plus" {...ic} /></span>
+								<span class="wb-fly-drop-t"><strong>Drop a flyer here, or choose a file</strong><span class="mute">PDF, PNG or JPG · up to 4 MB</span></span>
+							</button>
+							<div class="wb-fly-card">
+								<span class="wb-fly-thumb">
+									<img data-fly-img alt="" src={flyer && (flyer.type !== 'application/pdf' ? flyerSrc : flyer.thumb ? `${flyerSrc}?thumb=1` : '')} hidden={!flyer || (flyer.type === 'application/pdf' && !flyer.thumb)} />
+									<span class="wb-fly-pdf" data-fly-pdf hidden={!flyer || flyer.type !== 'application/pdf' || flyer.thumb}><Icon name="document" {...ic} />PDF</span>
+								</span>
+								<div class="wb-fly-meta">
+									<strong data-fly-name>{flyer?.name ?? ''}</strong>
+									<span class="mute" data-fly-size>{flyer ? kb(flyer.size) : ''}</span>
+									<span class="wb-fly-acts">
+										<button type="button" class="btn btn-s btn-sm" data-fly-pick>Replace</button>
+										<button type="button" class="btn btn-g btn-sm" data-fly-remove>Remove</button>
+									</span>
+								</div>
+							</div>
+							<p class="wb-fly-undo"><span>The flyer is removed when you save.</span><button type="button" class="btn btn-g btn-sm" data-fly-restore>Undo</button></p>
+						</div>
+						<input type="file" name="flyer" accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg" hidden data-an-flyer />
+						<input type="file" name="flyerThumb" accept="image/png,image/jpeg" hidden data-an-thumb />
+						<input type="checkbox" name="removeFlyer" value="yes" hidden data-an-remove />
+						<p class="errm" role="alert" data-an-fly-error hidden><span></span></p>
+						<label class="field an-fly-alt" data-an-alt hidden={!flyer}><span class="lbl">Describe the flyer</span>
+							<textarea class="inp" name="flyerAlt" rows="3" maxlength="400" placeholder="Fall Family Night: Friday, Dec 12, 6 PM, Fellowship Hall…">{draft.flyerAlt}</textarea>
+							<span class="mute small" data-an-alt-hint>Read aloud to families who use a screen reader. Include the date, time and place.</span>
+						</label>
+						<p class="mute small an-fly-note" data-an-fly-note hidden={!flyer || (draft.delivery === 'portal' && draft.audience !== 'prospective')}>{flyerNote(draft.delivery, draft.audience)}</p>
+					</>}
+				</div>
+				<p class="mute small" data-an-reach>{sent ? (existing!.mailed ? `Emailed to ${existing!.mailed} ${existing!.mailed === 1 ? 'family' : 'families'} on ${formatChicago(existing!.sentAt, false)}.` : `Published ${formatChicago(existing!.sentAt, false)}.`) : ''}</p>
+				{!sent && admins.length > 0 && <details class="an-prev">
+					<summary class="btn btn-s btn-sm">Send a preview</summary>
+					<div class="an-prev-b">
+						<span class="mute small">Email this draft to other admins to look over. Families don’t get it.</span>
+						{admins.map((person) => <label class="check-row"><input type="checkbox" name="previewTo" value={person.email} checked={person.email === me} />{person.name}</label>)}
+						<button class="btn btn-s btn-sm" name="action" value="preview" data-busy="Sending…">Send preview</button>
+					</div>
+				</details>}
+				{existing && !sent && <button class="btn btn-g btn-sm an-del" name="action" value="delete" formnovalidate>Delete draft</button>}
+			</aside>
+		</div>
+	</form>
+</PortalLayout>
+
+<script>
+	import { previewBudget } from '../../../scripts/flyer-budget.ts';
+	// Composer: the letter grows as you type; Email shows the real email; the send button says where it goes.
+	// Rich text: the editor's HTML goes to the hidden body field (the server sanitizes it).
+	const sync = (editor: HTMLElement) => {
+		const input = editor.closest('form')!.querySelector<HTMLInputElement>('[data-an-html]')!;
+		const text = editor.textContent?.trim() ?? '';
+		input.value = text || editor.querySelector('li') ? editor.innerHTML : '';
+		editor.classList.toggle('empty', !text && !editor.querySelector('li'));
+	};
+	const format = (command: string) => { document.execCommand(command); const editor = document.activeElement?.closest?.<HTMLElement>('[data-an-editor]'); if (editor) { sync(editor); place(); } };
+	// The floating bar: only while text is selected in the letter.
+	const place = () => {
+		document.querySelectorAll<HTMLElement>('[data-an-float]').forEach((bar) => {
+			const editor = bar.parentElement!.querySelector<HTMLElement>('[data-an-editor]')!;
+			const selection = document.getSelection();
+			const inside = selection && selection.rangeCount && !selection.isCollapsed && editor.contains(selection.anchorNode) && editor.contains(selection.focusNode);
+			if (!inside) { bar.hidden = true; return; }
+			const rect = selection!.getRangeAt(0).getBoundingClientRect();
+			bar.hidden = false;
+			bar.style.left = `${Math.max(8, Math.min(window.innerWidth - bar.offsetWidth - 8, rect.left + rect.width / 2 - bar.offsetWidth / 2))}px`;
+			bar.style.top = `${Math.max(8, rect.top - bar.offsetHeight - 8)}px`;
+			bar.querySelectorAll<HTMLButtonElement>('[data-cmd]').forEach((button) => button.classList.toggle('on', document.queryCommandState(button.dataset.cmd!)));
+		});
+	};
+	document.addEventListener('selectionchange', place);
+	window.addEventListener('scroll', place, true);
+	document.addEventListener('mousedown', (event) => { if ((event.target as Element).closest?.('[data-an-float]')) event.preventDefault(); });
+	document.addEventListener('click', (event) => { const button = (event.target as Element).closest?.<HTMLButtonElement>('[data-an-float] [data-cmd]'); if (button) format(button.dataset.cmd!); });
+	document.addEventListener('keydown', (event) => {
+		const editor = (event.target as Element).closest?.<HTMLElement>('[data-an-editor]');
+		if (!editor || !(event.metaKey || event.ctrlKey)) return;
+		const key = event.key.toLowerCase();
+		const command = !event.shiftKey && key === 'b' ? 'bold' : !event.shiftKey && key === 'i' ? 'italic' : !event.shiftKey && key === 'u' ? 'underline'
+			: event.shiftKey && (key === '8' || key === '*') ? 'insertUnorderedList' : event.shiftKey && (key === '7' || key === '&') ? 'insertOrderedList' : '';
+		if (!command) return;
+		event.preventDefault();
+		format(command);
+	});
+	// Paste as plain text so outside styling doesn't come along.
+	document.addEventListener('paste', (event) => {
+		const editor = (event.target as Element).closest?.<HTMLElement>('[data-an-editor]');
+		if (!editor) return;
+		event.preventDefault();
+		document.execCommand('insertText', false, event.clipboardData?.getData('text/plain') ?? '');
+	});
+	// Start in a paragraph so the first line isn't loose text.
+	document.addEventListener('focusin', (event) => {
+		const editor = (event.target as Element).closest?.<HTMLElement>('[data-an-editor]');
+		if (!editor) return;
+		document.execCommand('defaultParagraphSeparator', false, 'p');
+		if (!editor.textContent?.trim() && !editor.querySelector('li')) { editor.innerHTML = '<p><br></p>'; const range = document.createRange(); range.setStart(editor.firstChild!, 0); range.collapse(true); const selection = document.getSelection()!; selection.removeAllRanges(); selection.addRange(range); }
+	});
+	const setup = () => document.querySelectorAll<HTMLFormElement>('form.an').forEach((form) => {
+		form.querySelectorAll<HTMLElement>('[data-an-editor]').forEach(sync);
+		reach(form);
+		bindFlyer(form);
+	});
+	// Flyer: the Website banner's box. A pick is checked here (real type from its first bytes, size),
+	// shown in the letter as families will see it, and uploads on Save. A PDF also gets a page-1
+	// preview drawn here; if that fails the PDF still attaches and families get a link instead.
+	const FLYER_MAX = 4 * 1024 * 1024;
+	// A stuck pdf.js (odd PDF, blocked worker) mustn't hold Save: give up on the preview after this.
+	const PREVIEW_WAIT = 10_000;
+	const FLYER_ERROR = 'Flyer must be a PDF, PNG or JPG under 4 MB.';
+	const kb = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+	const sniff = async (file: File) => {
+		const b = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+		if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+		if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+		if (b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) return 'application/pdf';
+		return '';
+	};
+	const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string> = {}, ...children: (Node | string)[]) => {
+		const node = document.createElement(tag);
+		for (const [key, value] of Object.entries(props)) node.setAttribute(key, value);
+		node.append(...children);
+		return node;
+	};
+	const flyerNote = (delivery: string, audience: string) => audience === 'prospective' ? 'Letters to prospective families aren’t on the portal, so they won’t see the flyer.' : delivery === 'email' ? 'Email only letters aren’t on the portal, so families won’t see the flyer. Choose Portal + email to include it.' : 'The email doesn’t include the flyer. Families see it on the portal letter.';
+	// One listener for every composer form (window capture runs before the enhanced submit reads the form).
+	const beforeSubmit = new WeakMap<HTMLFormElement, () => void>();
+	window.addEventListener('submit', (event) => beforeSubmit.get(event.target as HTMLFormElement)?.(), true);
+	const bindFlyer = (form: HTMLFormElement) => {
+		const box = form.querySelector<HTMLElement>('[data-fly]');
+		if (!box || form.dataset.flyerBound) return;
+		form.dataset.flyerBound = 'true';
+		const q = <T extends Element>(selector: string) => form.querySelector<T>(selector)!;
+		const input = q<HTMLInputElement>('[data-an-flyer]'), thumb = q<HTMLInputElement>('[data-an-thumb]'), remove = q<HTMLInputElement>('[data-an-remove]');
+		const error = q<HTMLElement>('[data-an-fly-error]'), pv = q<HTMLElement>('[data-an-fly-pv]'), altField = q<HTMLElement>('[data-an-alt]'), note = q<HTMLElement>('[data-an-fly-note]');
+		const alt = altField.querySelector('textarea')!, hint = q<HTMLElement>('[data-an-alt-hint]');
+		const img = box.querySelector<HTMLImageElement>('[data-fly-img]')!, pdfTag = box.querySelector<HTMLElement>('[data-fly-pdf]')!;
+		const hadSaved = box.dataset.state === 'file';
+		const savedAlt = alt.value;
+		const saved = { pv: pv.innerHTML, src: img.getAttribute('src') || '', name: box.querySelector('[data-fly-name]')!.textContent || '', size: box.querySelector('[data-fly-size]')!.textContent || '', pdf: box.dataset.kind === 'application/pdf' };
+		let kind = hadSaved ? (saved.pdf ? 'application/pdf' : 'image') : '';
+		let objectUrl = '', thumbUrl = '', run = 0, picks = 0;
+		// The files that will upload: a rejected pick puts these back.
+		let current: File | null = null, currentThumb: File | null = null;
+		const attach = (target: HTMLInputElement, file: File | null) => { const list = new DataTransfer(); if (file) list.items.add(file); target.files = list.files; };
+		// Hold Save, Publish and Send preview while a PDF preview is drawn (a second or two);
+		// a new pick or Remove lets go at once.
+		const hold = (on: boolean) => {
+			[...document.querySelectorAll<HTMLButtonElement>(`button[form="${form.id}"]`), ...form.querySelectorAll<HTMLButtonElement>('button[name="action"]')].forEach((button) => { button.disabled = on; });
+		};
+		const otherBytes = () => new Blob([...new FormData(form).entries()].map(([, value]) => typeof value === 'string' ? value : '')).size + 16 * 1024;
+		const hints = () => {
+			const delivery = form.querySelector<HTMLInputElement>('[data-an-delivery]:checked')?.value ?? 'both';
+			const audience = form.querySelector<HTMLSelectElement>('[data-an-audience]')?.value ?? 'all';
+			const has = box.dataset.state === 'file';
+			altField.hidden = !has;
+			note.hidden = !has || (delivery === 'portal' && audience !== 'prospective');
+			note.textContent = flyerNote(delivery, audience);
+			hint.textContent = kind === 'application/pdf' ? 'Optional for a PDF: families open the PDF itself. A short summary still helps.'
+				: alt.value.trim() ? 'Read aloud to families who use a screen reader. Include the date, time and place.'
+				: 'Read aloud to families who use a screen reader. Without one, they only hear “Flyer.”';
+			pv.querySelectorAll('img').forEach((node) => { if (kind !== 'application/pdf') node.alt = alt.value.trim() || 'Flyer'; });
+		};
+		const card = (src: string, pdf: boolean, name: string, size: string) => {
+			img.hidden = !src; if (src) img.src = src;
+			pdfTag.hidden = !pdf || !!src;
+			box.querySelector('[data-fly-name]')!.textContent = name;
+			box.querySelector('[data-fly-size]')!.textContent = size;
+		};
+		// The letter preview, built like LetterFlyer.astro (without the download link).
+		const preview = (file: File, type: string) => {
+			const label = alt.value.trim() || 'Flyer';
+			if (type !== 'application/pdf') {
+				const open = el('button', { type: 'button', class: 'lf-open', 'data-lf-open': '', 'aria-haspopup': 'dialog' }, el('img', { src: objectUrl, alt: label }));
+				const dialog = el('dialog', { class: 'lf-lb', 'data-lf-lb': '', 'aria-label': 'Flyer' }, el('div', { class: 'lf-lb-bar' }, el('span', { class: 'lf-lb-t' }, file.name), el('button', { type: 'button', class: 'btn btn-s btn-sm', 'data-lf-close': '' }, 'Close')), el('img', { src: objectUrl, alt: label }));
+				pv.replaceChildren(el('figure', { class: 'lf', 'data-lf': '' }, open, el('figcaption', { class: 'lf-cap' }, 'Tap the flyer to enlarge'), dialog));
+			} else if (thumbUrl) {
+				pv.replaceChildren(el('figure', { class: 'lf' }, el('a', { class: 'lf-open', href: objectUrl, target: '_blank', rel: 'noopener' }, el('img', { src: thumbUrl, alt: `${alt.value.trim() || 'Flyer, page 1'} (PDF, opens in a new tab)` })), el('figcaption', { class: 'lf-cap' }, `PDF · ${kb(file.size)}`)));
+			} else {
+				pv.replaceChildren(el('figure', { class: 'lf' }, el('a', { class: 'lf-row', href: objectUrl, target: '_blank', rel: 'noopener' }, el('span', { class: 'lf-row-t' }, el('strong', {}, 'Open flyer (PDF)'), el('span', {}, `${file.name} · ${kb(file.size)}`)))));
+			}
+		};
+		const fail = (message: string) => { error.hidden = false; error.querySelector('span')!.textContent = message; attach(input, current); attach(thumb, currentThumb); };
+		const take = async (file: File | undefined) => {
+			if (!file) return;
+			// A rejected pick changes nothing, not even a preview still being drawn for the current file.
+			const pickId = ++picks;
+			const type = await sniff(file);
+			if (pickId !== picks) return;
+			if (!type || file.size > FLYER_MAX) return fail(`${file.name}${file.size > FLYER_MAX ? ` is ${kb(file.size)}` : ' isn’t a PDF, PNG or JPG'}. ${FLYER_ERROR}${file.size > FLYER_MAX ? ' Try “Reduce file size” when saving the PDF, or export a JPG.' : ''}`);
+			const mine = ++run;
+			hold(false);
+			error.hidden = true;
+			remove.checked = false;
+			// A new file: any description was about another file.
+			if (!current || file.name !== current.name || file.size !== current.size || file.lastModified !== current.lastModified) alt.value = '';
+			if (input.files?.[0] !== file) attach(input, file);
+			thumb.value = '';
+			current = file; currentThumb = null;
+			for (const url of [objectUrl, thumbUrl]) if (url) URL.revokeObjectURL(url);
+			objectUrl = URL.createObjectURL(file); thumbUrl = '';
+			kind = type;
+			box.dataset.state = 'file';
+			card(type === 'application/pdf' ? '' : objectUrl, type === 'application/pdf', file.name, `${kb(file.size)} · uploads when you save`);
+			preview(file, type);
+			hints();
+			if (type !== 'application/pdf') return;
+			hold(true);
+			box.querySelector('[data-fly-size]')!.textContent = `${kb(file.size)} · making a preview…`;
+			try {
+				// pdf.js loads only here, the first time a PDF is picked.
+				const stop = new AbortController();
+				const draw = import('../../../scripts/pdf-thumb.ts').then(({ pdfFirstPage }) => pdfFirstPage(file, previewBudget(file.size, otherBytes()), stop.signal));
+				let timer = 0;
+				const page = await Promise.race([draw, new Promise<null>((resolve) => { timer = window.setTimeout(() => { stop.abort(); resolve(null); }, PREVIEW_WAIT); })]);
+				clearTimeout(timer);
+				if (mine !== run || !page) return;
+				attach(thumb, page); currentThumb = page;
+				thumbUrl = URL.createObjectURL(page);
+				card(thumbUrl, true, file.name, '');
+				preview(file, type);
+			} catch {
+				// Encrypted or unusual PDFs: no preview, the PDF still attaches.
+			} finally {
+				if (mine === run) { box.querySelector('[data-fly-size]')!.textContent = `${kb(file.size)} · uploads when you save`; hold(false); }
+			}
+		};
+		form.addEventListener('click', (event) => {
+			const target = event.target as Element;
+			if (target.closest('[data-fly-pick]')) { input.click(); return; }
+			if (target.closest('[data-fly-remove]')) {
+				run++; picks++; input.value = ''; thumb.value = ''; current = null; currentThumb = null;
+				hold(false);
+				error.hidden = true;
+				remove.checked = hadSaved;
+				box.dataset.state = hadSaved ? 'removed' : 'empty';
+				pv.replaceChildren();
+				hints();
+				return;
+			}
+			if (target.closest('[data-fly-restore]')) {
+				remove.checked = false;
+				alt.value = savedAlt;
+				error.hidden = true;
+				kind = saved.pdf ? 'application/pdf' : 'image';
+				box.dataset.state = 'file';
+				card(saved.src, saved.pdf, saved.name, saved.size);
+				pv.innerHTML = saved.pv;
+				hints();
+			}
+		});
+		input.addEventListener('change', () => void take(input.files?.[0]));
+		// Text typed after the preview was made counts too: drop the preview if the request would be too big.
+		beforeSubmit.set(form, () => {
+			if (!current || !currentThumb || previewBudget(current.size, otherBytes()) >= currentThumb.size) return;
+			thumb.value = ''; currentThumb = null;
+			card('', true, current.name, `${kb(current.size)} · uploads when you save`);
+			preview(current, 'application/pdf');
+		});
+		alt.addEventListener('input', hints);
+		form.addEventListener('change', (event) => { if ((event.target as Element).matches('[data-an-delivery], [data-an-audience]')) hints(); });
+		box.addEventListener('dragover', (event) => { event.preventDefault(); box.classList.add('over'); });
+		box.addEventListener('dragleave', () => box.classList.remove('over'));
+		box.addEventListener('drop', (event) => { event.preventDefault(); box.classList.remove('over'); void take(event.dataTransfer?.files?.[0]); });
+		hints();
+	};
+	const reach = (form: HTMLFormElement) => {
+		const counts = JSON.parse(form.dataset.counts || '{}');
+		const audience = form.querySelector<HTMLSelectElement>('[data-an-audience]');
+		const delivery = form.querySelector<HTMLInputElement>('[data-an-delivery]:checked')?.value ?? 'both';
+		const send = document.querySelector<HTMLButtonElement>(`[data-an-send][form="${form.id}"]`) ?? form.querySelector<HTMLButtonElement>('[data-an-send]');
+		const hint = form.querySelector<HTMLElement>('[data-an-reach]');
+		if (!audience || !send || !hint) return;
+		const n = counts[audience.value] ?? 0;
+		send.textContent = delivery === 'portal' ? 'Publish' : delivery === 'email' ? `Email ${n} ${n === 1 ? 'family' : 'families'}` : `Publish and email ${n}`;
+		hint.textContent = delivery === 'portal' ? 'Families see it on their Announcements page. No email goes out.' : `${n} ${n === 1 ? 'household' : 'households'} will get the email${delivery === 'both' ? ', and it appears on their Announcements page' : ''}.`;
+	};
+	const preview = async (form: HTMLFormElement) => {
+		const data = new FormData();
+		data.set('title', form.querySelector<HTMLInputElement>('[name="title"]')?.value ?? '');
+		data.set('body', form.querySelector<HTMLInputElement>('[name="body"]')?.value ?? '');
+		data.set('signOff', form.querySelector<HTMLInputElement>('[name="signOff"]')?.value ?? '');
+		data.set('signedBy', form.querySelector<HTMLInputElement>('[name="signedBy"]')?.value ?? '');
+		const response = await fetch('/admin/announcements/preview', { method: 'POST', body: data, headers: { 'x-requested-with': 'fetch' } });
+		if (!response.ok) return;
+		const { subject, html } = await response.json();
+		form.querySelector('[data-an-subject]')!.textContent = subject;
+		const frame = form.querySelector<HTMLIFrameElement>('[data-an-frame]')!;
+		frame.srcdoc = html;
+		frame.onload = () => { try { frame.style.height = `${frame.contentDocument!.documentElement.scrollHeight + 4}px`; } catch {} };
+	};
+	document.addEventListener('input', (event) => {
+		const target = event.target as Element;
+		const editor = target.closest?.<HTMLElement>('[data-an-editor]');
+		if (editor) sync(editor);
+		const form = target.closest?.<HTMLFormElement>('form.an');
+		if (form) reach(form);
+	});
+	document.addEventListener('change', (event) => { const form = (event.target as Element).closest?.<HTMLFormElement>('form.an'); if (form) reach(form); });
+	document.addEventListener('click', (event) => {
+		const tab = (event.target as Element).closest?.<HTMLButtonElement>('[data-an-tab]');
+		if (!tab) return;
+		const form = tab.closest<HTMLFormElement>('form.an')!;
+		form.querySelectorAll<HTMLButtonElement>('[data-an-tab]').forEach((item) => item.classList.toggle('on', item === tab));
+		form.querySelectorAll<HTMLElement>('[data-an-pane]').forEach((pane) => { pane.hidden = pane.dataset.anPane !== tab.dataset.anTab; });
+		if (tab.dataset.anTab === 'email') void preview(form);
+	});
+	setup();
+	document.addEventListener('astro:page-load', setup);
+</script>

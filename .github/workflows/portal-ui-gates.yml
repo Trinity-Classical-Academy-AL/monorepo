@@ -1,0 +1,35 @@
+name: portal-ui-gates
+
+on:
+  pull_request:
+    paths:
+      - 'portal/**'
+      - 'packages/school/**'
+      - 'tests/portal-*.mjs'
+      - 'tests/classreach.test.mjs'
+      - 'tests/classreach-curl.test.mjs'
+      - 'tests/chip-radios.playwright.mjs'
+      - '.github/workflows/portal-ui-gates.yml'
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: ClassReach sync
+        run: node --experimental-strip-types --test tests/classreach.test.mjs tests/classreach-curl.test.mjs
+      - name: Programmatic UI gates
+        run: node portal/ui-eval/run.mjs
+      - name: Radio highlight
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          node tests/chip-radios.playwright.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: portal-ui-gates
+          path: portal/ui-eval/reports/

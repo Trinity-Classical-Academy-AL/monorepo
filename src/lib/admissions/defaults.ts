@@ -1,3 +1,4 @@
+import { CHICAGO } from '@tca/school/time';
 /**
  * Staff-facing defaults for tours, the announcement banner, and admin access.
  * Change them here. The pull request lists every value that was left open.
@@ -14,7 +15,7 @@ export const TOUR_DEFAULTS = {
 	weekday: 3,
 	/** 2 = the second Wednesday of the month. */
 	nthWeekday: 2,
-	timeZone: 'America/Chicago',
+	timeZone: CHICAGO,
 	location: '7160 Cahaba Valley Rd., Birmingham, AL 35242',
 	schoolEmail: 'info@trinityclassical.academy',
 	/** Shown on the tour success panel. The date and time are added beside it. */
@@ -22,13 +23,12 @@ export const TOUR_DEFAULTS = {
 	whatToExpect:
 		'A walk through our classrooms with a member of the faculty, and time for your questions about admissions, the cohort model, and tuition.',
 	bannerTextMax: 120,
-	flyerMaxBytes: 8 * 1024 * 1024,
+	// Uploads go through a Netlify function: 6 MB per request, Base64-encoded, so about 4.5 MB of file.
+	flyerMaxBytes: 4 * 1024 * 1024,
 	/** Staff cookie length on the admin host. The portal uses its own 30-day family session. */
 	sessionDays: 14,
 	notifyWebhookEnv: 'SCHOOL_NOTIFY_WEBHOOK_URL',
 	notifyTokenEnv: 'SCHOOL_NOTIFY_WEBHOOK_TOKEN',
-	/** localStorage key. The stored value is the banner version, not a boolean. */
-	dismissalStorageKey: 'tca:banner:dismissed',
 } as const;
 
 export const GRADE_OPTIONS = [

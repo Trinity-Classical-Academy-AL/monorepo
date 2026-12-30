@@ -1,6 +1,14 @@
 ---
+import Icon from '../components/ui/Icon.astro';
+import { cssHref } from '../lib/assets';
 import type { PortalRole } from '@tca/school';
 import { csrfToken } from '../lib/security.ts';
+import { mobileIds } from '../lib/mobile-ids.ts';
+import FontHead from '../components/FontHead.astro';
+import AccountMenu from '../components/AccountMenu.astro';
+import MobileMenu from '../components/MobileMenu.astro';
+import FeedbackWidget from '../components/FeedbackWidget.astro';
+import { AREA_COOKIE, globalItems, inItem, navSections, resolveArea, type NavItem } from '../lib/nav.ts';
 
 interface Props {
 	title: string;
@@ -11,80 +19,111 @@ interface Props {
 }
 const { title, current, roles, name, email } = Astro.props;
 const content = await Astro.slots.render('default');
-const mobileContent = (content ?? '').replace(/\b(id|for)="([^"]+)"/g, '$1="$2-m"');
-const on = (href: string) => (current === href ? 'on' : undefined);
-const initials = name.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'TCA';
-const prospect = roles.includes('prospect') && !roles.includes('guardian');
-const guardian = roles.includes('guardian');
-const admin = roles.includes('admin');
-const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
+const overlay = await Astro.slots.render('overlay');
+// The phone copy gets its own ids (lib/mobile-ids.ts).
+const mobileContent = mobileIds(content ?? '');
+const mobileOverlay = mobileIds(overlay ?? '');
+// Overlays sit in their own box per copy: opening another sheet swaps only these (scripts/interactions.ts).
+const initials = name.split(' ').filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase() || 'TCA';
+// The page's roles come from middleware: the household's stage (prospect or
+// guardian) plus this person's access (staff, admin, developer).
+const live = (Astro.locals.roles?.length ? Astro.locals.roles : roles) as string[];
+// A 7th or 8th grader signed in with their own sign-in: just their page.
+const student = live.includes('student');
+const sessionEmail = Astro.locals.sessionEmail || email;
+const staff = live.includes('staff');
+const showAdmin = live.includes('admin');
+const applying = Astro.locals.access?.applying ?? false;
+const teachingApp = !staff && (Astro.locals.access?.teaching ?? false);
+const navInput = { roles: live, applying, teaching: teachingApp };
+const sections = navSections(navInput);
+// One area at a time (Family, Teacher, Admin, Finance, Developer). The switcher picks it; a tab
+// never changes it. Shared pages (Documents, Messages, Settings) keep the area the person came
+// from, which portal-shell.ts hands over in the area cookie.
+const areaKey = resolveArea(sections, current, Astro.cookies.get(AREA_COOKIE)?.value);
+const area = sections.find((section) => section.key === areaKey) ?? sections[0];
+// Tools for every area (Messages): pinned at the sidebar's foot and first in the phone menu.
+const tools = globalItems(navInput, areaKey);
+const on = (item: NavItem) => (inItem(item, current) ? 'on' : undefined);
+const badgeOf = (item: NavItem) => item.badge?.join(' ');
+const secure = Astro.url.protocol === 'https:';
+const csrf = csrfToken(Astro.cookies, secure);
+// Sidebar collapsed to icons, remembered per browser (set by portal-shell.ts).
+const sideCollapsed = Astro.cookies.get('side')?.value === 'collapsed';
 ---
 <!doctype html>
-<html lang="en">
+<html lang="en" transition:animate="none">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="robots" content="noindex, nofollow" />
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
 		<title>{title}</title>
-		<link rel="stylesheet" href="/css/portal.css" />
-		<link rel="stylesheet" href="/css/responsive.css" />
+		<FontHead />
+		<link rel="stylesheet" href={cssHref('portal.css')} />
+		<link rel="stylesheet" href={cssHref('responsive.css')} />
 	</head>
 	<body>
+		<div class:list={['portal-shell', sideCollapsed && 'side-collapsed']} data-portal-current={current} data-portal-area={areaKey}>
 		<div class="shell-d">
 			<div class="root">
 				<div class="app">
-					<aside class="side">
-						<div class="brand"><img src="/assets/img/emblem-cream.svg" alt="" /><div><p class="brand-t">TCA Portal</p><p class="brand-s">Trinity Classical Academy</p></div></div>
-						<nav class="nav" aria-label="Portal">
-							{prospect && (
-								<>
-									<a href="/home" class={on('/home')}><span>Home</span></a>
-									<a href="/tour" class={on('/tour')}><span>Request a tour</span></a>
-									<a href="/events" class={on('/events')}><span>Events</span></a>
-									<a href="/your-family" class={on('/your-family')}><span>Your family</span></a>
-								</>
-							)}
-							{guardian && <p class="nav-g">Family</p>}
-							{guardian && (
-								<>
-									<a href="/g" class={on('/g')}>Home</a>
-									<a href="/g/students" class={on('/g/students')}>Students</a>
-									<a href="/g/calendar" class={on('/g/calendar')}>Calendar</a>
-									<a href="/g/announcements" class={on('/g/announcements')}>Announcements</a>
-									<a href="/g/documents" class={on('/g/documents')}>Documents</a>
-									<a href="/g/forms" class={on('/g/forms')}>Forms</a>
-								</>
-							)}
-							{admin && <p class="nav-g">Admin</p>}
-							{admin && (
-								<>
-									<a href="/admin" class={on('/admin')}>Overview</a>
-									<a href="/admin/prospects" class={on('/admin/prospects')}>Prospects</a>
-									<a href="/admin/tours" class={on('/admin/tours')}>Tours & scheduling</a>
-									<a href="/admin/website" class={on('/admin/website')}>Website</a>
-									<a href="/admin/families" class={on('/admin/families')}>Families</a>
-									<a href="/admin/staff" class={on('/admin/staff')}>Staff</a>
-								</>
-							)}
+					<aside class="side" transition:persist={`portal-sidebar-${sessionEmail}-${name}-${csrf}-${roles.join('-')}-${areaKey}-${cssHref('portal.css')}`} data-portal-sidebar>
+						<div class="brand"><img src="/assets/img/emblem-green.svg" alt="" /><div class="brand-x"><p class="brand-t">TCA Portal</p><p class="brand-s">Trinity Classical Academy</p></div></div>
+						{sections.length > 1 && <details class="area-pick" data-area-pick>
+							<summary title={`${area.label}: switch area`}><span class="area-t"><strong>{area.label}</strong></span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg></summary>
+							<div class="area-list">{sections.map((section) => <a href={section.items[0].href} data-area={section.key} data-astro-prefetch="tap" class={section.key === areaKey ? 'on' : undefined} aria-current={section.key === areaKey ? 'true' : undefined}>{section.label}</a>)}</div>
+						</details>}
+						<nav class="nav" aria-label="Main">
+							{area.items.map((item) => <a data-astro-prefetch="hover" href={item.href} data-area={areaKey} class={on(item)} aria-current={inItem(item, current) ? 'page' : undefined} title={item.label} data-match={item.match?.join(' ')} data-badge={badgeOf(item)}><Icon name={item.icon as any} aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />{item.label}</a>)}
 						</nav>
+						{tools.length > 0 && <nav class="nav nav-tools" aria-label="Everywhere" data-nav-tools>
+							{tools.map((item) => <a data-astro-prefetch="hover" href={item.href} class={on(item)} aria-current={inItem(item, current) ? 'page' : undefined} title={item.label} data-match={item.match?.join(' ')} data-badge={badgeOf(item)}><Icon name={item.icon as any} aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />{item.label}</a>)}
+						</nav>}
+						<div class="side-collapse"><button type="button" class="side-toggle" data-side-toggle aria-label="Collapse sidebar" title="Collapse sidebar"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m15 10-2 2 2 2" class="side-toggle-a"/></svg><span class="side-toggle-l">Collapse sidebar</span></button></div>
 						<div class="side-foot">
-							<a class="me" href="/account" style="text-decoration:none"><span class="av">{initials}</span><div><p class="me-n">{name || email}</p><p class="me-e">{email}</p></div></a>
-							<form method="post" action="/sign-out" style="margin:0"><input type="hidden" name="csrf" value={csrf} /><button class="side-link" style="background:none;border:0;width:100%;cursor:pointer;font:inherit;color:inherit;text-align:left">Sign out</button></form>
+							<AccountMenu name={name || sessionEmail} email={sessionEmail} initials={initials} csrf={csrf} showAdmin={showAdmin} applyToTeach={!staff && !teachingApp && !student} />
 						</div>
 					</aside>
-					<main class="main"><div class="wrap" set:html={content} /></main>
+					<main class="main portal-main"><div class="awrap" set:html={content} /></main>
+					<div class="ov-root" data-portal-overlays><Fragment set:html={overlay} /></div>
 				</div>
 			</div>
 		</div>
-		<div class="shell-m">
+		<div class="shell-m" id="shell-m">
 			<div class="root m">
 				<div class="mapp">
-					<header class="mtop"><button type="button" class="menu" id="open-menu" aria-label="Open menu">Menu</button><img src="/assets/img/emblem-green.svg" alt="" /><span class="mtop-t">TCA Portal</span></header>
-					<main class="mwrap"><div class="wrap" set:html={mobileContent} /></main>
+					<MobileMenu initials={initials} name={name || sessionEmail} email={sessionEmail} csrf={csrf} showAdmin={showAdmin}>
+					<nav class="nav mmenu" id="mmenu" aria-label="Main">
+						{tools.length > 0 && <>
+							{tools.map((item) => <a data-astro-prefetch="tap" href={item.href} class="nav-tool" data-badge={badgeOf(item)}><Icon name={item.icon as any} aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />{item.label}</a>)}
+							<div class="nav-sep"></div>
+						</>}
+						{sections.map((section) => <>
+							{sections.length > 1 && <p class="nav-g">{section.label}</p>}
+							{section.items.map((item) => <a data-astro-prefetch="tap" href={item.href} data-area={section.key} data-badge={badgeOf(item)}>{item.label}</a>)}
+						</>)}
+						<div class="nav-sep"></div>
+						{!student && <a data-astro-prefetch="tap" href="/account"><Icon name="settings" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />Settings</a>}
+						<a href="https://trinityclassical.academy" target="_blank" rel="noopener">trinityclassical.academy</a>
+						<form method="post" action="/sign-out"><input type="hidden" name="csrf" value={csrf} /><button class="nav-btn" type="submit"><Icon name="sign-out" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />Sign out</button></form>
+						{showAdmin && <p class="mute" style="padding:16px 12px 0"><span class="badge b-green">Admin</span></p>}
+					</nav>
+					</MobileMenu>
+					<main class="mwrap"><div class="awrap" set:html={mobileContent} /></main>
+					<div class="ov-root" data-portal-overlays><Fragment set:html={mobileOverlay} /></div>
 				</div>
-				<div class="menu-panel" id="menu"><nav class="nav" style="padding:24px">{prospect && <a href="/home">Home</a>}{guardian && <a href="/g">Family home</a>}{admin && <a href="/admin">Admin</a>}<a href="/account">Account</a><form method="post" action="/sign-out"><input type="hidden" name="csrf" value={csrf} /><button class="side-link">Sign out</button></form></nav></div>
 			</div>
 		</div>
-		<script is:inline>document.getElementById('open-menu')?.addEventListener('click', () => document.getElementById('menu')?.classList.toggle('open'));</script>
+		</div>
+		<template data-sheet-skeleton><div class="ov ov-side" data-loading-sheet><div class="ssheet" aria-busy="true"><div class="sh-h"><span class="skeleton-shape" style="width:180px;height:24px"></span></div><div class="sh-b"></div></div></div></template>
+		<FeedbackWidget csrf={csrf} person={sessionEmail} />
+		<div class="interaction-toasts" data-interaction-toasts aria-live="polite" aria-atomic="true"></div>
+		<script>
+			import '../scripts/portal-shell.ts';
+			import '../scripts/interactions';
+		</script>
 	</body>
 </html>

@@ -1,15 +1,48 @@
 ---
+import EmptyState from '../../components/ui/EmptyState.astro';
+import LetterFlyer from '../../components/LetterFlyer.astro';
 import PortalLayout from '../../layouts/PortalLayout.astro';
-import { formatChicago, getFamily, listAnnouncements } from '@tca/school';
+import { listAnnouncements, markAnnouncementRead } from '@tca/school';
+
+/**
+ * Announcements read like letters from the school: a letterhead, the date, a
+ * greeting, the body and a sign-off. The list is a stack of letter previews;
+ * ones this person hasn't opened are marked New until they read them.
+ */
 export const prerender = false;
-const family = await getFamily(Astro.locals.familyId);
+const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
-const announcements = await listAnnouncements();
+const reader = Astro.locals.sessionEmail || family.email;
+const announcements = await listAnnouncements(reader);
 const focus = announcements.find((item) => item.id === Astro.url.searchParams.get('id'));
+if (focus?.unread) await markAnnouncementRead(focus.id, reader);
+const longDate = (iso: string) => new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' }).format(new Date(iso));
 ---
-<PortalLayout title="Announcements — TCA Portal" current="/g/announcements" roles={family.roles} name={family.name} email={family.email}>
-	<header class="phead"><h1 class="h1">{focus ? focus.title : 'Announcements'}</h1></header>
-	{focus ? <section class="card"><p>{focus.body}</p><p class="mute" style="margin-top:8px">{formatChicago(focus.createdAt, false)}</p><p style="margin-top:12px"><a href="/g/announcements">All announcements</a></p></section> : announcements.length === 0 ? <div class="empty"><p class="h3">No announcements</p><p class="mute">Notes from the school will show here.</p></div> : announcements.map((item) => (
-		<p class="r"><a href={`?id=${item.id}`}><strong>{item.title}</strong><br /><span class="mute">{formatChicago(item.createdAt, false)}</span></a></p>
-	))}
+<PortalLayout title={`${focus ? focus.title : 'Announcements'} — TCA Portal`} current="/g/announcements" roles={family.roles} name={family.name} email={family.email}>
+	<header class="ahead"><div><h1>Announcements</h1></div></header>
+	{focus ? (
+		<div class="letter-wrap">
+			<a class="letter-back small" href="/g/announcements">← All letters</a>
+			<article class="letter">
+				<header class="letter-head">
+					<img src="/assets/img/emblem-green.svg" alt="" width="32" height="32" />
+					<span>Trinity Classical Academy</span>
+					<time class="letter-date" datetime={focus.createdAt}>{longDate(focus.createdAt)}</time>
+				</header>
+				<h2 class="letter-title">{focus.title}</h2>
+				<p class="letter-greet">Dear Trinity families,</p>
+				<div class="letter-body" set:html={focus.body} />
+				<LetterFlyer flyer={focus.flyer} src={`/g/announcements/flyer/${focus.id}`} />
+				<footer class="letter-sign"><p>{focus.signOff}</p><p class="letter-from">{focus.signedBy}</p></footer>
+			</article>
+		</div>
+	) : announcements.length === 0 ? <EmptyState><p class="h3">No letters yet</p><p class="mute">Notes from the school will show here.</p></EmptyState> : (
+		<ul class="letters">{announcements.map((item) => (
+			<li><a class:list={['letter-card', item.unread && 'unread']} href={`?id=${item.id}`}>
+				<strong class="letter-card-t">{item.unread && <span class="letter-new">New</span>}{item.title}</strong>
+				<span class="letter-card-p">{item.text}</span>
+				<span class="letter-card-foot"><time datetime={item.createdAt}>{longDate(item.createdAt)}</time><span class="letter-card-more">Read →</span></span>
+			</a></li>
+		))}</ul>
+	)}
 </PortalLayout>

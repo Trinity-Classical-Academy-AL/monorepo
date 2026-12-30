@@ -1,0 +1,24 @@
+---
+import { docHeadings, renderDocHtml } from '@tca/school';
+
+/**
+ * A published version as readers see it: meta, a contents list (its Heading 1s, when there are two
+ * or more), then the whole body on the same paper as the staff page (DocPage): the same classes, so
+ * numbered headings, dividers and type match exactly. The title is the page's.
+ */
+interface Props {
+	meta: string[];
+	body: string;
+}
+const { meta, body } = Astro.props;
+const headings = docHeadings(body);
+---
+<article class="sd de-paper" data-dp>
+	{meta.length > 0 && <p class="sd-meta">{meta.join(' · ')}</p>}
+	<slot />
+	{headings.length > 1 && <nav class="sd-toc" aria-label="Contents">
+		<h2 class="sd-k">Contents</h2>
+		<ol>{headings.map((heading) => <li><a href={`#s-${heading.slug}`} data-sd-jump={heading.slug} data-n={heading.number || undefined}>{heading.title}</a></li>)}</ol>
+	</nav>}
+	<div class="de-page sd-body" set:html={renderDocHtml(body)} />
+</article>

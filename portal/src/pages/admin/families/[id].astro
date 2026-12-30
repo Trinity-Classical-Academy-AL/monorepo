@@ -1,0 +1,157 @@
+---
+import ContactEmail from '../../../components/pages/families/ContactEmail.astro';
+import ContactStatus from '../../../components/pages/families/ContactStatus.astro';
+import Timeline, { type TimelineEntry } from '../../../components/ui/Timeline.astro';
+import ActivityFeed from '../../../components/pages/families/ActivityFeed.astro';
+import NextStepCard from '../../../components/pages/families/NextStepCard.astro';
+import TourAsk from '../../../components/pages/families/TourAsk.astro';
+import EmptyState from '../../../components/ui/EmptyState.astro';
+import EnrollSheet from '../../../components/pages/families/EnrollSheet.astro';
+import PageHeader from '../../../components/ui/PageHeader.astro';
+import Toast from '../../../components/ui/Toast.astro';
+import StudentSheet from '../../../components/pages/family/StudentSheet.astro';
+import ChildSheet from '../../../components/pages/families/ChildSheet.astro';
+import GuardianSheet from '../../../components/pages/family/GuardianSheet.astro';
+import TourRequestSheet from '../../../components/pages/tour/TourRequestSheet.astro';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import Icon from '../../../components/ui/Icon.astro';
+import Sheet from '../../../components/ui/Sheet.astro';
+import SheetHeader from '../../../components/ui/SheetHeader.astro';
+import SheetBody from '../../../components/ui/SheetBody.astro';
+import SheetFooter from '../../../components/ui/SheetFooter.astro';
+import { applicationStatusLabel, schoolYearOf, formatChicago, incomingDate, incomingDetailsText, inquiryDetailsText, isPlaceholderInquiry, type IncomingRow } from '@tca/school';
+import { unconfirmedInquiries } from '../../../lib/pages/families.ts';
+import { loadFamily } from '../../../lib/pages/family.ts';
+import { canProposeTour, stepProposesTour } from '../../../lib/next-step.ts';
+import { boardOnly } from '../../../lib/board-access.ts';
+
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const page = await loadFamily(Astro, family);
+if (page instanceof Response) return page;
+const { guardians, subject, householdName, displayName, self, csrf, error, students, emails, kids, tours, requests, directory, focus, feed, step, status, toast, contactedLabel, enrollDraft, enrolling, activity, askedTour } = page;
+const enrolled = subject.roles.includes('guardian');
+// Board (lib/board-access.ts): notes and Contacted only; the editing buttons are hidden (and refused by the server).
+const limited = boardOnly(Astro.locals.roles ?? []);
+// No tour to change: the Tours panel offers one (unless the next step's button already does).
+const offerTour = !limited && !enrolled && !!directory && canProposeTour(directory) && !stepProposesTour(step);
+// The current state heads the Status timeline (with its actions) while there's something open.
+const showStep = !!step && !enrolled && (step.key !== 'none' || !!step.primary || !!step.secondary || !!step.extra);
+// Grades staff pick are stored as 'K', '1'…; ones from applications read as typed ("Rising 6th").
+const gradeText = (grade: string) => grade === 'K' ? 'Kindergarten' : /^\d{1,2}$/.test(grade) ? `Grade ${grade}` : grade;
+const cap = (text: string) => text ? text[0].toUpperCase() + text.slice(1) : text;
+const channel = (row: IncomingRow) => row.externalSource === 'formaloo' ? 'Formaloo'
+	: row.externalSource === 'netlify-forms' ? (row.source === 'newsletter' ? 'Website newsletter form' : 'Website contact form') : 'Portal inquiry form';
+const details = (row: IncomingRow) => row.externalSource ? incomingDetailsText(row.details) : inquiryDetailsText(row.details as any);
+const tourTone = (status: string) => status === 'confirmed' ? 'b-green' : status === 'new' ? 'b-gold' : 'b-gray';
+// One timeline, newest first: inquiries, tours, list sign-ups, account creation.
+const ICONS: Record<string, string> = { inquiry: 'message', interview: 'application', visit: 'map-pin', teaching: 'student', newsletter: 'announcement', other: 'message' };
+const short = (iso: string) => incomingDate(iso);
+const ACTIVITY_ICONS = { rsvp: 'calendar', tour: 'map-pin', interview: 'application', request: 'clock', form: 'document' } as const;
+const events: TimelineEntry[] = [
+	...(directory?.inquiries ?? []).filter((row) => !isPlaceholderInquiry(row)).map((row) => ({ at: row.createdAt, when: short(row.createdAt), icon: ICONS[row.contactType] ?? 'message', title: cap(row.contactType),
+		// No badges: the Status node above says what's open; each shows its status when opened.
+		preview: row.message || channel(row), meta: row.status === 'new' ? channel(row) : `${cap(row.status)} · ${channel(row)}`,
+		body: row.message || undefined, pre: details(row) || undefined })),
+	...(directory?.applications ?? []).map((app) => ({ at: app.submittedAt, when: short(app.submittedAt), icon: 'application', title: `${app.schoolYear} application`,
+		preview: app.children.map((kid) => kid.name).join(', '), badge: { text: applicationStatusLabel(app.status), tone: ['approved', 'application_submitted', 'accepted'].includes(app.status) ? 'b-green' : 'b-gray' } })),
+	...(directory?.updates ?? []).map((row) => ({ at: row.createdAt, when: short(row.createdAt), icon: 'announcement', title: 'Joined the updates list', preview: row.source || 'Website' })),
+	// RSVPs, tour and interview bookings, tour-time requests and submitted forms, each with its current state.
+	...activity.map((row) => ({ at: row.at, when: short(row.at), icon: ACTIVITY_ICONS[row.kind], title: row.title, preview: row.preview, badge: row.badge })),
+	{ at: subject.createdAt, when: short(subject.createdAt), icon: 'home', ...(directory?.account?.claimed === false ? { title: 'Added by staff', preview: 'Hasn’t signed in yet' } : { title: 'Created a portal account', preview: subject.emailVerifiedAt ? 'Verified email' : 'Email not verified' }) },
+];
+---
+<PortalLayout title={`${displayName} — TCA Portal`} current="/admin/families" roles={family.roles} name={family.name} email={family.email}>
+	<PageHeader>
+		<div><a class="back" href="/admin/families">Families</a><h1>{displayName}</h1>{!limited && <a class="sh-ic sh-open" href={`${self}?sheet=name`} aria-label="Edit family name" title="Edit family name"><Icon name="edit" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></a>}{status && <span class:list={['badge', status.tone === 'done' ? 'b-green' : 'b-gray']}>{status.label}</span>}</div>
+		<Fragment slot="actions">
+			{!enrolled && !limited && <a class="btn btn-p btn-sm" href={`${self}?enroll=1`}>Mark as enrolled</a>}
+		</Fragment>
+	</PageHeader>
+	{toast && <Toast>{toast}</Toast>}
+	{error && !page.tourRequest && !enrolling && !page.childFailed && <p class="alert alert-err" role="alert">{error}</p>}
+	<div class="dgrid">
+		<div class="dcol">
+			<section class="panel">
+				<div class="panel-h"><h2 class="h2">Status</h2></div>
+				<div class="panel-b">
+					<Timeline entries={events}>
+						{showStep && step && <NextStepCard slot="now" flat step={step} csrf={csrf} limited={limited}>{askedTour && <TourAsk request={askedTour} />}</NextStepCard>}
+					</Timeline>
+				</div>
+			</section>
+			<section class="panel">
+				<div class="panel-h"><h2 class="h2">Notes & activity</h2></div>
+				<div class="panel-b"><ActivityFeed items={feed} csrf={csrf} by={page.by} familyId={subject.id} openInquiries={directory ? unconfirmedInquiries(directory) : []} /></div>
+			</section>
+		</div>
+		<div class="dcol">
+			{requests.length > 0 && !limited && <section class="panel">
+				<div class="panel-h"><h2 class="h2">Join requests</h2></div>
+				<ul class="plist plist-tall">{requests.map((request) => {
+					const other = request.fromFamilyId === subject.id ? `${request.toName || request.toEmail}` : `${request.fromName || request.fromEmail}`;
+					const text = request.fromFamilyId === subject.id ? `Would join ${other}` : `${other} would join this family`;
+					return <li data-row={request.id}><span class="grow-trunc" title={text}>{text}</span>
+						<form method="post" data-enhance><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="join-answer" /><input type="hidden" name="id" value={request.id} /><input type="hidden" name="answer" value="approve" /><button class="btn btn-s btn-sm" data-busy="Combining…">Approve</button></form>
+						<form method="post" data-enhance data-optimistic="remove" data-optimistic-target={request.id}><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="join-answer" /><input type="hidden" name="id" value={request.id} /><input type="hidden" name="answer" value="decline" /><button class="btn btn-g btn-sm">Decline</button></form></li>;
+				})}</ul>
+			</section>}
+			<section class="panel">
+				<div class="panel-h"><h2 class="h2">Details</h2></div>
+				<dl class="panel-b kv">
+					{directory && <div><dt>Contact</dt><dd class="kv-wrap"><ContactStatus row={directory} plain /></dd></div>}
+					<div><dt>Account</dt><dd>{subject.name || subject.email}</dd></div>
+					{subject.phone && <div><dt>Phone</dt><dd><a href={`tel:${subject.phone}`}>{subject.phone}</a></dd></div>}
+					<div><dt>Joined</dt><dd>{formatChicago(subject.createdAt, false)}</dd></div>
+					<div><dt>Last sign-in</dt><dd>{subject.lastSignInAt ? formatChicago(subject.lastSignInAt, false) : 'Never'}</dd></div>
+					{directory && <div><dt>First seen</dt><dd>{formatChicago(directory.firstAt, false)}</dd></div>}
+				</dl>
+			</section>
+			<section class="panel">
+				<div class="panel-h"><h2 class="h2">Guardians</h2>{!limited && <a class="btn btn-s btn-sm" href={`${self}?sheet=guardian`}>Add guardian</a>}</div>
+				<ul class="plist guardians">
+					{guardians.map((person) => (
+						<li>
+							<span class="g-t"><span class="g-n"><strong>{person.name || person.emails[0]?.email}</strong>{person.holder && <span class="badge b-gray">Primary contact</span>}{person.emails.every((item) => !item.verified) && <span class="badge b-gold">Invited</span>}</span>
+								<span class="g-emails">{person.emails.map((item) => <ContactEmail id={subject.id} email={item.email} csrf={csrf} label={contactedLabel} account />)}</span></span>
+						</li>
+					))}
+				</ul>
+			</section>
+			<section class="panel">
+				<div class="panel-h"><h2 class="h2">{enrolled ? 'Students' : 'Children'}</h2>{limited ? null : enrolled ? <a class="btn btn-s btn-sm" href={`${self}?sheet=student`}>Add student</a> : <a class="btn btn-s btn-sm" href={`${self}?sheet=child`}>Add child</a>}</div>
+				{enrolled ? (
+					students.length === 0 ? <p class="panel-b mute">No students yet.</p> : <ul class="plist">{students.map((student) => <li data-row={student.id}><a class="plist-a" href={`${self}?student=${student.id}`}><strong>{student.name}</strong><span class="mute">{[student.grade && `Grade ${student.grade}`, student.teacher].filter(Boolean).join(' · ')}</span></a></li>)}</ul>
+				) : (
+					kids.children.length === 0 ? <p class="panel-b mute">No children added yet.</p> : <ul class="plist">{kids.children.map((child) => <li data-row={child.id}><a class="plist-a" href={`${self}?child=${child.id}`}><strong>{child.firstName}</strong><span class="mute">{[gradeText(child.grade), child.schoolYear].filter(Boolean).join(' · ')}</span></a></li>)}</ul>
+				)}
+				{!enrolled && kids.note && <p class="panel-b soft">{kids.note}</p>}
+			</section>
+			{directory && directory.applications.length > 0 && <section class="panel">
+				<div class="panel-h"><h2 class="h2">Applications</h2></div>
+				<ul class="plist">{directory.applications.map((app) => <li><a class="plist-a" href={`/admin/applications?tab=${app.schoolYear < schoolYearOf() ? 'past' : app.schoolYear === schoolYearOf() ? 'current' : ''}&app=${app.id}`}><strong>{app.schoolYear}</strong><span class="mute grow-trunc">{app.children.map((kid) => kid.name).join(', ')}</span><span class:list={['badge', ['approved', 'application_submitted', 'accepted'].includes(app.status) ? 'b-green' : app.status === 'interview' ? 'b-gold' : 'b-gray']}>{applicationStatusLabel(app.status)}</span></a></li>)}</ul>
+			</section>}
+			<section class="panel">
+				<div class="panel-h"><h2 class="h2">Tours</h2>{offerTour && <a class="btn btn-s btn-sm" href={`${self}?tour=1`}>Propose a tour time</a>}</div>
+				{tours.holds.length === 0 ? <p class="panel-b mute">No tour yet.</p> : <ul class="plist">{tours.holds.map((hold) => <li><span class="grow-trunc" title={hold.when || hold.otherTime || hold.proposedWhen}>{hold.when || hold.otherTime || hold.proposedWhen}</span><span class="mute">{hold.headCount} {hold.headCount === 1 ? 'person' : 'people'}</span><span class:list={['badge', tourTone(hold.status)]}>{cap(hold.status)}</span></li>)}</ul>}
+			</section>
+		</div>
+	</div>
+	{page.sheet === 'name' && !limited && <Sheet slot="overlay" openUrl={`${self}?sheet=name`} closeUrl={self} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Edit family name' }}>
+		<form method="post" data-enhance data-optimistic="close-sheet">
+			<SheetHeader closeHref={self}><h2 class="h2">Family name</h2></SheetHeader>
+			<SheetBody>
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="family-name" />
+				<label class="field"><span class="lbl">Family name</span><input class="inp" name="name" value={householdName} maxlength="120" placeholder={subject.lastName ? `The ${subject.lastName} family` : subject.name} autofocus /></label>
+				<p class="hint">Shown across Admin in place of the account holder’s name. Leave blank to use {subject.name || subject.email}.</p>
+			</SheetBody>
+			<SheetFooter><span class="grow"></span><a class="btn btn-s" href={self}>Cancel</a><button class="btn btn-p" data-busy="Saving…">Save</button></SheetFooter>
+		</form>
+	</Sheet>}
+	{page.tourRequest && !limited && <TourRequestSheet slot="overlay" request={page.tourRequest} csrf={csrf} error={error} draft={page.tourDraft} openUrl={`${self}?tour=1`} closeUrl={self} />}
+	{!limited && <StudentSheet slot="overlay" view={page} />}
+	{!limited && <GuardianSheet slot="overlay" view={page} />}
+	{page.childSheet && !limited && <ChildSheet slot="overlay" child={page.childSheet} familyId={subject.id} name={displayName} csrf={csrf} error={page.childFailed ? error : undefined} openUrl={page.childSheet.id ? `${self}?child=${page.childSheet.id}` : `${self}?sheet=child`} closeUrl={self} />}
+	{enrollDraft && !limited && <EnrollSheet slot="overlay" familyId={subject.id} name={displayName} csrf={csrf} error={enrolling ? error : undefined} draft={enrollDraft} openUrl={`${self}?enroll=1`} closeUrl={self} />}
+</PortalLayout>

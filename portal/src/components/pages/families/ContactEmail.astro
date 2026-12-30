@@ -1,0 +1,31 @@
+---
+interface Props {id:string;email:string;csrf:string;label:string;account?:boolean;class?:string}
+const {id,email,csrf,label,account=false,class:className}=Astro.props;
+---
+<a class={className} title={className ? email : undefined} href={`mailto:${email}`} data-contact-email={id} data-contact-csrf={csrf} data-contacted-label={label} data-contact-account={account?'1':undefined}>{email}</a>
+<script>
+ import {optimisticUpdate,responseError} from '../../../scripts/interactions-core.ts';
+ const pending=new Set<string>();
+ document.addEventListener('click',async event=>{
+  const link=event.target instanceof Element?event.target.closest<HTMLAnchorElement>('[data-contact-email]'):null;
+  if(!link || pending.has(link.dataset.contactEmail!))return;
+  // Keep the browser's mailto default action synchronous and independent of this request.
+  const id=link.dataset.contactEmail!;pending.add(id);
+  const form=document.createElement('form');
+  // Opening an email isn't sending it: only a "Not contacted" family changes, to "Email opened, not confirmed sent".
+  form.dataset.optimistic='email-opened';form.dataset.optimisticTarget=id;form.dataset.contactedLabel=link.dataset.contactedLabel;
+  const body=new FormData();body.set('csrf',link.dataset.contactCsrf || '');body.set('action',link.dataset.contactAccount?'email-account':'emailed');body.set('id',id);
+  const undo=optimisticUpdate(form,body);
+  try {
+   const response=await fetch('/admin/families',{method:'POST',body,credentials:'same-origin',keepalive:true});
+   const doc=new DOMParser().parseFromString(await response.text(),'text/html');
+   const error=responseError(doc);
+   if(!response.ok || error || !doc.querySelector('[name="astro-view-transitions-enabled"]'))throw Error(error || 'Could not save contact history.');
+   // A sheet may remain open while the email app launches. Refresh its activity on return/reload.
+  } catch(error) {
+   undo();
+   const alert=document.createElement('p');alert.className='alert alert-err';alert.setAttribute('role','alert');alert.textContent=error instanceof Error?error.message:'Could not save contact history.';
+   document.querySelector('.awrap')?.prepend(alert);
+  } finally {pending.delete(id);}
+ });
+</script>

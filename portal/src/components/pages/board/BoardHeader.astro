@@ -1,0 +1,18 @@
+---
+import PageHeader from '../../ui/PageHeader.astro';
+import { RouteTabs } from '../../RouteTabs.tsx';
+import { boardOnly } from '../../../lib/board-access.ts';
+/** Board: on-call schedule, members, and the log of board emails. */
+interface Props { current: '/admin/board' | '/admin/board/members' | '/admin/board/outbox' }
+const { current } = Astro.props;
+// Board members (who is on the board, their access) is Admin's; board-only people don't see the tab.
+const members = !boardOnly(Astro.locals.roles ?? []);
+---
+<PageHeader actions={{ "class": "acts" }}>
+	<div><h1>Board</h1></div>
+	<RouteTabs slot="tabs" client:load label="Board" tabs={[
+		{ href: '/admin/board', label: 'On-call schedule', current: current === '/admin/board' },
+		...(members ? [{ href: '/admin/board/members', label: 'Board members', current: current === '/admin/board/members' }] : []),
+		{ href: '/admin/board/outbox', label: 'Emails', current: current === '/admin/board/outbox' },
+	]} />
+</PageHeader>

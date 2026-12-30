@@ -1,0 +1,70 @@
+---
+import Icon from './ui/Icon.astro';
+import type { AnnouncementFlyer } from '@tca/school';
+
+/**
+ * A letter's flyer, under the body, as families see it. An image shows inline and opens
+ * larger in a lightbox. A PDF shows its page-1 preview (or a plain link row without one)
+ * and opens in the browser's own viewer in a new tab. src is the flyer route.
+ */
+interface Props { flyer: AnnouncementFlyer | null; src: string }
+const { flyer, src } = Astro.props;
+const ic = { 'aria-hidden': 'true', width: '16', height: '16', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.75', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const;
+const size = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+const alt = flyer?.alt || 'Flyer';
+---
+{flyer && (
+	<figure class="lf" data-lf>
+		{flyer.type !== 'application/pdf' ? (
+			<>
+				<button type="button" class="lf-open" data-lf-open aria-haspopup="dialog">
+					<img src={src} alt={alt} decoding="async" />
+					<span class="lf-zoom" aria-hidden="true"><Icon name="search" {...ic} /></span>
+					<span class="sr-only">Enlarge</span>
+				</button>
+				<figcaption class="lf-cap"><span>Tap the flyer to enlarge</span> · <a href={src} target="_blank" rel="noopener">Open full size</a></figcaption>
+				<dialog class="lf-lb" data-lf-lb aria-label="Flyer">
+					<div class="lf-lb-bar">
+						<span class="lf-lb-t">{flyer.name}</span>
+						<a class="btn btn-s btn-sm" href={src} download={flyer.name}><Icon name="download" {...ic} />Download</a>
+						<button type="button" class="btn btn-s btn-sm" data-lf-close aria-label="Close"><Icon name="close" {...ic} /></button>
+					</div>
+					<img src={src} alt={alt} />
+				</dialog>
+			</>
+		) : flyer.thumb ? (
+			<>
+				<a class="lf-open" href={src} target="_blank" rel="noopener">
+					<img src={`${src}?thumb=1`} alt={`${flyer.alt || 'Flyer, page 1'} (PDF, opens in a new tab)`} decoding="async" />
+					<span class="lf-zoom" aria-hidden="true"><Icon name="external" {...ic} /></span>
+				</a>
+				<figcaption class="lf-cap"><span>PDF · {size(flyer.size)}</span> · <a href={src} target="_blank" rel="noopener">Open flyer</a></figcaption>
+			</>
+		) : (
+			<a class="lf-row" href={src} target="_blank" rel="noopener">
+				<span class="lf-row-ic"><Icon name="document" {...ic} /></span>
+				<span class="lf-row-t"><strong>Open flyer (PDF)</strong><span>{flyer.name} · {size(flyer.size)}</span></span>
+				<Icon name="external" {...ic} />
+			</a>
+		)}
+	</figure>
+)}
+
+<script>
+	// Lightbox: a native modal dialog (Esc closes it); focus goes back to the flyer.
+	let opener: HTMLElement | null = null;
+	document.addEventListener('click', (event) => {
+		const target = event.target as Element;
+		const open = target.closest?.<HTMLButtonElement>('button[data-lf-open]');
+		const dialog = open?.closest('[data-lf]')?.querySelector<HTMLDialogElement>('dialog[data-lf-lb]');
+		if (open && dialog) { opener = open; dialog.showModal(); return; }
+		if (target.closest?.('[data-lf-close]')) { target.closest('dialog')?.close(); return; }
+		// A click on the backdrop (the dialog itself, outside the image and bar) closes it.
+		if (target instanceof HTMLDialogElement && target.matches('[data-lf-lb]')) target.close();
+	});
+	document.addEventListener('close', (event) => {
+		if (!(event.target as Element).matches?.('[data-lf-lb]')) return;
+		if (opener?.isConnected) opener.focus();
+		opener = null;
+	}, true);
+</script>

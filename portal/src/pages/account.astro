@@ -1,18 +1,23 @@
 ---
+import Toast from '../components/ui/Toast.astro';
+import PageHeader from '../components/ui/PageHeader.astro';
+import AccountSettings from '../components/pages/account/AccountSettings.astro';
+import AccountDialogs from '../components/pages/account/AccountDialogs.astro';
 import PortalLayout from '../layouts/PortalLayout.astro';
-import { getFamily } from '@tca/school';
+
+import { loadAccount } from '../lib/pages/account.ts';
+
 export const prerender = false;
-const family = await getFamily(Astro.locals.familyId);
+const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
+const page = await loadAccount(Astro, family);
+if (page instanceof Response) return page;
+const { dialog, error, notice, fresh } = page;
 ---
-<PortalLayout title="Account — TCA Portal" current="/account" roles={family.roles} name={family.name} email={family.email}>
-	<header class="phead"><h1 class="h1">Account</h1></header>
-	<section class="card stack g12">
-		<p><span class="lbl">Name</span><br />{family.name || '—'}</p>
-		<p><span class="lbl">Email</span><br />{family.email}</p>
-		<p class="mute">To change your email, contact the school office.</p>
-		<p><span class="lbl">Roles</span><br />{family.roles.map((role) => <span class="role" style="margin-right:6px">{role}</span>)}</p>
-		<p class="mute">Roles are set by the school. Prospect ends at enrollment.</p>
-		<p><a class="btn btn-s" href="/forgot">Change password</a></p>
-	</section>
+<PortalLayout title="Settings — TCA Portal" current="/account" roles={family.roles} name={fresh?.name || family.name} email={family.email}>
+	<PageHeader><div><h1>Settings</h1></div></PageHeader>
+	{notice && <Toast>{notice}</Toast>}
+	{error && !dialog && <p class="alert alert-err" role="alert">{error}</p>}
+	<AccountSettings view={page} />
+	<AccountDialogs view={page} />
 </PortalLayout>

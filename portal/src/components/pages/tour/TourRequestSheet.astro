@@ -1,0 +1,71 @@
+---
+import Sheet from '../../ui/Sheet.astro';
+import SheetHeader from '../../ui/SheetHeader.astro';
+import SheetBody from '../../ui/SheetBody.astro';
+import SheetFooter from '../../ui/SheetFooter.astro';
+import { formatChicago, type OpenTourRequest } from '@tca/school';
+import type { NewTour } from '../../../lib/pages/tour-request.ts';
+
+/**
+ * A family's tour time (lib/pages/tour-request.ts): propose a time, or book it
+ * when the family already agreed. The same sheet changes a proposed time, moves
+ * a booked tour (or cancels it), and sets up a cancelled one again. For a
+ * family with no tour (state 'new') it starts one: Propose a tour time.
+ * Posts `tour-reply` / `tour-start` / `tour-decline` / `tour-cancel`.
+ */
+interface Props { request: OpenTourRequest | NewTour; csrf: string; openUrl: string; closeUrl: string; error?: string; draft?: Record<string, string> }
+const { request, csrf, openUrl, closeUrl, error, draft = {} } = Astro.props;
+const { proposed, booked, state } = request;
+// Starts from this tour's time, else the usual tour time (the active tour schedule's).
+const value = (key: 'date' | 'start' | 'end', fallback: string) => draft[key] || proposed?.[key] || booked?.[key] || fallback;
+const people = `${request.headCount} ${request.headCount === 1 ? 'person' : 'people'}`;
+const asked = request.createdAt ? formatChicago(request.createdAt, false) : '';
+const fresh = request.state === 'new';
+const familyKey = request.state === 'new' ? request.familyKey : '';
+const propose = state === 'proposed' || state === 'booked' ? 'Propose new time' : 'Propose time';
+---
+<Sheet openUrl={openUrl} closeUrl={closeUrl} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': fresh ? 'Propose a tour time' : state === 'request' ? 'Reply to tour request' : 'Change tour time' }}>
+	<form method="post" data-enhance class="cal-form">
+		<button hidden tabindex="-1" aria-hidden="true" name="mode" value="proposed"></button>{/* Enter proposes; booking is always a deliberate click. */}
+		<SheetHeader closeHref={closeUrl}><div class="sh-tt"><h2 class="h2">{request.name}</h2><p class="mute">{fresh ? 'No tour yet' : request.otherTime ? `Asked ${asked} for ${request.otherTime}` : `Booked ${asked}`}</p></div></SheetHeader>
+		<SheetBody>
+			<div data-form-error style="display:contents">{error && <p class="alert alert-err" role="alert">{error}</p>}</div>
+			<section class="app-call tour-ask">
+				<div class="app-call-t">
+					{request.otherTime && <span class="sh-k">Would like to tour</span>}
+					{request.otherTime && <strong>{request.otherTime}</strong>}
+					<span class="mute">{fresh ? '' : `${people} · `}{request.email}{request.phone ? ` · ${request.phone}` : ''}</span>
+					{request.note && <span class="tour-ask-note">“{request.note}”</span>}
+				</div>
+				{proposed && <div class="app-call-t"><span class="sh-k">We proposed</span><span>{proposed.when}</span></div>}
+				{booked && state === 'booked' && <div class="app-call-t"><span class="sh-k">Booked</span><span>{booked.when}</span></div>}
+				{state === 'cancelled' && <div class="app-call-t"><span class="sh-k">Cancelled</span><span>{booked?.when ?? 'Tour'}</span></div>}
+			</section>
+			<h3 class="sh-k">{state === 'request' || fresh ? 'Time' : 'New time'}</h3>
+			<input type="hidden" name="csrf" value={csrf} />
+			{fresh ? <><input type="hidden" name="action" value="tour-start" /><input type="hidden" name="family" value={familyKey} /></>
+				: <><input type="hidden" name="action" value="tour-reply" /><input type="hidden" name="id" value={request.id} /></>}
+			{state === 'booked' && <input type="hidden" name="booked" value="1" />}
+			<label class="field"><span class="lbl">Date</span><input class="inp" type="date" name="date" value={value('date', '')} required /></label>
+			<div class="f2">
+				<label class="field"><span class="lbl">Starts</span><input class="inp" type="time" name="start" value={value('start', request.time.start)} required /></label>
+				<label class="field"><span class="lbl">Ends</span><input class="inp" type="time" name="end" value={value('end', request.time.end)} required /></label>
+			</div>
+			<label class="field"><span class="lbl">Message (optional)</span><textarea class="inp" name="message" rows="3">{draft.message ?? ''}</textarea></label>
+			{state === 'booked'
+				? <p class="mute small"><strong>Propose new time</strong> frees the booked time and emails {request.email} the new time to accept in the portal. <strong>Move tour</strong> moves the tour to this time now and emails them the new time. <strong>Cancel tour</strong> frees the time and sends no email.</p>
+				: <p class="mute small"><strong>{propose}</strong> emails {request.email} the time to accept in the portal{proposed ? ', replacing the one we proposed' : fresh && !request.familyId ? ' (they sign in with this email)' : ''}. <strong>Book it</strong> confirms the tour now and emails them the confirmation. Use it when they’ve already agreed.</p>}
+		</SheetBody>
+		<SheetFooter>
+			{state === 'booked' ? <button class="btn btn-gd btn-sm" form="cancel-tour" type="submit">Cancel tour</button>
+				: state !== 'cancelled' && !fresh && <button class="btn btn-gd btn-sm" form="decline-request" type="submit">Decline</button>}
+			<span class="grow"></span>
+			<a class="btn btn-s btn-sm" href={closeUrl}>{state === 'booked' ? 'Close' : 'Cancel'}</a>
+			<button class="btn btn-s btn-sm" name="mode" value="confirmed" data-busy={state === 'booked' ? 'Moving…' : 'Booking…'}>{state === 'booked' ? 'Move tour' : 'Book it'}</button>
+			<button class="btn btn-p btn-sm" name="mode" value="proposed" data-busy="Sending…">{propose}</button>
+		</SheetFooter>
+	</form>
+	{state === 'booked'
+		? <form id="cancel-tour" method="post" data-enhance hidden data-confirm={`Cancel this tour${booked ? ` on ${booked.when}` : ''}? The time opens up. No email is sent. Let them know yourself.`} data-confirm-yes="Cancel tour" data-confirm-danger><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="tour-cancel" /><input type="hidden" name="id" value={request.id} /></form>
+		: !fresh && <form id="decline-request" method="post" data-enhance hidden data-confirm={`Decline this request? We email ${request.email} that the time doesn’t work.`} data-confirm-yes="Decline and email" data-confirm-danger><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="tour-decline" /><input type="hidden" name="id" value={request.id} /></form>}
+</Sheet>

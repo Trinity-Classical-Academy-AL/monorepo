@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { getStore } from '@netlify/blobs';
@@ -10,7 +10,13 @@ import { getStore } from '@netlify/blobs';
  * Local dev (ADMISSIONS_STORE=file, or no Netlify context) uses .data/admissions.
  */
 
-const FLYER_KEY = /^flyer\/[0-9a-f-]{36}$/i;
+/**
+ * Largest file an upload form may send. Uploads are posted through a Netlify function,
+ * which takes 6 MB per request after Base64 (about 4.5 MB of file), with the other fields.
+ */
+export const UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
+
+const FLYER_KEY = /^(flyer|doc)\/[0-9a-f-]{36}$/i;
 
 function storeName(): string {
 	const context = process.env.CONTEXT ?? '';
@@ -53,8 +59,8 @@ function blobStore() {
 	return getStore({ name: storeName(), consistency: 'strong' });
 }
 
-export async function saveFlyerBytes(bytes: Uint8Array, metadata: { name: string; contentType: string }): Promise<{ key: string; name: string; contentType: string; size: number }> {
-	const key = `flyer/${randomUUID()}`;
+export async function saveFlyerBytes(bytes: Uint8Array, metadata: { name: string; contentType: string }, prefix: 'flyer' | 'doc' = 'flyer'): Promise<{ key: string; name: string; contentType: string; size: number }> {
+	const key = `${prefix}/${randomUUID()}`;
 	if (useFileStore()) {
 		await writeFileEntry(key, {
 			etag: createHash('sha256').update(Buffer.from(bytes)).digest('hex').slice(0, 16),
@@ -87,6 +93,16 @@ export async function readFlyerBytes(key: string): Promise<{ data: Uint8Array; c
 		contentType: typeof metadata.contentType === 'string' ? metadata.contentType : 'application/octet-stream',
 		name: typeof metadata.name === 'string' ? metadata.name : 'flyer',
 	};
+}
+
+/** Remove stored bytes (best effort for callers: they log and move on). Unknown keys are ignored. */
+export async function deleteFlyerBytes(key: string): Promise<void> {
+	if (!FLYER_KEY.test(key)) return;
+	if (useFileStore()) {
+		await rm(join(fileRoot(), `${key.replaceAll('/', '__')}.json`), { force: true });
+		return;
+	}
+	await blobStore().delete(key);
 }
 
 export async function readLegacyJson<T>(key: string): Promise<T | null> {

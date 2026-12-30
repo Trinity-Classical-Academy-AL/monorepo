@@ -1,19 +1,26 @@
 ---
+import EmptyState from '../../components/ui/EmptyState.astro';
 import PortalLayout from '../../layouts/PortalLayout.astro';
-import { formatChicago, getFamily, listAnnouncements, listStudents, upcomingEvents } from '@tca/school';
+import { formatChicago, listAnnouncements, listStudents, upcomingEvents } from '@tca/school';
+import { familyTodos } from '../../lib/family-todos.ts';
+import Icon from '../../components/ui/Icon.astro';
 
 export const prerender = false;
-const family = await getFamily(Astro.locals.familyId);
+const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
-const [announcements, students, events] = await Promise.all([listAnnouncements(), listStudents(family.id), upcomingEvents()]);
-const today = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date());
+const [announcements, students, events, todos] = await Promise.all([listAnnouncements(), listStudents(family.id), upcomingEvents(new Date(), 'enrolled'), familyTodos(family.id)]);
 ---
 <PortalLayout title="Family — TCA Portal" current="/g" roles={family.roles} name={family.name} email={family.email}>
-	<header class="phead"><h1 class="h1">{family.name || 'Your family'}</h1><p class="lead">{today}</p></header>
+	<header class="ahead"><div><h1>Home</h1></div></header>
+	<section class="attention">
+		<div class="attention-h"><h2 class="ev-h">Needs your attention</h2>{todos.length > 3 && <a href="/g/forms">See all {todos.length}</a>}</div>
+		{todos.length === 0 ? <p class="mute attention-none"><Icon name="check" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />You’re all caught up.</p> : (
+			<ul class="doc-list">{todos.slice(0, 3).map((todo) => <li><a class="doc-row" href={todo.href}><span class="form-ic" aria-hidden="true"><Icon name="edit" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></span><span class="doc-t"><strong>{todo.title}</strong><span class="mute">{todo.context}</span></span><span class:list={['badge', todo.badge.tone]}>{todo.badge.label}</span></a></li>)}</ul>
+		)}
+	</section>
 	<div class="grid2">
-		<section class="card"><div class="between"><h2 class="h2">Announcements</h2><a href="/g/announcements">All</a></div>{announcements.length === 0 ? <p class="soft">None yet.</p> : announcements.slice(0, 3).map((item) => <p class="r"><span><strong>{item.title}</strong><br /><span class="mute">{formatChicago(item.createdAt, false)}</span></span></p>)}</section>
-		<section class="card"><div class="between"><h2 class="h2">Coming up</h2><a href="/g/calendar">Calendar</a></div>{events.length === 0 ? <p class="soft">Nothing scheduled.</p> : events.slice(0, 3).map((event) => <p class="r"><span><strong>{event.title}</strong><br /><span class="mute">{formatChicago(event.startsAt)}</span></span></p>)}</section>
-		<section class="card"><div class="between"><h2 class="h2">Forms due</h2><a href="/g/forms">All forms</a></div><p class="soft">No forms are waiting.</p></section>
-		<section class="card"><div class="between"><h2 class="h2">Students</h2><a href="/g/students">Details</a></div>{students.length === 0 ? <p class="soft">No students are on this account yet.</p> : students.map((student) => <p class="r"><span><strong>{student.name}</strong><br /><span class="mute">{student.grade}{student.teacher ? ` · ${student.teacher}` : ''}</span></span></p>)}</section>
+		<section class="card"><div class="card-h"><h2 class="h2">Announcements</h2><a href="/g/announcements">View all</a></div>{announcements.length === 0 ? <p class="soft">None yet.</p> : <div class="rows">{announcements.slice(0, 3).map((item) => <a class="r" href={`/g/announcements?id=${item.id}`}><span class="stack g4"><span class="h3">{item.title}</span><span class="mute">{formatChicago(item.createdAt, false)}</span></span></a>)}</div>}</section>
+		<section class="card"><div class="card-h"><h2 class="h2">Coming up</h2><a href="/g/calendar">View all</a></div>{events.length === 0 ? <EmptyState as="p" class="soft">Nothing scheduled.</EmptyState> : <div class="rows">{events.slice(0, 3).map((event) => <a class="r" href="/g/calendar"><span class="stack g4"><span class="h3">{event.title}</span><span class="mute">{formatChicago(event.startsAt)}</span></span></a>)}</div>}</section>
+		<section class="card"><div class="card-h"><h2 class="h2">Students</h2><a href="/g/students">View all</a></div>{students.length === 0 ? <EmptyState as="p" class="soft">No students are on this account yet.</EmptyState> : <div class="rows">{students.map((student) => <a class="r" href="/g/students"><span class="stack g4"><span class="h3">{student.name}</span><span class="mute">{student.grade}{student.teacher ? ` · ${student.teacher}` : ''}</span></span></a>)}</div>}</section>
 	</div>
 </PortalLayout>

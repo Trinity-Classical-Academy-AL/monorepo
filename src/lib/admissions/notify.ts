@@ -18,6 +18,6 @@ export type SchoolNotice = {
 
 export async function notifySchool(notice: SchoolNotice): Promise<{ delivered: boolean; reason: string }> {
 	const subject = notice.type === 'tour_requested' ? 'New tour request' : 'New interest note';
-	const result = await notifyStaff(subject, notice.text);
+	const result = await notifyStaff(subject, notice.text, { kind: notice.type === 'tour_requested' ? 'staff.tour-request' : 'staff.interest-note' });
 	return { delivered: result.delivered, reason: result.reason ?? (result.delivered ? 'delivered' : 'not-sent') };
 }

@@ -2,6 +2,7 @@
 import { Image } from 'astro:assets';
 import emblemInk from '../assets/images/emblem-ink.svg';
 import { navCategories } from '../lib/nav';
+import { PORTAL_URL } from '../lib/links';
 
 const currentPath = Astro.url.pathname.replace(/\/$/, '') || '/';
 const isHomePage = currentPath === '/';
@@ -118,6 +119,18 @@ const isHomePage = currentPath === '/';
 						</div>
 					</li>
 				))}
+				<!-- Portal sign-in: direct link, not a dropdown. -->
+				<li class="relative flex h-5 items-center gap-3">
+					<span class="w-6 font-mono text-[10px] leading-none text-ink-mute">V.</span>
+					<a
+						href={PORTAL_URL}
+						data-ph-event="portal_signin_click"
+						data-ph-location="nav"
+						class="font-sans text-[15px] leading-none text-ink transition hover:text-forest"
+					>
+						Portal sign-in
+					</a>
+				</li>
 			</ol>
 
 			<!-- Mobile: accordion category list -->
@@ -183,6 +196,18 @@ const isHomePage = currentPath === '/';
 						</div>
 					</div>
 				))}
+				<!-- Portal sign-in: its own row, a direct link (no accordion). -->
+				<div class="border-b border-ink/10 last:border-0">
+					<a
+						href={PORTAL_URL}
+						data-ph-event="portal_signin_click"
+						data-ph-location="nav-mobile"
+						class="flex w-full items-center justify-between px-5 py-3 font-sans text-sm font-medium text-ink transition-colors hover:text-forest"
+						data-nav-link
+					>
+						Portal sign-in
+					</a>
+				</div>
 			</div>
 		</nav>
 
@@ -217,13 +242,15 @@ const isHomePage = currentPath === '/';
 	:global(.site-header) .site-header-inner > div > a,
 	:global(.site-header) [data-nav-toggle],
 	:global(.site-header) .nav-categories > li > button,
+	:global(.site-header) .nav-categories > li > a,
 	:global(.site-header) .nav-categories > li > span:first-child,
 	:global(.site-header) .header-emblem {
 		transition: color 200ms ease-out, filter 200ms ease-out;
 	}
 	:global(html:not(.is-scrolled)) .site-header[data-home='true'] .site-header-inner > div > a,
 	:global(html:not(.is-scrolled)) .site-header[data-home='true'] [data-nav-toggle],
-	:global(html:not(.is-scrolled)) .site-header[data-home='true'] .nav-categories > li > button {
+	:global(html:not(.is-scrolled)) .site-header[data-home='true'] .nav-categories > li > button,
+	:global(html:not(.is-scrolled)) .site-header[data-home='true'] .nav-categories > li > a {
 		color: white;
 	}
 	:global(html:not(.is-scrolled)) .site-header[data-home='true'] .nav-categories > li > span:first-child {
@@ -257,6 +284,22 @@ const isHomePage = currentPath === '/';
 		opacity: 1;
 		transform: translateX(0);
 		transition: opacity 150ms ease-out, transform 150ms ease-out;
+	}
+	/* Invisible bridge across the visual gap so the pointer never leaves the menu. */
+	:global([data-dropdown][data-open])::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 100%;
+		width: 16px;
+	}
+	:global(html.is-scrolled) [data-dropdown][data-open]::before {
+		top: auto;
+		bottom: 100%;
+		left: 0;
+		width: 100%;
+		height: 12px;
 	}
 
 	/* ===== Compact-on-scroll header (lg+) =====
@@ -448,7 +491,7 @@ const isHomePage = currentPath === '/';
 					openCategoryId = null;
 				}
 				closeTimer = null;
-			}, 100);
+			}, 300);
 		};
 
 		const closeAll = () => {

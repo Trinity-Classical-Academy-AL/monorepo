@@ -1,0 +1,27 @@
+---
+import Check from '../../ui/Check.astro';
+import { emailChoiceLabel, recipientsPhrase, type RecipientCount } from '@tca/school/document-access';
+import type { RecipientCounts } from '@tca/school';
+
+/**
+ * The one way publishing emails anyone: "Email families that it's available" ("Email staff" for
+ * Staff only), off by default, with the exact number it would reach for the current "Who can see
+ * it" choice. Recipients follow visibility (pickRecipients); Public never emails the public.
+ * scripts/doc-mail.ts keeps the label, the count and the publish sentence (`[data-publish-sentence]`,
+ * and `data-confirm` on `[data-publish]` buttons) in step as the choice changes.
+ */
+interface Props {
+	kind: 'page' | 'file';
+	counts: RecipientCounts;
+	/** The current choice (fixed for a written document's publish). */
+	audience: string;
+	grade?: string;
+	familyId?: string;
+}
+const { kind, counts, audience, grade = '', familyId = '' } = Astro.props;
+const none: RecipientCount = { families: 0, staff: 0 };
+const now = audience === 'grade' ? counts.grade[grade] ?? none : audience === 'family' ? counts.family[familyId] ?? none : counts.audience[audience] ?? none;
+---
+<div class="doc-mail" data-doc-mail data-kind={kind} data-audience={audience} data-counts={JSON.stringify(counts)}>
+	<Check><input type="checkbox" name="email" value="on" data-mail-box /><span><span data-mail-label>{emailChoiceLabel({ kind, audience })}</span><span class="d"><span data-mail-count>Would email {recipientsPhrase(now)}.</span> Only if you tick this; otherwise no one is emailed.</span></span></Check>
+</div>

@@ -4,7 +4,11 @@
   "type": "module",
   "version": "0.0.1",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./time": "./src/time.ts",
+    "./doc-text": "./src/doc-text.ts",
+    "./document-access": "./src/document-access.ts",
+    "./feedback-sanitize": "./src/feedback-sanitize.ts"
   },
   "dependencies": {
     "@netlify/blobs": "^10.7.9",

@@ -1,0 +1,5 @@
+---
+/** Documents open in a sheet on the Documents page now. */
+export const prerender = false;
+return Astro.redirect(`/documents?doc=${encodeURIComponent(Astro.params.id || '')}`, 301);
+---

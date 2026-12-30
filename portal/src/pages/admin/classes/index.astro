@@ -1,0 +1,534 @@
+---
+import FileDrop from '../../../components/ui/FileDrop.astro';
+import PageHeader from '../../../components/ui/PageHeader.astro';
+import DataTable from '../../../components/ui/DataTable.astro';
+import Row from '../../../components/ui/Row.astro';
+import EmptyState from '../../../components/ui/EmptyState.astro';
+import Toast from '../../../components/ui/Toast.astro';
+import Sheet from '../../../components/ui/Sheet.astro';
+import SheetHeader from '../../../components/ui/SheetHeader.astro';
+import SheetBody from '../../../components/ui/SheetBody.astro';
+import SheetFooter from '../../../components/ui/SheetFooter.astro';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import { RouteTabs } from '../../../components/RouteTabs.tsx';
+import { runActions, toastFrom } from '../../../lib/actions.ts';
+import { csrfToken } from '../../../lib/security.ts';
+import {
+	CATEGORIES, carryForwardPreview, chicagoToday, classYears, createGradeClasses, deleteClass, deleteCourse, deleteGrouping, doubledPlacements, enrolledStudents,
+	gradeName, groupingUsage, importPastGrades, isSchoolYear, listClasses, listGroupings, listTeachers, listTerms, makeOfficial, moveGrouping, officialWarnings,
+	placeByGrade, placeReturning, placeStudent, placementBoard, placementHints, revertToPlanning, rosterHistory, saveClass, saveCourse, saveGrouping, saveTerm,
+	schoolYearInfo, schoolYearOf, setAttendanceGrouping, setRoster, shiftSchoolYear, startPlanning, suggestionCounts, yearActivity, type RosterChange,
+} from '@tca/school';
+
+/**
+ * Classes for a school year. A year is Planning (a draft only admins see) until an admin
+ * makes it Official; after that every roster change asks for an effective date and is
+ * logged, and a past Official year is read-only. Classes belong to groupings the school
+ * names; the Board places students into one grouping's classes (one class each), the List
+ * is every class with its teacher, roster and subjects. A new year starts from last year's
+ * classes ("Start planning", no students) or, with nothing to carry, one class per grade.
+ * Nothing here emails anyone.
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
+const current = schoolYearOf();
+const today = chicagoToday();
+const params = Astro.url.searchParams;
+const rawYear = params.get('year') || '';
+// "next" kept for old links.
+const year = rawYear === 'next' ? shiftSchoolYear(current, 1) : isSchoolYear(rawYear) ? rawYear : current;
+const [groupings, info0] = await Promise.all([listGroupings(), schoolYearInfo(year)]);
+const view = params.get('view') === 'list' ? 'list' : 'board';
+// An explicit ?group= is kept in links; without one the Board shows the attendance grouping and the List shows every class.
+const groupParam = groupings.find((item) => item.id === params.get('group')) ?? null;
+const group = groupParam ?? groupings.find((item) => item.id === info0.primaryGroupingId) ?? groupings[0] ?? null;
+const selectedId = params.get('class') || '';
+/** This page's URL with these changes (empty values drop out; defaults stay out of the URL). */
+const href = (changes: Record<string, string | null> = {}, base: Record<string, string | null> = {}) => {
+	const next = new URLSearchParams();
+	const merged: Record<string, string | null> = { year: year === current ? null : year, group: groupParam?.id ?? null, view: view === 'list' ? 'list' : null, ...base, ...changes };
+	for (const [key, value] of Object.entries(merged)) if (value) next.set(key, value);
+	const query = next.toString();
+	return `/admin/classes${query ? `?${query}` : ''}`;
+};
+const root = href();
+const here = selectedId ? href({ class: selectedId }) : root;
+const readOnly = info0.archived;
+const locked = () => ({ error: `${year} is archived and read-only.` });
+const confirmFrom = (form: FormData) => ({ effectiveOn: String(form.get('effectiveOn') ?? ''), reason: String(form.get('reason') ?? ''), actor: family.email });
+let importNote = '';
+const result = await runActions(Astro, {
+	start: async () => {
+		if (readOnly) return locked();
+		const outcome = await startPlanning(year);
+		return outcome.ok ? { redirect: href({ carried: String(outcome.created) }) } : { error: outcome.error };
+	},
+	starter: async () => {
+		if (readOnly) return locked();
+		const outcome = await createGradeClasses(year, { effectiveOn: today, reason: 'One class per grade', actor: family.email });
+		return outcome.ok ? { redirect: href({ starter: `${outcome.created}.${outcome.placed}` }) } : { error: outcome.error };
+	},
+	returning: async () => {
+		if (readOnly || !group) return locked();
+		const outcome = await placeReturning(year, group.id, { actor: family.email });
+		return outcome.ok ? { redirect: href({ placed: String(outcome.placed) }) } : { error: outcome.error };
+	},
+	'by-grade': async () => {
+		if (readOnly || !group) return locked();
+		const outcome = await placeByGrade(year, group.id, { actor: family.email });
+		return outcome.ok ? { redirect: href({ placed: String(outcome.placed) }) } : { error: outcome.error };
+	},
+	'grouping-save': async (form) => {
+		const outcome = await saveGrouping({ id: String(form.get('id') ?? '') || undefined, name: String(form.get('name') ?? '') });
+		return outcome.ok ? { redirect: href({ sheet: 'groupings', saved: '1' }) } : { error: outcome.error };
+	},
+	'grouping-move': async (form) => {
+		const outcome = await moveGrouping(String(form.get('id') ?? ''), form.get('by') === '-1' ? -1 : 1);
+		return outcome.ok ? { redirect: href({ sheet: 'groupings' }) } : { error: outcome.error };
+	},
+	'grouping-delete': async (form) => {
+		const id = String(form.get('id') ?? '');
+		const outcome = await deleteGrouping(id);
+		return outcome.ok ? { redirect: href({ sheet: 'groupings', removed: 'grouping', ...(groupParam?.id === id ? { group: null } : {}) }) } : { error: outcome.error };
+	},
+	import: async (form) => {
+		const file = form.get('file');
+		const text = file instanceof File && file.size ? await file.text() : String(form.get('csv') ?? '');
+		const outcome = await importPastGrades(text);
+		if (!outcome.ok) return { error: outcome.error };
+		importNote = outcome.unmatched.length ? `No student named ${outcome.unmatched.slice(0, 8).join(', ')}${outcome.unmatched.length > 8 ? ` and ${outcome.unmatched.length - 8} more` : ''}. Check the spelling against the portal and import again; finished rows are kept.` : '';
+		return importNote ? { error: `Imported ${outcome.rows} grades onto ${outcome.cards} report cards. ${importNote}` } : { redirect: href({ imported: String(outcome.rows) }) };
+	},
+	term: async (form) => {
+		if (readOnly) return locked();
+		const outcome = await saveTerm(String(form.get('id') ?? ''), { startsOn: String(form.get('startsOn') ?? ''), endsOn: String(form.get('endsOn') ?? '') });
+		return outcome.ok ? { redirect: href({ term: '1' }) } : { error: outcome.error };
+	},
+	class: async (form) => {
+		if (readOnly) return locked();
+		const rawCapacity = String(form.get('capacity') ?? '').trim();
+		const capacity = rawCapacity === '' ? null : Number(rawCapacity);
+		const grouping = form.has('grouping') ? String(form.get('grouping') ?? '') || null : undefined;
+		const outcome = await saveClass({ id: String(form.get('id') ?? '') || undefined, year, name: String(form.get('name') ?? ''), grade: String(form.get('grade') ?? ''), teacherEmail: String(form.get('teacher') ?? ''), groupingId: grouping, capacity, description: String(form.get('description') ?? '') });
+		if (!outcome.ok) return { error: outcome.error };
+		const roster = await setRoster(outcome.id, form.getAll('students').map(String), confirmFrom(form));
+		if (!roster.ok) return { error: `Saved the class, but not its students: ${roster.error}` };
+		return { redirect: href({ class: outcome.id, saved: '1' }) };
+	},
+	'delete-class': async (form) => {
+		if (readOnly) return locked();
+		const outcome = await deleteClass(String(form.get('id') ?? ''));
+		return outcome.ok ? { redirect: href({ removed: '1' }) } : { error: outcome.error };
+	},
+	course: async (form) => {
+		if (readOnly) return locked();
+		const outcome = await saveCourse({ id: String(form.get('courseId') ?? '') || undefined, classId: selectedId, subject: String(form.get('subject') ?? ''), teacherEmail: String(form.get('courseTeacher') ?? ''), grading: String(form.get('grading') ?? 'letter'), weights: Object.fromEntries(CATEGORIES.map((category) => [category, String(form.get(`w:${category}`) ?? '')])) });
+		return outcome.ok ? { redirect: href({ class: selectedId, saved: '1' }) } : { error: outcome.error };
+	},
+	'delete-course': async (form) => { if (readOnly) return locked(); await deleteCourse(String(form.get('courseId') ?? '')); return { redirect: href({ class: selectedId, saved: '1' }) }; },
+	move: async (form) => {
+		const outcome = await placeStudent(String(form.get('child') ?? ''), String(form.get('to') ?? '') || null, { from: String(form.get('from') ?? '') || null, ...confirmFrom(form) });
+		return outcome.ok ? { redirect: root } : { error: outcome.error, status: outcome.code === 'confirm' ? 409 : 400 };
+	},
+	official: async () => {
+		if (readOnly) return locked();
+		const outcome = await makeOfficial(year, family.email);
+		return outcome.ok ? { redirect: href({ official: '1' }) } : { error: outcome.error };
+	},
+	revert: async () => {
+		if (readOnly) return locked();
+		const outcome = await revertToPlanning(year);
+		return outcome.ok ? { redirect: href({ planning: '1' }) } : { error: outcome.error };
+	},
+	attendance: async (form) => {
+		if (readOnly) return locked();
+		const outcome = await setAttendanceGrouping(year, String(form.get('grouping') ?? '') || null);
+		return outcome.ok ? { redirect: href({ saved: '1' }) } : { error: outcome.error };
+	},
+});
+if ('redirect' in result) return Astro.redirect(result.redirect, result.status);
+// A refused change (an Official year without its confirmation) answers 409, not 200.
+if (result.error && result.status) Astro.response.status = result.status;
+const info = await schoolYearInfo(year);
+const planning = info.status === 'planning';
+const sheet = params.get('sheet');
+const [years, terms, allClasses, teachers, students, board, doubled, activity, carry, hints, suggest, usage] = await Promise.all([
+	classYears(), listTerms(year), listClasses(year), listTeachers(), enrolledStudents(year, ['enrolled', 'pending']),
+	group ? placementBoard(year, group.id) : Promise.resolve(null), doubledPlacements(year), yearActivity(year), carryForwardPreview(year),
+	// Suggestions are for planning only, and never binding.
+	planning && group && view === 'board' ? placementHints(year, group.id) : Promise.resolve(new Map()),
+	planning && group && view === 'board' && !readOnly ? suggestionCounts(year, group.id) : Promise.resolve({ returning: 0, byGrade: 0 }),
+	sheet === 'groupings' ? groupingUsage() : Promise.resolve([]),
+]);
+// The List shows every class, or one grouping's when ?group= says so.
+const classes = view === 'list' && groupParam ? allClasses.filter((row) => row.groupingId === groupParam.id) : allClasses;
+// The picker offers groupings with classes this year (plus the attendance one and the one shown):
+// a grouping no longer used drops out of new years and stays in old ones.
+const pickable = groupings.filter((item) => item.id === group?.id || item.id === info.primaryGroupingId || allClasses.some((row) => row.groupingId === item.id));
+const showPicker = groupings.length > 1 && (pickable.length > 1 || (view === 'list' && allClasses.some((row) => row.groupingId !== group?.id)));
+if (!years.some((item) => item.year === year)) years.push(info);
+years.sort((a, b) => a.year.localeCompare(b.year));
+const selected = allClasses.find((row) => row.id === selectedId) ?? null;
+const adding = sheet === 'new' && !readOnly;
+const importing = sheet === 'import' || (Astro.request.method === 'POST' && !!importNote);
+const confirmingOfficial = sheet === 'official' && info.status === 'planning';
+const warnings = confirmingOfficial ? await officialWarnings(year) : [];
+const showingHistory = sheet === 'history' && info.status === 'official';
+const managingGroupings = sheet === 'groupings';
+const [history, classHistory] = await Promise.all([
+	showingHistory ? rosterHistory(year) : Promise.resolve([] as RosterChange[]),
+	selected && info.status === 'official' ? rosterHistory(year, selected.id) : Promise.resolve([] as RosterChange[]),
+]);
+const GRADES = ['K', '1', '2', '3', '4', '5', '6', '7', '8'];
+const teacherName = (email: string) => teachers.find((item) => item.email === email)?.name ?? (email || '—');
+const shortDay = (day: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`));
+const longDay = (iso: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' }).format(new Date(iso));
+const plural = (n: number | string, one: string, many = `${one}s`) => `${n} ${Number(n) === 1 ? one : many}`;
+const toast = toastFrom(Astro.url, {
+	carried: (value) => value === '0' ? `Every ${carry.from} class is already here.` : `Copied ${plural(value, 'class', 'classes')} from ${carry.from}. Students stay unplaced until you place them.`,
+	starter: (value) => { const [made, placed] = value.split('.'); return `Made ${plural(made, 'class', 'classes')} and placed ${plural(placed, 'student')}.`; },
+	placed: (value) => value === '0' ? 'No one to place.' : `Placed ${plural(value, 'student')}. Nobody already placed moved.`,
+	saved: 'Saved.', removed: (value) => value === 'grouping' ? 'Grouping deleted.' : 'Class deleted.', term: 'Quarter dates saved.', official: `${year} is official.`, planning: `${year} is back in planning.`, imported: (value) => `Imported ${value} past grades. They’re on each student’s report cards and transcript.` });
+const sheetOpen = adding || !!selected;
+const importOpen = importing && !sheetOpen;
+const groupingsOpen = managingGroupings && !sheetOpen && !importOpen;
+const historyOpen = showingHistory && !sheetOpen && !importOpen && !groupingsOpen;
+const statusLabel = info.archived ? 'Archived' : info.status === 'official' ? 'Official' : 'Planning';
+const attendanceGroup = groupings.find((item) => item.id === info.primaryGroupingId) ?? null;
+const canRevert = info.status === 'official' && !info.archived && !activity.attendance && !activity.scores;
+// Roster choices: enrolled and pending students, plus anyone already in the class.
+const rosterChoices = [...students, ...(selected?.students ?? []).filter((kid) => !students.some((item) => item.id === kid.id)).map((kid) => ({ id: kid.id, name: kid.name, grade: '', status: 'other' }))];
+// In the sheet: where else each student sits in the class's grouping (checking them here moves them).
+const elsewhere = new Map<string, string>();
+const sheetGrouping = selected ? selected.groupingId : (group?.id ?? null);
+if (sheetGrouping) for (const row of classes) if (row.groupingId === sheetGrouping && row.id !== selected?.id) for (const kid of row.students) elsewhere.set(kid.id, row.name);
+const STATUS: Record<string, string> = { withdrawn: 'Withdrawn', waitlisted: 'Waitlisted', graduated: 'Graduated', '': 'Not enrolled' };
+const gradeShort = (grade: string) => grade === 'K' ? 'K' : grade ? `Gr ${grade}` : '';
+const capText = (count: number, capacity: number | null) => capacity == null ? String(count) : `${count}/${capacity}`;
+const over = (count: number, capacity: number | null) => capacity != null && count > capacity;
+const groupingLabel = (row: { groupingName: string }) => row.groupingName || 'No grouping';
+const official = info.status === 'official';
+// How a year with no classes starts: last year's classes if there are any (planning only), else one per grade.
+const canStart = planning && !readOnly && carry.pending > 0;
+const offerStarter = !readOnly && allClasses.length === 0 && carry.classes === 0;
+const className = (name: string) => name || 'a deleted class';
+const changeText = (item: RosterChange) => item.fromClassId || item.fromName
+	? item.toClassId || item.toName ? `moved ${className(item.fromName)} → ${className(item.toName)}` : `left ${className(item.fromName)}`
+	: `joined ${className(item.toName)}`;
+const stamp = (iso: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }).format(new Date(iso));
+---
+<PortalLayout title="Classes — TCA Portal" current="/admin/classes" roles={family.roles} name={family.name} email={family.email}>
+	<PageHeader>
+		<h1>Classes</h1>
+		<RouteTabs slot="tabs" client:load label="School year" tabs={years.map((item) => ({
+			href: href({ year: item.year === current ? null : item.year, group: null, class: null }),
+			label: `${item.year} · ${item.archived ? 'Archived' : item.status === 'official' ? 'Official' : 'Planning'}`,
+			current: item.year === year,
+		}))} />
+		<Fragment slot="actions">
+			{view === 'list' && <a class="btn btn-s btn-sm" href={href({ sheet: 'import' })}>Import grades</a>}
+			{canStart && allClasses.length > 0 && <form method="post" data-enhance data-confirm={`Copy ${plural(carry.pending, 'class', 'classes')} from ${carry.from} that ${carry.pending === 1 ? 'isn’t' : 'aren’t'} in ${year} yet? Teachers, subjects and capacity come along; students don’t.`} data-confirm-yes="Copy classes"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="start" /><button class="btn btn-s btn-sm" data-busy="Copying…">Copy {plural(carry.pending, 'class', 'classes')} from {carry.from}</button></form>}
+			{!readOnly && <a class="btn btn-p btn-sm" href={href({ sheet: 'new' })}>Add class</a>}
+		</Fragment>
+	</PageHeader>
+	{toast && <Toast>{toast}</Toast>}
+	{result.error && !sheetOpen && !importOpen && !groupingsOpen && <p class="alert alert-err" role="alert">{result.error}</p>}
+
+	<section class:list={['cls-year', `cls-year-${info.archived ? 'archived' : info.status}`]} aria-label={`${year} status`}>
+		{info.status === 'planning' ? (
+			<div class="cls-year-l">
+				<span class="badge b-gold">Planning</span>
+				<p><strong>Draft:</strong> not visible to teachers or families.</p>
+			</div>
+		) : (
+			<div class="cls-year-l">
+				<svg class="cls-lock" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+				<span class:list={['badge', info.archived ? 'b-gray' : 'b-green']}>{statusLabel}</span>
+				<p class="mute">{info.archived ? 'Read-only.' : 'Changes are logged.'}{info.madeOfficialAt && <span class="cls-year-by"> Made official {longDay(info.madeOfficialAt)}{info.madeOfficialBy && ` by ${teacherName(info.madeOfficialBy)}`}.</span>}</p>
+			</div>
+		)}
+		<div class="cls-year-r">
+			{info.status === 'official' && <a class="btn btn-g btn-sm" href={href({ sheet: 'history' })}>Roster history</a>}
+			{info.status === 'planning' && <a class="btn btn-p btn-sm" href={href({ sheet: 'official' })}>Make official</a>}
+			{canRevert && <form method="post" data-enhance data-confirm={`Put ${year} back in planning? Teachers and families stop seeing its classes until it’s official again.`} data-confirm-yes="Back to planning"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="revert" /><button class="btn btn-g btn-sm" data-busy="Saving…">Back to planning</button></form>}
+		</div>
+	</section>
+
+	<section class="cls-att">
+		{readOnly || activity.attendance > 0 || groupings.length === 0 ? (
+			<p><span class="lbl">Attendance taken by</span> <strong>{attendanceGroup?.name ?? 'No grouping'}</strong></p>
+		) : (
+			<form method="post" data-enhance data-success="Saved." class="cls-att-f">
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="attendance" />
+				<label for={`att-${year}`} class="lbl">Attendance taken by</label>
+				<select class="inp" id={`att-${year}`} name="grouping" data-autosubmit>
+					{groupings.map((item) => <option value={item.id} selected={item.id === info.primaryGroupingId}>{item.name}</option>)}
+					<option value="" selected={!info.primaryGroupingId}>No grouping</option>
+				</select>
+			</form>
+		)}
+		<p class="mute small">{attendanceGroup ? `Classes in this grouping are each student’s homeroom for ${year}: daily attendance and absence emails.` : `No class takes attendance in ${year} until a grouping is chosen.`}{activity.attendance > 0 && !readOnly && ' Attendance has started, so this is set for the year.'}</p>
+	</section>
+
+	{doubled.length > 0 && <p class="alert alert-err" role="alert">{doubled.map((kid) => kid.name).join(', ')} {doubled.length === 1 ? 'is' : 'are'} in two classes of one grouping (from before groupings). Place {doubled.length === 1 ? 'them' : 'each'} once on the Board to fix it.</p>}
+
+	<section class="cls-terms">
+		{terms.map((term) => <details class="cls-term">
+			<summary><strong>{term.name}</strong><span class="mute">{shortDay(term.startsOn)} – {shortDay(term.endsOn)}</span></summary>
+			{!readOnly && <form method="post" data-enhance class="cls-term-f"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="term" /><input type="hidden" name="id" value={term.id} />
+				<input class="inp" type="date" name="startsOn" value={term.startsOn} aria-label="Starts" /><input class="inp" type="date" name="endsOn" value={term.endsOn} aria-label="Ends" />
+				<button class="btn btn-s btn-sm">Save</button>
+			</form>}
+		</details>)}
+	</section>
+
+	{allClasses.length === 0 && canStart && <section class="cls-start" aria-label={`Start ${year}`}>
+		<div class="cls-start-t">
+			<h2 class="h3">Start planning {year}</h2>
+			<p class="mute">Copies {plural(carry.pending, 'class', 'classes')} from {carry.from}: names, descriptions, teachers, subjects and capacity. Students aren’t copied. Place them on the Board, where each one shows last year’s class.</p>
+		</div>
+		<form method="post" data-enhance><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="start" /><button class="btn btn-p btn-sm" data-busy="Copying…">Start planning {year}</button></form>
+	</section>}
+	{allClasses.length === 0 && !canStart && offerStarter && <section class="cls-start" aria-label={`Start ${year}`}>
+		<div class="cls-start-t">
+			<h2 class="h3">No classes to carry forward</h2>
+			<p class="mute">{carry.from} has no classes. Start with one class per grade that has {year} enrollments, with the usual subjects and each student placed in their grade’s class, or add classes one at a time.</p>
+		</div>
+		<form method="post" data-enhance data-confirm={official ? `Make one class per grade for ${year}? ${year} is official, so each placement is logged.` : undefined} data-confirm-yes="Create classes"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="starter" /><button class="btn btn-s btn-sm" data-busy="Creating…">Create one class per grade</button></form>
+	</section>}
+
+	<div class="tools cls-tools">
+		<span class="seg" role="group" aria-label="View"><a class:list={[view === 'board' && 'on']} href={href({ view: null })}>Board</a><a class:list={[view === 'list' && 'on']} href={href({ view: 'list' })}>List</a></span>
+		{showPicker && (view === 'board' ? (
+			<span class="seg" role="group" aria-label="Grouping">{pickable.map((item) => <a class:list={[group?.id === item.id && 'on']} href={href({ group: item.id === (info.primaryGroupingId ?? groupings[0]?.id) ? null : item.id })}>{item.name}</a>)}</span>
+		) : (
+			<span class="seg" role="group" aria-label="Grouping"><a class:list={[!groupParam && 'on']} href={href({ group: null })}>All</a>{pickable.map((item) => <a class:list={[groupParam?.id === item.id && 'on']} href={href({ group: item.id })}>{item.name}</a>)}</span>
+		))}
+		<a class="btn btn-g btn-sm cls-tools-r" href={href({ sheet: 'groupings' })}>Groupings</a>
+	</div>
+
+	{view === 'board' ? (
+		allClasses.length === 0 && (canStart || offerStarter) ? null : !group || !board ? (
+			<EmptyState><p class="h3">No groupings yet</p><p class="mute">Classes are placed by grouping. Add a grouping, then a class in it.</p></EmptyState>
+		) : board.classes.length === 0 ? (
+			<EmptyState><p class="h3">No {group.name} classes for {year} yet</p><p class="mute">Add a class, then drag students into it. {board.unplaced.length > 0 && `${board.unplaced.length} ${board.unplaced.length === 1 ? 'student is' : 'students are'} waiting to be placed.`}</p></EmptyState>
+		) : (
+			<div class="board-wrap cls-board-wrap" data-cls-board data-year={year} data-status={info.status} data-today={today} data-read-only={readOnly ? '1' : undefined}>
+				<div class="board cls-board" data-board-scroll>
+					<section class="board-col cls-col cls-col-unplaced" data-col="" data-name="Unplaced">
+						<header class="cls-col-h"><h2 class="cls-col-t">Unplaced</h2><span class="cls-count" data-count>{board.unplaced.length}</span></header>
+						<p class="cls-col-s" title={`Enrolled for ${year}, in no ${group.name} class`}>Not in a {group.name} class yet</p>
+						{(suggest.returning > 0 || suggest.byGrade > 0) && <div class="cls-suggest" role="group" aria-label="Suggestions">
+							{suggest.returning > 0 && <form method="post" data-enhance data-confirm={`Place ${plural(suggest.returning, 'returning student')} in the class that continues last year’s? Nobody already placed moves.`} data-confirm-yes="Place them"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="returning" /><button class="btn btn-s btn-sm" data-busy="Placing…">Place {suggest.returning} in last year’s class</button></form>}
+							{suggest.byGrade > 0 && <form method="post" data-enhance data-confirm={`Place ${plural(suggest.byGrade, 'student')} in the class for their grade? Only classes with a grade are used, and nobody already placed moves.`} data-confirm-yes="Place them"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="by-grade" /><button class="btn btn-s btn-sm" data-busy="Placing…">Place {suggest.byGrade} by grade</button></form>}
+						</div>}
+						<div class="board-cards">
+							{board.unplaced.map((kid) => {
+								const hint = hints.get(kid.id);
+								return (
+									<div class="cls-card" draggable={readOnly ? 'false' : 'true'} data-child={kid.id} data-from="" data-name={kid.name} tabindex="0" role="button" aria-haspopup="menu" aria-label={`${kid.name}: move to a class`}>
+										<span class="cls-card-n">{kid.name}</span>
+										<span class="cls-card-m">{gradeShort(kid.grade) && <span class="mute">{gradeShort(kid.grade)}</span>}{kid.status === 'pending' && <span class="badge b-gold">Pending</span>}{hint && <span class="cls-card-h" data-hint title={`Last year: ${hint.lastClassName}`}>last year: {hint.lastClassName}</span>}</span>
+									</div>
+								);
+							})}
+							{board.unplaced.length === 0 && <p class="cls-col-empty mute">Everyone is placed.</p>}
+						</div>
+					</section>
+					{board.classes.map((row) => (
+						<section class="board-col cls-col" data-col={row.id} data-name={row.name}>
+							<header class="cls-col-h">
+								<h2 class="cls-col-t"><a href={href({ class: row.id })}>{row.name}</a></h2>
+								<span class:list={['cls-count', over(row.students.length, row.capacity) && 'over']} data-count data-cap={row.capacity ?? undefined} title={row.capacity == null ? 'No limit' : `${row.students.length} of ${row.capacity}`}>{capText(row.students.length, row.capacity)}</span>
+							</header>
+							<p class="cls-col-s">{[row.description, row.teacherEmail ? row.teacherName : 'No teacher'].filter(Boolean).join(' · ')}</p>
+							<div class="board-cards">
+								{row.students.map((kid) => {
+									const warn = kid.status !== 'enrolled' && kid.status !== 'pending';
+									return (
+										<div class:list={['cls-card', warn && 'warn']} draggable={readOnly ? 'false' : 'true'} data-child={kid.id} data-from={row.id} data-name={kid.name} tabindex="0" role="button" aria-haspopup="menu" aria-label={`${kid.name}: move to another class`}>
+											<span class="cls-card-n">{kid.name}</span>
+											<span class="cls-card-m">
+												{gradeShort(kid.grade) && <span class="mute">{gradeShort(kid.grade)}</span>}
+												{kid.status === 'pending' && <span class="badge b-gold">Pending</span>}
+												{warn && <span class="badge b-red">{STATUS[kid.status] ?? kid.status}</span>}
+												{warn && !readOnly && <button type="button" class="cls-rm" data-remove>Remove</button>}
+											</span>
+										</div>
+									);
+								})}
+							</div>
+						</section>
+					))}
+				</div>
+				<form class="cls-move" method="post" data-enhance data-success="Moved." hidden>
+					<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="move" />
+					<input type="hidden" name="child" /><input type="hidden" name="to" /><input type="hidden" name="from" /><input type="hidden" name="effectiveOn" /><input type="hidden" name="reason" />
+				</form>
+				<div class="cls-pick" data-cls-pick hidden role="menu" aria-label="Move to"></div>
+			</div>
+		)
+	) : allClasses.length === 0 && (canStart || offerStarter) ? null : classes.length === 0 ? (
+		<EmptyState><p class="h3">No classes yet for {year}</p><p class="mute">Add a class to start.</p></EmptyState>
+	) : (
+		<DataTable columns={groupings.length > 1 || classes.some((row) => !row.groupingId) ? ['Class', 'Grouping', 'Teacher', 'Students', 'Subjects'] : ['Class', 'Teacher', 'Students', 'Subjects']}>
+			{classes.map((row) => <Row href={href({ class: row.id })}>
+				<td><strong>{row.name}</strong>{row.description && <span class="mute"> · {row.description}</span>}</td>
+				{(groupings.length > 1 || classes.some((item) => !item.groupingId)) && <td class:list={[!row.groupingId && 'mute']}>{groupingLabel(row)}</td>}
+				<td>{row.teacherEmail ? row.teacherName : <span class="mute">Not set</span>}</td>
+				<td><span class:list={['cls-count', over(row.students.length, row.capacity) && 'over']}>{capText(row.students.length, row.capacity)}</span></td>
+				<td class="mute">{row.courses.map((course) => course.subject).join(', ') || '—'}</td>
+			</Row>)}
+		</DataTable>
+	)}
+
+	{sheetOpen && <Sheet slot="overlay" openUrl={selected ? here : href({ sheet: 'new' })} closeUrl={root} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': selected ? selected.name : 'New class' }}>
+		<SheetHeader closeHref={root}><h2 class="h2">{selected ? selected.name : 'New class'}</h2></SheetHeader>
+		<SheetBody>
+			{result.error && <p class="alert alert-err" role="alert">{result.error}</p>}
+			<section class="sh-sec">
+				<form method="post" data-enhance id="cls-form" class="cls-form" data-roster-confirm={official && !readOnly ? '1' : undefined} data-year={year} data-today={today}>
+					<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="class" />{selected && <input type="hidden" name="id" value={selected.id} />}
+					<input type="hidden" name="effectiveOn" /><input type="hidden" name="reason" />
+					<fieldset class="field-reset cls-fields" disabled={readOnly}>
+						<label class="field"><span class="lbl">Name</span><input class="inp" name="name" value={selected?.name ?? ''} required placeholder="Primary A, 3rd Grade, Upper School Latin…" /></label>
+						<label class="field"><span class="lbl">Description <span class="mute">(optional)</span></span><input class="inp" name="description" value={selected?.description ?? ''} maxlength="200" placeholder="Shown under the class name" /></label>
+						<div class="f2">
+							<label class="field"><span class="lbl">Grade</span><select class="inp" name="grade"><option value="">Mixed</option>{GRADES.map((grade) => <option value={grade} selected={selected?.grade === grade}>{gradeName(grade)}</option>)}</select></label>
+							<label class="field"><span class="lbl">Capacity</span><input class="inp" type="number" name="capacity" min="0" max="999" step="1" inputmode="numeric" value={selected?.capacity ?? ''} placeholder="No limit" /></label>
+						</div>
+						<label class="field"><span class="lbl">Grouping</span><select class="inp" name="grouping">
+							{groupings.map((item) => <option value={item.id} selected={selected ? selected.groupingId === item.id : item.id === (group?.id ?? info.primaryGroupingId)}>{item.name}{item.id === info.primaryGroupingId ? ' (takes attendance)' : ''}</option>)}
+							<option value="" selected={selected ? !selected.groupingId : false}>No grouping</option>
+						</select><span class="mute small">A student is in one class per grouping. Classes with no grouping (an elective, say) have no such limit.</span></label>
+						<label class="field"><span class="lbl">Teacher</span><select class="inp" name="teacher"><option value="">Not set</option>{teachers.map((item) => <option value={item.email} selected={selected?.teacherEmail === item.email}>{item.name}</option>)}</select>{teachers.length === 0 && <span class="mute small">Give teachers Teacher access on People first.</span>}</label>
+						<fieldset class="field field-reset"><legend class="lbl">Students</legend>
+							{official && !readOnly && <p class="mute small">{year} is official: adding or removing students asks for an effective date and is logged.</p>}
+							<div class="cls-roster">{rosterChoices.map((kid) => <label class="check-row"><input type="checkbox" name="students" value={kid.id} checked={selected ? selected.students.some((item) => item.id === kid.id) : false} data-was={selected?.students.some((item) => item.id === kid.id) ? '1' : undefined} /><span class="cls-roster-n">{kid.name}</span><span class="mute small">{elsewhere.has(kid.id) ? `in ${elsewhere.get(kid.id)}` : kid.status === 'pending' ? 'Pending' : kid.status === 'other' ? 'Not enrolled' : gradeShort(kid.grade)}</span></label>)}</div>
+						</fieldset>
+					</fieldset>
+				</form>
+			</section>
+			{selected && <section class="sh-sec">
+				<h3 class="sh-k">Subjects</h3>
+				<ul class="app-kids">{selected.courses.map((course) => <li>
+					<span class="app-kid"><strong>{course.subject}</strong><span class="mute">{[course.teacherEmail ? teacherName(course.teacherEmail) : `${teacherName(selected.teacherEmail)} (class teacher)`, course.grading === 'mark' ? 'E/S/N/U marks' : `Letter · ${CATEGORIES.map((category) => `${category} ${course.weights[category] ?? 0}%`).join(', ')}`].join(' · ')}</span></span>
+					{!readOnly && <form method="post" data-enhance><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="delete-course" /><input type="hidden" name="courseId" value={course.id} /><button class="sh-ic" aria-label={`Remove ${course.subject}`} title="Remove">×</button></form>}
+				</li>)}</ul>
+				{!readOnly && <details class="cls-add"><summary class="btn btn-s btn-sm">Add subject</summary>
+					<form method="post" data-enhance class="cls-course"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="course" />
+						<div class="f2"><label class="field"><span class="lbl">Subject</span><input class="inp" name="subject" required placeholder="Logic, Rhetoric, Music…" /></label>
+						<label class="field"><span class="lbl">Teacher</span><select class="inp" name="courseTeacher"><option value="">Class teacher</option>{teachers.map((item) => <option value={item.email}>{item.name}</option>)}</select></label></div>
+						<label class="field"><span class="lbl">Grading</span><select class="inp" name="grading"><option value="letter" selected={!['K', '1', '2'].includes(selected.grade)}>Letter grades (points)</option><option value="mark" selected={['K', '1', '2'].includes(selected.grade)}>E / S / N / U marks</option></select></label>
+						<div class="cls-weights">{CATEGORIES.map((category, index) => <label class="field"><span class="lbl">{category} %</span><input class="inp" type="number" min="0" max="100" name={`w:${category}`} value={[40, 25, 20, 15][index]} /></label>)}</div>
+						<button class="btn btn-s btn-sm" data-busy="Adding…">Add subject</button>
+					</form>
+				</details>}
+			</section>}
+			{selected && official && <section class="sh-sec" aria-label="Roster history">
+				<h3 class="sh-k">Roster history</h3>
+				{classHistory.length ? <ul class="cls-hist">{classHistory.slice(0, 20).map((item) => <li class="cls-hist-i" data-change>
+					<p class="cls-hist-t"><strong>{item.childName}</strong> <span>{changeText(item)}</span></p>
+					<p class="cls-hist-m">Effective {shortDay(item.effectiveOn)} · {item.actorName || 'Unknown'} · {stamp(item.at)}</p>
+					{item.reason && <p class="cls-hist-r">{item.reason}</p>}
+				</li>)}</ul> : <p class="mute small">No changes since {year} became official.</p>}
+				{classHistory.length > 20 && <a class="small" href={href({ sheet: 'history' })}>All {classHistory.length} changes</a>}
+			</section>}
+		</SheetBody>
+		<SheetFooter>
+			{selected && !readOnly && <form method="post" data-enhance data-confirm={`Delete ${selected.name} and its subjects? A class whose subjects have assignments or grades can’t be deleted${official ? `, and in an official year it has to be empty first` : ''}. Attendance is kept.`} data-confirm-yes="Delete class" data-confirm-danger><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="delete-class" /><input type="hidden" name="id" value={selected.id} /><button class="btn btn-gd btn-sm">Delete</button></form>}
+			<span class="grow"></span>
+			<a class="btn btn-s btn-sm" href={root}>{readOnly ? 'Close' : 'Cancel'}</a>
+			{!readOnly && <button class="btn btn-p btn-sm" form="cls-form" data-busy="Saving…">Save</button>}
+		</SheetFooter>
+	</Sheet>}
+
+	{confirmingOfficial && !sheetOpen && <Sheet slot="overlay" openUrl={href({ sheet: 'official' })} closeUrl={root} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': `Make ${year} official` }}>
+		<form method="post" data-enhance class="crs-form">
+			<SheetHeader closeHref={root}><h2 class="h2">Make {year} official</h2></SheetHeader>
+			<SheetBody>
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="official" />
+				<section class="sh-sec">
+					<p>Teachers and families see {year}’s classes once the year begins. After this, every roster change asks for an effective date and is logged. No one is emailed.</p>
+					{warnings.length ? (
+						<div class="cls-warn" role="list" aria-label="Worth a look first">
+							<p class="lbl">Worth a look first</p>
+							{warnings.map((item) => <p class="cls-warn-i" role="listitem" data-warning={item.key}>{item.text}</p>)}
+							<p class="mute small">None of these stop you. You can still change classes afterwards.</p>
+						</div>
+					) : <p class="alert alert-ok">Everyone enrolled is placed, and every class has a teacher.</p>}
+				</section>
+			</SheetBody>
+			<SheetFooter><span class="grow"></span><a class="btn btn-s btn-sm" href={root}>Cancel</a><button class="btn btn-p btn-sm" data-busy="Saving…">Make official</button></SheetFooter>
+		</form>
+	</Sheet>}
+
+	{groupingsOpen && <Sheet slot="overlay" openUrl={href({ sheet: 'groupings' })} closeUrl={root} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Groupings' }}>
+		<SheetHeader closeHref={root}><h2 class="h2">Groupings</h2></SheetHeader>
+		<SheetBody>
+			{result.error && <p class="alert alert-err" role="alert">{result.error}</p>}
+			<p class="mute">A student is in one class per grouping each year, so a cohort and a math class can sit side by side. The order here is the order on the Board.</p>
+			<ul class="cls-groups">
+				{usage.map((item, index) => {
+					const used = item.classes > 0 || item.attendanceYears.length > 0;
+					const why = [item.classes ? `${plural(item.classes, 'class', 'classes')} (${item.years.join(', ')})` : 'No classes', item.attendanceYears.length ? `takes attendance in ${item.attendanceYears.join(', ')}` : ''].filter(Boolean).join(' · ');
+					return <li class="cls-group" data-grouping={item.id}>
+						<form method="post" data-enhance data-success="Saved." class="cls-group-f">
+							<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="grouping-save" /><input type="hidden" name="id" value={item.id} />
+							<input class="inp" name="name" value={item.name} required maxlength="60" aria-label={`Rename ${item.name}`} />
+							<button class="btn btn-s btn-sm" data-busy="Saving…">Rename</button>
+						</form>
+						<p class="cls-group-m mute small">{why}</p>
+						<div class="cls-group-a">
+							<form method="post" data-enhance><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="grouping-move" /><input type="hidden" name="id" value={item.id} /><input type="hidden" name="by" value="-1" /><button class="cls-ic" aria-label={`Move ${item.name} up`} title="Move up" disabled={index === 0}>↑</button></form>
+							<form method="post" data-enhance><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="grouping-move" /><input type="hidden" name="id" value={item.id} /><input type="hidden" name="by" value="1" /><button class="cls-ic" aria-label={`Move ${item.name} down`} title="Move down" disabled={index === usage.length - 1}>↓</button></form>
+							{used ? <span class="mute small" title="In use, so it can’t be deleted">In use</span> : <form method="post" data-enhance data-confirm={`Delete ${item.name}?`} data-confirm-yes="Delete" data-confirm-danger><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="grouping-delete" /><input type="hidden" name="id" value={item.id} /><button class="btn btn-gd btn-sm">Delete</button></form>}
+						</div>
+					</li>;
+				})}
+			</ul>
+			<form method="post" data-enhance class="cls-group-add">
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="grouping-save" />
+				<label class="field"><span class="lbl">New grouping</span><input class="inp" name="name" required maxlength="60" placeholder="Math, Grammar, Electives…" /></label>
+				<button class="btn btn-s btn-sm" data-busy="Adding…">Add grouping</button>
+			</form>
+		</SheetBody>
+		<SheetFooter><span class="grow"></span><a class="btn btn-s btn-sm" href={root}>Done</a></SheetFooter>
+	</Sheet>}
+
+	{historyOpen && <Sheet slot="overlay" openUrl={href({ sheet: 'history' })} closeUrl={root} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': `${year} roster history` }}>
+		<SheetHeader closeHref={root}><h2 class="h2">{year} roster history</h2></SheetHeader>
+		<SheetBody>
+			<p class="mute">Every class change since {year} became official: who moved, from where to where, the effective date, who made the change and why.</p>
+			{history.length ? <ul class="cls-hist">{history.map((item) => <li class="cls-hist-i" data-change>
+				<p class="cls-hist-t"><strong>{item.childName}</strong> <span>{changeText(item)}</span></p>
+				<p class="cls-hist-m">Effective {shortDay(item.effectiveOn)} · {item.actorName || 'Unknown'} · {stamp(item.at)}</p>
+				{item.reason && <p class="cls-hist-r">{item.reason}</p>}
+			</li>)}</ul> : <EmptyState><p class="h3">No changes yet</p><p class="mute">Moves, additions and removals show up here once {year} is official.</p></EmptyState>}
+		</SheetBody>
+		<SheetFooter><span class="grow"></span><a class="btn btn-s btn-sm" href={root}>Close</a></SheetFooter>
+	</Sheet>}
+
+	{importOpen && <Sheet slot="overlay" openUrl={href({ sheet: 'import' })} closeUrl={root} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Import past grades' }}>
+		<form method="post" enctype="multipart/form-data" class="crs-form">
+			<SheetHeader closeHref={root}><h2 class="h2">Import past grades</h2></SheetHeader>
+			<SheetBody>
+				{result.error && <p class="alert alert-err" role="alert">{result.error}</p>}
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="import" />
+				<p class="mute">A CSV with columns Student, School year, Quarter, Subject, Grade and (optionally) Comment. Each row becomes a grade on that quarter’s report card; nothing is emailed.</p>
+				<pre class="cls-csv">Student,School year,Quarter,Subject,Grade
+Oliver Brooks,2025–26,Q1,Math,A-
+Oliver Brooks,2025–26,Q1,Latin,B+</pre>
+				<div class="field"><span class="lbl">CSV file</span><FileDrop id="grades-file" name="file" accept=".csv,text/csv" required /></div>
+				<label class="field"><span class="lbl">Or paste it</span><textarea class="inp" name="csv" rows="6"></textarea></label>
+			</SheetBody>
+			<SheetFooter><span class="grow"></span><a class="btn btn-s btn-sm" href={root}>Cancel</a><button class="btn btn-p btn-sm" data-busy="Importing…">Import</button></SheetFooter>
+		</form>
+	</Sheet>}
+</PortalLayout>
+
+<script>
+	import '../../../scripts/class-board.ts';
+</script>

@@ -15,7 +15,12 @@
 [build]
   command   = "npm run build"
   publish   = "dist"
-  functions = "netlify/functions"  # reserved, not currently used
+  functions = "netlify/functions-dist"
+
+[functions]
+  # The functions are already bundled, including @tca/school. Netlify's
+  # default bundler leaves that package's TypeScript entry for Node to load.
+  node_bundler = "none"
 
 [build.environment]
   NODE_VERSION = "22.23.4"
@@ -69,7 +74,7 @@
     Permissions-Policy     = "camera=(), microphone=(), geolocation=()"
 
 # DATABASE_URL (Neon) is required for the banner, tour dates, tour requests, and interest notes.
-# Set the same database on the website, the admin site, and the family portal.
+# Set the same database on the website and the family portal.
 # Use a separate Neon branch for deploy previews so a preview cannot edit live rows.
 # Flyers stay in this site's Netlify Blobs. See docs/architecture.md.
 # Optional mail: RESEND_API_KEY, EMAIL_FROM, STAFF_NOTIFY_EMAIL.
@@ -87,6 +92,18 @@
 # Legacy Squarespace paths (Search Console 404s). Targets use the trailing
 # slash that each current page canonicalizes to. Existing pages are untouched.
 # ---------------------------------------------------------------------------
+
+[[redirects]]
+  from = "/tour"
+  to = "/visit/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/tour/"
+  to = "/visit/"
+  status = 301
+  force = true
 
 [[redirects]]
   from = "/join-our-faculty"
@@ -192,3 +209,21 @@
   from = "/calendar/"
   to = "/resources/"
   status = 301
+
+# ---------------------------------------------------------------------------
+# The Student Handbook lives in the portal (one copy, readable without sign-in
+# while it is Public). 302 so the target can change. Never copy it here.
+# The portal answers /handbook itself (portal/src/middleware.ts).
+# ---------------------------------------------------------------------------
+
+[[redirects]]
+  from = "/handbook"
+  to = "https://portal.trinityclassical.academy/documents/student-handbook"
+  status = 302
+  force = true
+
+[[redirects]]
+  from = "/handbook/"
+  to = "https://portal.trinityclassical.academy/documents/student-handbook"
+  status = 302
+  force = true

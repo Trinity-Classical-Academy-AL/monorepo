@@ -1,5 +1,3 @@
-import { TOUR_DEFAULTS } from '../lib/admissions/defaults.ts';
-
 type PublicBanner = {
 	active: boolean;
 	version?: string;
@@ -44,7 +42,7 @@ function sampleBanner(kind: 'sample' | 'pdf'): PublicBanner {
 				'Meet our teachers and board, hear how a classical Christian education is shaped at Trinity, and ask your questions about admissions and tuition.',
 			rsvpUrl: 'https://trinityclassical.academy/contact/',
 			rsvpLabel: 'RSVP',
-			secondaryUrl: '/visit',
+			secondaryUrl: 'https://portal.trinityclassical.academy/signup?next=tour',
 			secondaryLabel: 'Request a tour',
 		},
 	};
@@ -52,7 +50,7 @@ function sampleBanner(kind: 'sample' | 'pdf'): PublicBanner {
 
 function focusable(dialog: HTMLElement): HTMLElement[] {
 	return [...dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])')].filter(
-		(element) => !element.hasAttribute('hidden'),
+		(element) => element.getClientRects().length > 0,
 	);
 }
 
@@ -61,10 +59,9 @@ export function initAnnouncementBanner() {
 	if (!root) return;
 	const bar = root.querySelector<HTMLElement>('[data-banner-bar]');
 	const trigger = root.querySelector<HTMLElement>('[data-banner-trigger]');
-	const dismiss = root.querySelector<HTMLButtonElement>('[data-banner-dismiss]');
 	const dialog = root.querySelector<HTMLElement>('[data-banner-modal]');
 	const closers = [...root.querySelectorAll<HTMLButtonElement>('[data-banner-close]')];
-	if (!bar || !trigger || !dismiss || !dialog || closers.length === 0) return;
+	if (!bar || !trigger || !dialog || closers.length === 0) return;
 
 	const params = new URLSearchParams(location.search);
 	const previewKind = document.documentElement.dataset.previewStates === 'true' ? params.get('banner') : null;
@@ -77,21 +74,16 @@ export function initAnnouncementBanner() {
 			root.remove();
 			return;
 		}
-		try {
-			if (localStorage.getItem(TOUR_DEFAULTS.dismissalStorageKey) === next.version) {
-				root.remove();
-				return;
-			}
-		} catch {
-			/* private mode can throw; still show the banner */
-		}
 
 		const label = trigger.querySelector<HTMLElement>('[data-banner-text]');
 		const cue = trigger.querySelector<HTMLElement>('[data-banner-cue]');
 		if (label) label.textContent = next.text;
 		else trigger.textContent = next.text;
 		const openFlyer = next.clickAction === 'flyer';
-		if (cue) cue.hidden = !openFlyer;
+		if (cue) {
+			cue.hidden = !openFlyer;
+			cue.textContent = next.flyer ? 'View flyer' : 'View details';
+		}
 		if (!openFlyer && next.url) {
 			trigger.setAttribute('href', next.url);
 			if (next.url.startsWith('http')) {
@@ -124,12 +116,18 @@ export function initAnnouncementBanner() {
 		if (secondary) {
 			if (next.modal?.secondaryUrl) {
 				secondary.hidden = false;
-				secondary.href = next.modal.secondaryUrl;
-				secondary.textContent = next.modal.secondaryLabel || 'Request a tour';
+				const label = next.modal.secondaryLabel || 'Request a tour';
+				const stored = next.modal.secondaryUrl;
+				secondary.href = /^request a tour$/i.test(label.trim()) || stored === '/visit' || stored === '/visit/'
+					? 'https://portal.trinityclassical.academy/signup?next=tour'
+					: stored;
+				secondary.textContent = label;
 			} else secondary.hidden = true;
 		}
 		if (media) {
 			media.replaceChildren();
+			media.hidden = !next.flyer;
+			dialog.querySelector('.tca-dialog')?.classList.toggle('tca-text-only', !next.flyer);
 			if (next.flyer?.contentType === 'application/pdf') {
 				const frame = document.createElement('iframe');
 				frame.title = next.modal?.title || 'Event flyer';
@@ -151,7 +149,7 @@ export function initAnnouncementBanner() {
 		dialog.hidden = false;
 		dialog.querySelector<HTMLElement>('[role="dialog"]')?.setAttribute('aria-hidden', 'false');
 		document.body.style.overflow = 'hidden';
-		closers[0]?.focus();
+		focusable(dialog)[0]?.focus();
 	};
 
 	const shut = () => {
@@ -167,16 +165,6 @@ export function initAnnouncementBanner() {
 			event.preventDefault();
 			open();
 		}
-	});
-	dismiss.addEventListener('click', () => {
-		if (!banner?.version) return;
-		try {
-			localStorage.setItem(TOUR_DEFAULTS.dismissalStorageKey, banner.version);
-		} catch {
-			/* still hide it for this view */
-		}
-		shut();
-		root.remove();
 	});
 	closers.forEach((button) => button.addEventListener('click', shut));
 	dialog.addEventListener('click', (event) => {

@@ -1,0 +1,84 @@
+---
+import PageHeader from '../../../components/ui/PageHeader.astro';
+import EmptyState from '../../../components/ui/EmptyState.astro';
+import DataTable from '../../../components/ui/DataTable.astro';
+import Row from '../../../components/ui/Row.astro';
+import Sheet from '../../../components/ui/Sheet.astro';
+import SheetHeader from '../../../components/ui/SheetHeader.astro';
+import SheetBody from '../../../components/ui/SheetBody.astro';
+import SheetFooter from '../../../components/ui/SheetFooter.astro';
+import Field from '../../../components/ui/Field.astro';
+import Toast from '../../../components/ui/Toast.astro';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import { runActions, toastFrom } from '../../../lib/actions.ts';
+import { csrfToken } from '../../../lib/security.ts';
+import { createDoc, versionName, formatChicago, listDocs, visibilityLabel } from '@tca/school';
+import { AREA_COOKIE, documentsHome } from '../../../lib/nav.ts';
+
+/**
+ * Written documents in review (handbooks, policies, procedures): draft, staff review in comments,
+ * publish. Teachers reach it from Documents (/documents). Admins in the Admin area use the one
+ * list at /admin/documents, so this address (old bookmarks) takes them there, still in Admin.
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const roles = (Astro.locals.roles ?? family.roles) as string[];
+const admin = roles.includes('admin');
+if (admin && Astro.request.method === 'GET' && documentsHome(roles, Astro.cookies.get(AREA_COOKIE)?.value) === '/admin/documents') {
+	return Astro.redirect(Astro.url.searchParams.get('sheet') === 'new' ? '/admin/documents?sheet=write' : '/admin/documents', 302);
+}
+const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
+const result = await runActions(Astro, {
+	'new-document': async (form) => {
+		if (!admin) return { error: 'Only admins can add documents.', status: 403 };
+		const outcome = await createDoc({ title: String(form.get('title') ?? ''), description: String(form.get('description') ?? ''), audience: String(form.get('audience') ?? ''), by: Astro.locals.sessionEmail || family.email });
+		return outcome.ok ? { redirect: `/staff/documents/${outcome.slug}?edit=new#s-new` } : { error: outcome.error, fields: outcome.fields };
+	},
+});
+if ('redirect' in result) return Astro.redirect(result.redirect, 303);
+if (result.status) Astro.response.status = result.status;
+const docs = await listDocs();
+const sheet = admin && (Astro.url.searchParams.get('sheet') === 'new' || Boolean(result.error));
+const toast = toastFrom(Astro.url, { discarded: 'Draft deleted.' });
+---
+<PortalLayout title="Documents — TCA Portal" current="/staff/documents" roles={family.roles} name={family.name} email={family.email}>
+	{toast && <Toast>{toast}</Toast>}
+	<PageHeader>
+		<h1>Documents</h1>
+		<Fragment slot="actions">{admin && <a class="btn btn-p btn-sm" href="/staff/documents?sheet=new">New document</a>}</Fragment>
+	</PageHeader>
+	{docs.length === 0 ? (
+		<EmptyState class="empty sd-scope"><p class="h3">No documents yet</p><p class="mute">{admin ? 'Add the handbook or a policy to review it with staff and publish it.' : 'An admin can add one.'}</p></EmptyState>
+	) : (
+		<DataTable class="sd-scope" columns={['Document', 'Who can see it', 'Published', 'Draft', 'Open comments', 'Updated']}>
+			{docs.map((doc) => (
+				<Row href={`/staff/documents/${doc.slug}`}>
+					<td><strong>{doc.title}</strong></td>
+					<td>{visibilityLabel({ kind: 'page', audience: doc.audience })}</td>
+					<td>{doc.published ? `${versionName(doc.published)} · ${formatChicago(doc.published.publishedAt, false)}` : <span class="mute">—</span>}</td>
+					<td>{doc.draft ? <span class="sd-tag">{versionName(doc.draft)} in review</span> : <span class="mute">—</span>}</td>
+					<td data-sort={doc.openComments}>{doc.openComments > 0 ? doc.openComments : <span class="mute">—</span>}</td>
+					<td data-sort={doc.updatedAt}>{formatChicago(doc.updatedAt, false)}</td>
+				</Row>
+			))}
+		</DataTable>
+	)}
+	{sheet && (
+		<Sheet slot="overlay" openUrl="/staff/documents?sheet=new" closeUrl="/staff/documents" dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': 'New document' }}>
+			<form method="post">
+				<SheetHeader closeHref="/staff/documents"><h2 class="h2">New document</h2></SheetHeader>
+				<SheetBody>
+					<section class="sh-sec">
+						{result.error && <p class="alert alert-err" role="alert">{result.error}</p>}
+						<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="new-document" />
+						<Field label="Title" labelFor="doc-title" error={result.fields?.title} input={{ id: 'doc-title', name: 'title', class: 'inp', required: true, maxlength: 160, placeholder: 'Field Trip Policy & Guidelines' }} />
+						<Field label="Description" labelFor="doc-desc" input={{ id: 'doc-desc', name: 'description', class: 'inp', maxlength: 500, placeholder: 'Optional' }} />
+						<fieldset class="field field-reset"><legend class="lbl">Who can see it</legend><div class="chips"><label class="chip"><input type="radio" name="audience" value="families" checked />Families and staff</label><label class="chip"><input type="radio" name="audience" value="staff" />Staff only</label></div><p class="hint">Admins always see everything.</p></fieldset>
+					</section>
+				</SheetBody>
+				<SheetFooter><span class="grow"></span><a class="btn btn-s" href="/staff/documents">Cancel</a><button class="btn btn-p" data-busy="Creating…">Create draft</button></SheetFooter>
+			</form>
+		</Sheet>
+	)}
+</PortalLayout>

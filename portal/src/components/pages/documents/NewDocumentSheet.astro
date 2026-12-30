@@ -1,0 +1,51 @@
+---
+import SheetFooter from '../../ui/SheetFooter.astro';
+import SheetBody from '../../ui/SheetBody.astro';
+import SheetHeader from '../../ui/SheetHeader.astro';
+import Sheet from '../../ui/Sheet.astro';
+import Icon from '../../ui/Icon.astro';
+import DocFields from './DocFields.astro';
+
+import type { DocumentsView } from '../../../lib/pages/documents.ts';
+/**
+ * New document: ?sheet=new picks how (write it here or upload a file); ?sheet=write is the
+ * written-document form (it opens in the editor as a draft). Upload is DocumentSheet.
+ */
+interface Props { view: DocumentsView }
+const { view } = Astro.props;
+const { csrf, error, sheet } = view;
+const back = '/admin/documents';
+---
+{sheet === 'new' && (
+	<Sheet openUrl="/admin/documents?sheet=new" closeUrl={back} dialog={{ class: 'ssheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'New document' }}>
+		<SheetHeader closeHref={back}><h2 class="h2">New document</h2></SheetHeader>
+		<SheetBody>
+			<section class="sh-sec">
+				<ul class="doc-pick" aria-label="How to add it">
+					<li><a class="doc-pick-card" href="/admin/documents?sheet=write" data-pick="write">
+						<span class="doc-pick-ic" aria-hidden="true"><Icon name="edit" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></span>
+						<span class="doc-pick-t"><strong>Write it here</strong><span>Best for handbooks and policies. Edit it, review with staff, publish new versions. Families can read it on any screen and print or save a PDF.</span></span>
+					</a></li>
+					<li><a class="doc-pick-card" href="/admin/documents?sheet=upload" data-pick="upload">
+						<span class="doc-pick-ic" aria-hidden="true"><Icon name="document" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></span>
+						<span class="doc-pick-t"><strong>Upload a file</strong><span>Best for finished files: calendars, supply lists, letters, report cards.</span></span>
+					</a></li>
+				</ul>
+			</section>
+		</SheetBody>
+		<SheetFooter><span class="grow"></span><a class="btn btn-s" href={back}>Cancel</a></SheetFooter>
+	</Sheet>
+)}
+{sheet === 'write' && (
+	<Sheet openUrl="/admin/documents?sheet=write" closeUrl={back} dialog={{ class: 'ssheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Write a document' }}>
+		<form method="post">
+			<SheetHeader closeHref={back}><h2 class="h2">Write it here</h2></SheetHeader>
+			<SheetBody>
+				{error && <div class="alert alert-err" role="alert"><p class="at">{error}</p></div>}
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="new-document" />
+				<DocFields view={view} kind="page" />
+			</SheetBody>
+			<SheetFooter><a class="btn btn-g" href="/admin/documents?sheet=new">Back</a><span class="grow"></span><a class="btn btn-s" href={back}>Cancel</a><button class="btn btn-p" data-busy="Creating…">Create draft</button></SheetFooter>
+		</form>
+	</Sheet>
+)}

@@ -1,0 +1,96 @@
+---
+import PageHeader from '../../components/ui/PageHeader.astro';
+import EmptyState from '../../components/ui/EmptyState.astro';
+import Icon from '../../components/ui/Icon.astro';
+import Sheet from '../../components/ui/Sheet.astro';
+import SheetHeader from '../../components/ui/SheetHeader.astro';
+import SheetBody from '../../components/ui/SheetBody.astro';
+import SheetFooter from '../../components/ui/SheetFooter.astro';
+import PortalLayout from '../../layouts/PortalLayout.astro';
+import { FilterSelect } from '../../components/FilterSelect.tsx';
+import { formatChicago } from '@tca/school';
+import { FAMILY_GROUP, loadReadingList, type ReadingItem } from '../../lib/pages/reading-list.ts';
+
+/**
+ * Documents, one page for everyone who reads them (families, teachers, admins): the household's
+ * own files first ("For your family"), then everything else by category. Written documents open
+ * the reader (/documents/<slug>); files open a preview here (?doc=<id>) with a download.
+ * Who sees what is the shared rule (canSee / inReadingList). Families never see drafts or comments.
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const failed = Astro.url.searchParams.get('error') === '1';
+let page: Awaited<ReturnType<typeof loadReadingList>> | null = null;
+try {
+	page = await loadReadingList(Astro, family);
+} catch {
+	if (!failed) return Astro.redirect('/documents?error=1');
+}
+const { all = [], mine = [], groups = [], categories = [], category = '', q = '', selected, roles = [] } = page ?? {};
+const teacher = roles.includes('staff');
+const link = (changes: Record<string, string>) => {
+	const url = new URL(Astro.url);
+	for (const [key, value] of Object.entries(changes)) value ? url.searchParams.set(key, value) : url.searchParams.delete(key);
+	return url.pathname + url.search;
+};
+const rowHref = (item: ReadingItem) => item.kind === 'page' ? item.href : link({ doc: item.id });
+const fileUrl = (id: string, inline = false) => `/documents/file/${id}${inline ? '?inline=1' : ''}`;
+const sections = [...(mine.length ? [[FAMILY_GROUP, mine] as const] : []), ...groups];
+const closeUrl = link({ doc: '' });
+---
+<PortalLayout title="Documents — TCA Portal" current="/documents" roles={family.roles} name={family.name} email={family.email}>
+	<PageHeader>
+		<h1>Documents</h1>
+		<Fragment slot="actions">{teacher && <a class="btn btn-s btn-sm" href="/staff/documents">Review drafts</a>}</Fragment>
+	</PageHeader>
+	{failed && !page ? (
+		<EmptyState><p class="h3">Documents didn’t load.</p><p class="mute">Check your connection and try again. If it keeps happening, contact the office.</p><a class="btn btn-p btn-sm" href="/documents">Try again</a></EmptyState>
+	) : all.length === 0 ? (
+		<EmptyState><p class="h3">No documents yet</p><p class="mute">The handbook, school policies, calendars and anything shared with your family show here.</p></EmptyState>
+	) : (
+		<>
+			<form class="tools" method="get" data-local-search={!q ? true : undefined}>
+				{category && <input type="hidden" name="category" value={category} />}
+				<label class="srch"><Icon name="search" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /><input class="inp" name="q" value={q} placeholder="Search documents" aria-label="Search documents" /></label>
+				{categories.length > 1 && <div class="filters"><FilterSelect client:idle param="category" label="Category" value={category} options={[{ value: '', label: 'All' }, ...categories.map((name) => ({ value: name, label: name }))]} /></div>}
+			</form>
+			{sections.length === 0 && <EmptyState><p class="h3">No documents match{q ? ` “${q}”` : ''}</p><p class="mute">Try a different word or category.</p><a class="btn btn-s btn-sm" href="/documents">Show all</a></EmptyState>}
+			{sections.map(([name, items]) => (
+				<section class:list={['doc-group', name === FAMILY_GROUP && 'doc-mine']} data-search-group data-group={name}>
+					<div class="doc-group-h"><h2 class="ev-h">{name}</h2><span class="mute">{items.length} {items.length === 1 ? 'document' : 'documents'}</span></div>
+					{name === FAMILY_GROUP && <p class="doc-private mute"><Icon name="lock" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />Only your family sees these.</p>}
+					<ul class="doc-list">{items.map((item) => (
+						<li data-search-row={`${item.title} ${item.category}`} data-kind={item.kind}>
+							<a class="doc-row" href={rowHref(item)}>
+								<span class="doc-ic" aria-hidden="true"><Icon name="document-lines" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /><span>{item.tag.toUpperCase()}</span></span>
+								<span class="doc-t"><strong>{item.title}</strong><span class="mute">{[name === FAMILY_GROUP && item.category, item.meta, item.updatedAt && `Updated ${formatChicago(item.updatedAt, false)}`].filter(Boolean).join(' · ')}</span></span>
+								{item.staffOnly && <span class="badge b-gray">Staff only</span>}
+							</a>
+							{item.kind === 'file' && <a class="doc-dl" href={fileUrl(item.id)} aria-label={`Download ${item.title}`} title="Download"><Icon name="download" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></a>}
+						</li>
+					))}</ul>
+				</section>
+			))}
+			<EmptyState data-search-empty hidden><p class="h3">No documents match your search</p><p class="mute">Try a different word.</p></EmptyState>
+		</>
+	)}
+	{selected?.file && <Sheet slot="overlay" openUrl={link({ doc: selected.id })} closeUrl={closeUrl} dialog={{ class: 'ssheet ssheet-wide', role: 'dialog', 'aria-modal': 'true', 'aria-label': selected.title }}>
+		<SheetHeader closeHref={closeUrl}><h2 class="h2">{selected.title}</h2></SheetHeader>
+		<SheetBody>
+			<section class="sh-sec">
+				<dl class="kv">
+					<div><dt>Category</dt><dd>{selected.category}</dd></div>
+					<div><dt>File</dt><dd>{selected.tag} · {selected.meta}</dd></div>
+					{selected.updatedAt && <div><dt>Updated</dt><dd>{formatChicago(selected.updatedAt, false)}</dd></div>}
+					{selected.mine && <div><dt>Shared with</dt><dd>Only your family</dd></div>}
+				</dl>
+			</section>
+			{selected.file.contentType === 'application/pdf' && <section class="sh-sec doc-preview"><iframe src={`${fileUrl(selected.id, true)}#view=FitH`} title={`Preview of ${selected.title}`} loading="lazy"></iframe></section>}
+		</SheetBody>
+		<SheetFooter>
+			<a class="btn btn-p btn-sm" href={fileUrl(selected.id)}><Icon name="download" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />Download</a>
+			{selected.file.contentType === 'application/pdf' && <a class="btn btn-s btn-sm" href={fileUrl(selected.id, true)} target="_blank" rel="noopener">Open in new tab</a>}
+		</SheetFooter>
+	</Sheet>}
+</PortalLayout>

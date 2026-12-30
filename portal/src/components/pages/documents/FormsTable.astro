@@ -1,0 +1,16 @@
+---
+import DataTable from '../../ui/DataTable.astro';
+import Row from '../../ui/Row.astro';
+import EmptyState from '../../ui/EmptyState.astro';
+import Badge from '../../ui/Badge.astro';
+
+import type { FormsView } from '../../../lib/pages/forms.ts';
+interface Props { view: FormsView }
+const { forms } = Astro.props.view;
+const highlight = Astro.url.searchParams.get('saved') || Astro.url.searchParams.get('drafted');
+---
+{(forms.length === 0 ? <section class="card"><EmptyState><p class="h3">No forms yet</p><a class="btn btn-p btn-sm" href="/admin/forms?sheet=form">New form</a></EmptyState></section> : (
+		<DataTable columns={['Form', 'Audience', 'Due', 'Submitted', 'Status']}>
+			{forms.map((form) => <Row href={`/admin/forms/${form.id}`} data-row={form.id} class:list={[form.id === highlight && 'hl']}><td class="trunc"><strong>{form.title}</strong></td><td>{form.audience === 'grade' ? (form.grade === 'K' ? 'Kindergarten' : `Grade ${form.grade}`) : 'Every family'}</td><td>{form.dueOn || '—'}</td><td>{form.submitted} / {form.total}</td><td>{form.status === 'open' ? <Badge class="badge b-green">Open</Badge> : <Badge class="badge b-gray">Draft</Badge>}</td></Row>)}
+		</DataTable>
+	))}

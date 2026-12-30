@@ -2,7 +2,7 @@
 import { Image } from 'astro:assets';
 import emblemGreen from '../assets/images/emblem-green.svg';
 import assemblyImg from '../assets/images/assembly.webp';
-import { INTERVIEW_URL } from '../lib/links';
+import { INFO_NIGHT_RSVP_URL } from '../lib/links';
 ---
 
 <!-- Mission statement card. Sits directly under the video hero: statement
@@ -29,14 +29,14 @@ import { INTERVIEW_URL } from '../lib/links';
 
 			<div class="flex flex-wrap items-center gap-5">
 				<a
-					href={INTERVIEW_URL}
+					href={INFO_NIGHT_RSVP_URL}
 					target="_blank"
 					rel="noopener noreferrer"
-					data-ph-event="interview_requested_click"
+					data-ph-event="info_night_rsvp_click"
 					data-ph-location="mission-band"
 					class="whitespace-nowrap rounded-pill bg-gold px-6 py-3 font-mono text-[11px] font-medium uppercase tracking-eyebrow text-ink transition hover:bg-gold-hover"
 				>
-					Request an Interview
+					RSVP for Information Night
 				</a>
 				<a
 					href="/contact"

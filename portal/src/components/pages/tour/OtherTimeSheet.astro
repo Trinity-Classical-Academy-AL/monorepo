@@ -1,0 +1,22 @@
+---
+import SheetFooter from '../../ui/SheetFooter.astro';
+import SheetBody from '../../ui/SheetBody.astro';
+import SheetHeader from '../../ui/SheetHeader.astro';
+import Sheet from '../../ui/Sheet.astro';
+import Field from '../../ui/Field.astro';
+
+import type { TourView } from '../../../lib/pages/tour.ts';
+interface Props { view: TourView }
+const { csrf, error, showOther, view, openSlots } = Astro.props.view;
+---
+{showOther && <div><Sheet overlay={{ "class": "ov ov-side", "data-time-sheet": true, "hidden": false }} dialog={{ "class": "ssheet", "role": "dialog", "aria-modal": "true", "aria-label": "Request a different time" }} openUrl={"/tour?other=1"} closeUrl={"/tour"}><SheetHeader closeHref="/tour"><h2 class="h2">Request a different time</h2></SheetHeader><form class="form" method="post" data-enhance data-optimistic="close-sheet">
+							<SheetBody>{error && <div class="alert alert-err" role="alert"><p class="at">{error}</p></div>}<input type="hidden" name="csrf" value={csrf} />
+							<input type="hidden" name="action" value="other" />
+														{openSlots.length > 0 && <p class="small mute">Or <a href="/tour">pick an open time</a> instead.</p>}
+							<Field><span class="lbl">Days that work</span><div class="chips">{['Mon','Tue','Wed','Thu','Fri'].map((day) => <label class="chip"><input type="checkbox" name="days" value={day} />{day}</label>)}</div></Field>
+							<Field><span class="lbl">Time of day</span><div class="chips">{['Morning','Midday','Afternoon'].map((part) => <label class="chip"><input type="checkbox" name="dayParts" value={part} />{part}</label>)}</div></Field>
+							<Field label="Earliest date (optional)" labelFor={"earliest"} input={{ "id": "earliest", "name": "earliest", "class": "inp", "placeholder": "MM/DD/YYYY" }}></Field>
+							<Field label="Anything we should know? (optional)" labelFor={"note-other"}><textarea id="note-other" name="note" class="inp" rows="2"></textarea></Field>
+							<Field label="How many people are coming?" labelFor={"people-other"} hint="Count everyone, children included."><input id="people-other" name="people" class="inp" type="number" inputmode="numeric" min="1" step="1" required value="1" /></Field>
+							</SheetBody><SheetFooter><a class="btn btn-s" href="/tour">Cancel</a><button class="btn btn-p" data-busy="Sending…">Send request</button></SheetFooter>
+						</form></Sheet></div>}

@@ -1,0 +1,30 @@
+---
+import DocReader from '../../components/pages/docs/DocReader.astro';
+import { docPreviousYears, publishedDoc } from '@tca/school';
+import { canSee, isPublic } from '@tca/school/document-access';
+import { AREA_COOKIE, navSections, resolveArea } from '../../lib/nav.ts';
+import { signInRedirect } from '../../lib/security.ts';
+
+/**
+ * A published document as readers see it (DocReader): always the current published version.
+ * Who may read it is the shared rule (canSee): Public for anyone, Families and staff for guardians,
+ * staff and students; Staff only for staff; admins everything. Signed out, a Public document reads
+ * in a plain public page; anything else goes to sign-in without saying whether it exists. Earlier
+ * published versions are listed under "Previous years" (/documents/<slug>/v/<number>), read by the
+ * same people. Never drafts, never comments.
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+const found = await publishedDoc(String(Astro.params.slug ?? ''));
+if (!family) {
+	if (!found || !isPublic(found.doc)) return Astro.redirect(signInRedirect(Astro.url));
+}
+const roles = (family ? Astro.locals.roles ?? family.roles : []) as string[];
+const staff = roles.includes('staff') || roles.includes('admin');
+if (!found || !canSee({ kind: 'page', audience: found.doc.audience }, family ? { id: family.id, roles } : null)) return new Response(null, { status: 404 });
+const { doc, version } = found;
+const previous = await docPreviousYears(doc.id);
+// Back to Documents in the area they're reading from: Admin's list in Admin, the reading list elsewhere.
+const back = family && resolveArea(navSections({ roles }), '/documents', Astro.cookies.get(AREA_COOKIE)?.value) === 'admin' ? '/admin/documents' : '/documents';
+---
+<DocReader doc={doc} version={version} family={family} staff={staff} back={back} previous={previous} />

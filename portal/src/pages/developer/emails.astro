@@ -1,0 +1,182 @@
+---
+import EmailsHeader from '../../components/pages/developer/EmailsHeader.astro';
+import Icon from '../../components/ui/Icon.astro';
+import Toast from '../../components/ui/Toast.astro';
+import { FilterSelect } from '../../components/FilterSelect.tsx';
+import PortalLayout from '../../layouts/PortalLayout.astro';
+import { runActions, toastFrom } from '../../lib/actions.ts';
+import { csrfToken } from '../../lib/security.ts';
+import { EMAILS, EMAIL_STAGES, emailEnabled, emailOverrides, emailSwitches, portalOrigin, renderEmail, resetEmailOverride, saveEmailOverride, sendTemplate, setEmailEnabled, templateVolume } from '@tca/school';
+
+/**
+ * Developer → Emails → Templates: every email the portal sends, grouped by where it
+ * falls in a family's life with the school. Pick one to see it as it lands in an inbox,
+ * with sample values, and edit its copy (subject and body). Edits apply to the real
+ * sends; Reset goes back to the default copy. Each email can be turned off (it's then
+ * skipped and logged). What was actually sent lives in Audit log (/developer/emails/log).
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
+const me = Astro.locals.sessionEmail || family.email;
+const key = Astro.url.searchParams.get('email') && EMAILS.some((item) => item.key === Astro.url.searchParams.get('email')) ? Astro.url.searchParams.get('email')! : EMAILS[0].key;
+const here = `/developer/emails?email=${encodeURIComponent(key)}`;
+const samples = (k: string) => Object.fromEntries((EMAILS.find((item) => item.key === k)?.vars ?? []).map((item) => [item.name, item.sample]));
+if (Astro.url.searchParams.get('view') === 'sent') return Astro.redirect(`/developer/emails/log${Astro.url.searchParams.get('email') ? `?template=${encodeURIComponent(key)}` : ''}`);
+const result = await runActions(Astro, {
+	save: async (form) => {
+		const outcome = await saveEmailOverride(key, { subject: String(form.get('subject') ?? ''), body: String(form.get('body') ?? '') }, me);
+		return outcome.ok ? { redirect: `${here}&saved=1` } : { error: outcome.error };
+	},
+	reset: async () => { await resetEmailOverride(key); return { redirect: `${here}&reset=1` }; },
+	switch: async (form) => { await setEmailEnabled(key, form.get('on') === 'yes'); return { redirect: `${here}&switched=${form.get('on') === 'yes' ? 'on' : 'off'}` }; },
+	test: async () => {
+		const sent = await sendTemplate(key, me, samples(key), undefined, { test: true });
+		return { redirect: `${here}&tested=${sent.delivered ? 'sent' : 'not-sent'}` };
+	},
+});
+if ('redirect' in result) return Astro.redirect(result.redirect, result.status);
+const [overrides, switches] = await Promise.all([emailOverrides(), emailSwitches()]);
+const enabled = Object.fromEntries(await Promise.all(EMAILS.map(async (item) => [item.key, await emailEnabled(item.key, switches)] as const)));
+const email = EMAILS.find((item) => item.key === key)!;
+const edit = overrides[key];
+const subject = edit?.subject ?? email.subject;
+const body = edit?.body ?? email.body;
+const rendered = await renderEmail(key, samples(key), overrides);
+// Images in the preview load from this site (the live site may not have new assets yet).
+const previewHtml = rendered.html.replaceAll(`${portalOrigin()}/assets/`, `${Astro.url.origin}/assets/`);
+const view = Astro.url.searchParams.get('view') === 'edit' ? 'edit' : 'inbox';
+const volume = (await templateVolume(30))[key] ?? { count: 0, sent: 0 };
+const logHref = `/developer/emails/log?template=${encodeURIComponent(key)}&range=30`;
+const toast = toastFrom(Astro.url, {
+	saved: 'Copy saved. Real emails use it now.', reset: 'Back to the default copy.',
+	switched: (value) => value === 'on' ? 'Turned on. It sends when its trigger happens.' : 'Turned off. It’s skipped (and logged) until you turn it back on.',
+	tested: (value) => value === 'sent' ? `Test sent to ${me}. It’s in Audit log as a test send.` : `Not sent from here (no email service in this environment). The preview is exactly what would go out.`,
+});
+const linkify = (text: string) => text.split(/(https?:\/\/\S+)/g).map((part) => /^https?:\/\//.test(part) ? { link: part } : { text: part });
+const fromName = 'Trinity Classical Academy';
+---
+<PortalLayout title="Email templates — Developer — TCA Portal" current="/developer/emails" roles={family.roles} name={family.name} email={family.email}>
+	<EmailsHeader view="templates" />
+	{toast && <Toast>{toast}</Toast>}
+	{result.error && <p class="alert alert-err" role="alert">{result.error}</p>}
+	<div class="et">
+		<nav class="et-list" aria-label="Email templates">
+			<label class="srch et-find"><Icon name="search" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /><input class="inp" type="search" placeholder={`Find one of ${EMAILS.length} emails`} aria-label="Find an email" data-et-find autocomplete="off" /></label>
+			<div class="et-groups">
+				{EMAIL_STAGES.map((stage) => {
+					const items = EMAILS.filter((item) => item.stage === stage.value);
+					return items.length > 0 && <section data-et-group>
+						<h2 class="et-stage">{stage.label}</h2>
+						<ul>{items.map((item) => <li data-et-item={`${item.name} ${item.trigger} ${item.key}`.toLowerCase()}><a class:list={['et-item', item.key === key && 'on']} aria-current={item.key === key ? 'page' : undefined} href={`/developer/emails?email=${encodeURIComponent(item.key)}${view === 'edit' ? '&view=edit' : ''}`} title={item.trigger}>
+							<span class="et-name">{item.name}</span>
+							{overrides[item.key] && <span class="et-flag" title="Copy edited">Edited</span>}
+							{!enabled[item.key] && <span class="et-flag et-off" title="Turned off">Off</span>}
+						</a></li>)}</ul>
+					</section>;
+				})}
+				<p class="mute small et-none" data-et-none hidden>No email matches.</p>
+			</div>
+		</nav>
+		<section class="et-main" aria-label={email.name}>
+			<div class="et-pick"><FilterSelect client:idle param="email" label="Email" value={key} options={EMAILS.map((item) => ({ value: item.key, label: item.name }))} /></div>
+			<header class="et-head">
+				<div class="et-title">
+					<h2 class="h2">{email.name}</h2>
+					{!enabled[key] && <span class="badge b-gray">Off</span>}
+					{edit && <span class="badge b-gold">Edited</span>}
+				</div>
+				<div class="et-acts">
+					<form method="post" data-enhance data-confirm={enabled[key] ? `Turn off “${email.name}”? It won’t be sent until you turn it back on.` : `Turn on “${email.name}”? It will be sent to ${email.audience.toLowerCase()} whenever: ${email.trigger.toLowerCase()}.`} data-confirm-yes={enabled[key] ? 'Turn off' : 'Turn on'}><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="switch" /><input type="hidden" name="on" value={enabled[key] ? 'no' : 'yes'} /><button class="et-switch" role="switch" aria-checked={enabled[key] ? 'true' : 'false'} aria-label={enabled[key] ? 'Turn off' : 'Turn on'} title={enabled[key] ? 'On: sends when its trigger happens. Click to turn off.' : 'Off: skipped and logged. Click to turn on.'}><span class="et-track" aria-hidden="true"><span class="et-thumb" /></span><span>{enabled[key] ? 'On' : 'Off'}</span></button></form>
+					<form method="post" data-enhance><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="test" /><button class="btn btn-s btn-sm" data-busy="Sending…">Send me a test</button></form>
+				</div>
+			</header>
+			<dl class="kv et-meta">
+				<div><dt>Sent when</dt><dd class="kv-wrap">{email.trigger}</dd></div>
+				<div><dt>To</dt><dd class="kv-wrap">{email.audience}</dd></div>
+				<div><dt>Last 30 days</dt><dd class="kv-flow"><span>{volume.sent} sent{volume.count > volume.sent && <span class="mute"> · {volume.count - volume.sent} not sent</span>}</span><a href={logHref}>View in audit log</a></dd></div>
+				<div><dt>Key</dt><dd><code class="et-key">{key}</code></dd></div>
+			</dl>
+			<nav class="segs et-tabs" aria-label="View">
+				<a class:list={['seg', view === 'inbox' && 'on']} href={here} aria-current={view === 'inbox' ? 'page' : undefined}>Preview</a>
+				<a class:list={['seg', view === 'edit' && 'on']} href={`${here}&view=edit`} aria-current={view === 'edit' ? 'page' : undefined}>Edit copy</a>
+			</nav>
+			{view === 'inbox' ? (
+				<div class="mail">
+					<article class="mail-open">
+						<h3 class="mail-subject">{rendered.subject}</h3>
+						<div class="mail-meta">
+							<span class="mail-av" aria-hidden="true"><img src="/assets/img/emblem-green.svg" alt="" /></span>
+							<span class="mail-who"><span><strong>{fromName}</strong> <span class="mute">&lt;noreply@trinityclassical.academy&gt;</span></span><span class="mute">to {email.audience.toLowerCase()}</span></span>
+						</div>
+						<iframe class="mail-frame" title="Email as sent" sandbox="allow-same-origin" srcdoc={previewHtml} data-fit />
+						<details class="mail-text"><summary class="mute small">Plain-text version</summary><div class="mail-body">{rendered.text.split('\n').map((line) => <p>{line ? linkify(line).map((part) => 'link' in part ? <a href={part.link} onclick="return false">{part.link}</a> : part.text) : '\u00a0'}</p>)}</div></details>
+					</article>
+					<p class="mute small et-foot">Sample values. {edit ? `Copy edited by ${edit.updatedBy} on ${new Date(edit.updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Chicago' })}.` : 'Default copy.'}</p>
+				</div>
+			) : (
+				<form class="dc-edit" method="post" data-enhance data-samples={JSON.stringify(samples(key))}>
+					<input type="hidden" name="csrf" value={csrf} />
+					{email.authored && <p class="dc-note">Staff write this one’s subject and body each time; only the wrapper around it is editable here.</p>}
+					<label class="field"><span class="lbl">Subject</span><input class="inp" name="subject" value={subject} required data-dc-subject /></label>
+					<label class="field"><span class="lbl">Body</span><textarea class="inp dc-body" name="body" rows="12" required data-dc-body>{body}</textarea></label>
+					{email.vars.length > 0 && <div class="dc-vars"><span class="lbl">Placeholders</span><div>{email.vars.map((item) => <button type="button" class="chip dc-var" data-insert={`{{${item.name}}}`} title={`${item.hint} · e.g. ${item.sample}`}>{`{{${item.name}}}`}</button>)}</div><span class="mute small">Click to insert. An empty placeholder drops out, along with its blank line.</span></div>}
+					<div class="dc-live"><span class="lbl">Live preview</span><div class="mail-open mail-mini"><h3 class="mail-subject" data-dc-prev-subject>{rendered.subject}</h3><div class="mail-body" data-dc-prev-body>{rendered.text.split('\n').map((line) => <p>{line || ' '}</p>)}</div></div></div>
+					<div class="dc-actions">
+						{edit && <button class="btn btn-g btn-sm" form="dc-reset" formnovalidate>Reset to default</button>}
+						<span class="grow" />
+						<a class="btn btn-s btn-sm" href={here}>Cancel</a>
+						<button class="btn btn-p btn-sm" name="action" value="save" data-busy="Saving…">Save copy</button>
+					</div>
+				</form>
+				<form id="dc-reset" method="post" data-enhance hidden><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="reset" /></form>
+			)}
+		</section>
+	</div>
+</PortalLayout>
+
+<script>
+	// Size the email preview to its content (the frame runs no scripts; we only measure it).
+	const fit = (frame: HTMLIFrameElement) => { try { const doc = frame.contentDocument!; frame.style.height = '0px'; frame.style.height = `${Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight) + 4}px`; doc.querySelectorAll('img').forEach((img) => img.addEventListener('load', () => fit(frame), { once: true })); } catch {} };
+	document.addEventListener('load', (event) => { const frame = event.target as HTMLIFrameElement; if (frame.matches?.('iframe.mail-frame')) fit(frame); }, true);
+	const fitAll = () => document.querySelectorAll<HTMLIFrameElement>('iframe.mail-frame').forEach((frame) => { if (frame.contentDocument?.readyState === 'complete') fit(frame); else frame.addEventListener('load', () => fit(frame), { once: true }); });
+	fitAll();
+	document.addEventListener('astro:page-load', fitAll);
+
+	// Find an email in the list as you type (name, trigger or key).
+	document.addEventListener('input', (event) => {
+		const input = (event.target as Element).closest?.<HTMLInputElement>('[data-et-find]');
+		if (!input) return;
+		const list = input.closest('.et-list')!;
+		const query = input.value.trim().toLowerCase();
+		list.querySelectorAll<HTMLElement>('[data-et-item]').forEach((item) => { item.hidden = !!query && !item.dataset.etItem!.includes(query); });
+		list.querySelectorAll<HTMLElement>('[data-et-group]').forEach((group) => { group.hidden = !group.querySelector('[data-et-item]:not([hidden])'); });
+		list.querySelector<HTMLElement>('[data-et-none]')!.hidden = !!list.querySelector('[data-et-item]:not([hidden])');
+	});
+
+	// Edit copy: placeholder chips insert at the cursor; the preview updates as you type.
+	const fill = (template: string, samples: Record<string, string>) => template.replace(/\{\{\s*([a-z]+)\s*\}\}/gi, (match, name) => name in samples ? samples[name] : match).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+	let last: HTMLInputElement | HTMLTextAreaElement | null = null;
+	const update = (form: HTMLFormElement) => {
+		const samples = JSON.parse(form.dataset.samples || '{}');
+		const subject = form.querySelector<HTMLInputElement>('[data-dc-subject]')!.value;
+		const body = form.querySelector<HTMLTextAreaElement>('[data-dc-body]')!.value;
+		form.querySelector('[data-dc-prev-subject]')!.textContent = fill(subject, samples).replace(/\s+/g, ' ');
+		const target = form.querySelector('[data-dc-prev-body]')!;
+		target.replaceChildren(...fill(body, samples).split('\n').map((line) => { const p = document.createElement('p'); p.textContent = line || ' '; return p; }));
+	};
+	document.addEventListener('focusin', (event) => { const field = (event.target as Element).closest?.<HTMLInputElement | HTMLTextAreaElement>('[data-dc-subject], [data-dc-body]'); if (field) last = field; });
+	document.addEventListener('input', (event) => { const form = (event.target as Element).closest?.<HTMLFormElement>('.dc-edit'); if (form) update(form); });
+	document.addEventListener('click', (event) => {
+		const chip = (event.target as Element).closest?.<HTMLButtonElement>('[data-insert]');
+		if (!chip) return;
+		const form = chip.closest<HTMLFormElement>('.dc-edit')!;
+		const field = last && form.contains(last) ? last : form.querySelector<HTMLTextAreaElement>('[data-dc-body]')!;
+		const at = field.selectionStart ?? field.value.length, end = field.selectionEnd ?? at;
+		field.value = field.value.slice(0, at) + chip.dataset.insert + field.value.slice(end);
+		field.focus();
+		field.selectionStart = field.selectionEnd = at + chip.dataset.insert!.length;
+		update(form);
+	});
+</script>

@@ -1,29 +1,50 @@
 ---
+import PageHeader from '../../components/ui/PageHeader.astro';
+import Icon from '../../components/ui/Icon.astro';
 import PortalLayout from '../../layouts/PortalLayout.astro';
-import { dashboardCounts, formatChicago, getBannerDocument, getFamily, recentActivity } from '@tca/school';
-import { isBannerActive, emptyBanner, type Banner } from '../../../../src/lib/admissions/banner.ts';
+import { loadOverview } from '../../lib/pages/overview.ts';
 
 export const prerender = false;
-const family = await getFamily(Astro.locals.familyId);
+const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
-const counts = await dashboardCounts();
-const activity = await recentActivity(8);
-const stored = await getBannerDocument();
-const banner = (stored?.current as Banner | undefined) ?? emptyBanner();
-const today = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date());
+const { today, current, next, needs, enrollment, pipeline, week, classroom } = await loadOverview();
+const clock = (time: string) => time ? new Date(`2000-01-01T${time}:00Z`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).replace(':00', '').toLowerCase() : '';
+const dayLabel = (day: string) => day === today ? 'Today' : new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`));
+const people = (item: (typeof week)[number]) => item.signup === 'booking' ? `${item.taken}/${item.capacity} booked` : item.signup === 'rsvp' ? `${item.taken} coming` : '';
 ---
 <PortalLayout title="Overview — TCA Portal" current="/admin" roles={family.roles} name={family.name} email={family.email}>
-	<header class="phead"><h1 class="h1">Overview</h1><p class="lead">{today}</p></header>
-	<div class="stats">
-		<a class="stat" href="/admin/prospects"><span class="k">Families</span><span class="v">{counts.families}</span><span class="s">Accounts on the portal</span></a>
-		<a class="stat" href="/admin/tours"><span class="k">Tour requests</span><span class="v">{counts.newRequests} new</span><span class="s">From the website and portal</span></a>
-		<a class="stat" href="/admin/tours"><span class="k">Bookings</span><span class="v">{counts.bookings}</span><span class="s">Active tour bookings</span></a>
-		<a class="stat" href="/admin/website"><span class="k">Banner</span><span class="v">{isBannerActive(banner) ? 'Live' : 'Off'}</span><span class="s">{banner.text || 'No banner text'}</span></a>
+	<PageHeader><h1>Overview</h1></PageHeader>
+	<div class="dash">
+		<div class="dash-stats">
+			<a class="dash-stat" href="/admin/families"><span class="k">Enrolled now</span><strong>{enrollment.now}</strong><span class="mute">students, {current}</span></a>
+			<a class="dash-stat" href="/admin/reenrollment"><span class="k">Next year</span><strong>{enrollment.nextConfirmed + enrollment.nextWaiting}</strong><span class="mute">{enrollment.nextConfirmed + enrollment.nextWaiting ? `${enrollment.nextConfirmed} confirmed · ${enrollment.nextWaiting} waiting` : 'Re-enrollment not started'}</span></a>
+			<a class="dash-stat" href="/admin/applications"><span class="k">Applying</span><strong>{pipeline}</strong><span class="mute">in progress for {next}</span></a>
+			<a class="dash-stat" href="/staff/attendance"><span class="k">Out today</span><strong>{classroom.schoolDay ? classroom.absent : '—'}</strong><span class="mute">{classroom.schoolDay ? `absent · ${classroom.tardy} tardy` : 'No school today'}</span></a>
+		</div>
+		<div class="dash-cols">
+			<section class="card dash-card">
+				<h2 class="dash-h">Needs a reply</h2>
+				{needs.length === 0 ? (
+					<p class="dash-done"><Icon name="check" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />All caught up.</p>
+				) : (
+					<ul class="dash-list">{needs.map((item) => (
+						<li><a href={item.href}><span class="dash-n">{item.count}</span><span class="grow">{item.text}</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg></a></li>
+					))}</ul>
+				)}
+			</section>
+			<section class="card dash-card">
+				<div class="dash-hr"><h2 class="dash-h">This week</h2><a class="small" href="/admin/calendar">Calendar</a></div>
+				{week.length === 0 ? <p class="mute dash-empty">Nothing on the calendar this week.</p> : (
+					<ul class="dash-list dash-week">{week.slice(0, 6).map((item) => (
+						<li><a href={`/admin/calendar?item=${encodeURIComponent(item.key)}&m=${item.date.slice(0, 7)}`}>
+							<span class="dash-when"><span>{dayLabel(item.date)}</span><span class="mute">{item.allDay ? 'All day' : clock(item.start)}</span></span>
+							<span class="grow dash-what">{item.title}</span>
+							{people(item) && <span class="mute small">{people(item)}</span>}
+						</a></li>
+					))}</ul>
+				)}
+				{week.length > 6 && <p class="small dash-more"><a href="/admin/calendar">{week.length - 6} more this week</a></p>}
+			</section>
+		</div>
 	</div>
-	<section class="card" style="margin-top:16px">
-		<h2 class="h2">Recent activity</h2>
-		{activity.length === 0 ? <p class="soft">Nothing has been recorded yet.</p> : activity.map((item) => (
-			<p class="r"><span>{item.summary}</span><span class="mute">{formatChicago(item.createdAt)}</span></p>
-		))}
-	</section>
 </PortalLayout>

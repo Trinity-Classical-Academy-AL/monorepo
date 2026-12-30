@@ -9,7 +9,7 @@ the pipeline.
 
 Pulled from the existing site's `About Us` and `Admissions` dropdowns:
 
-- **Tuition & Fee Policy** — Issuu flipbook of a PDF
+- **Tuition & Fee Policy** — board-approved PDF hosted on this site
 - **Uniform Policy** — Issuu flipbook of a PDF
 - **FAQ** — expandable Q&A from the existing site
 - **Calendar** — school calendar (Google Calendar embed or static)
@@ -22,7 +22,7 @@ Two options:
 
 ```
 /resources                (index page, links to each sub-page)
-/resources/tuition        (Issuu embed)
+/resources/tuition        (self-hosted 2027-2028 PDF)
 /resources/uniform        (Issuu embed)
 /resources/faq            (native expandable Q&A)
 /resources/calendar       (calendar embed)
@@ -68,17 +68,18 @@ Placed inside an `<iframe>` it renders a full flipbook reader.
 - Page load hit — Issuu's player is not lightweight
 - Doesn't work offline / is harder to archive
 
-### Alternative: native PDF embed
+### Native PDF pages
 
-We could host the PDFs ourselves in `public/docs/` and embed them
-using the browser's native PDF viewer (`<iframe src="/docs/tuition.pdf">`
-or a link). Downsides: no "flipbook" feel, PDF viewer UI varies by
-browser. Upside: fully self-hosted, no third party.
+`/resources/tuition` hosts the board-approved 2027-2028 policy at
+`/TCA-Tuition-and-Fee-Policy-2027-2028.pdf`. The page shows the policy
+pages as images inside the same framed viewer, with fullscreen and
+download actions. Images are used because many phone browsers do not
+render a PDF inside an iframe. Last year's 2026-2027 Issuu document
+stays available as a small secondary link.
 
-**Recommendation**: Keep Issuu for the flipbook experience on
-`/resources/tuition` and `/resources/uniform`. The design around the
-embed (hero, header, intro paragraph, "download PDF" button) is ours.
-Also host a direct download PDF link so families can save a copy.
+**Recommendation**: Keep Issuu for the uniform policy flipbook.
+Tuition is self-hosted so the public site does not depend on a new
+Issuu upload.
 
 ## Resources index page structure
 
@@ -108,23 +109,34 @@ GRID OF RESOURCE CARDS
 
 ## Sub-page structures
 
-### `/resources/tuition` and `/resources/uniform`
+### `/resources/tuition`
 
 ```
 HERO
-  Eyebrow:  RESOURCES · TUITION & FEE POLICY
-  Headline: "Tuition & Fee Policy" or editorial treatment
-  Lead:     Short paragraph about what the document covers + last
-            updated date.
-  Actions:  [Download PDF] [Back to Resources]
+  Eyebrow:  POLICY DOCUMENT
+  Headline: "Tuition & fee policy."
+  Lead:     2027-2028 overview of tuition, fees, and payment schedules.
+
+KEY DATES
+  First payment May 1; $200 pay-in-full discount; full, biannual,
+  or monthly options.
+
+POLICY VIEWER
+  Framed, scrollable page images of the 2027-2028 PDF
+  Actions: [View Fullscreen] [Download PDF]
+  Secondary link: 2026-2027 (previous Issuu document)
+```
+
+### `/resources/uniform`
+
+```
+HERO
+  Eyebrow:  POLICY DOCUMENT
+  Headline: "Uniform policy."
+  Lead:     Short paragraph about the uniform requirements.
 
 ISSUU EMBED
   Full-width iframe with the flipbook viewer
-  Aspect ratio: 4:3 or 16:10 depending on document
-
-BELOW THE EMBED
-  Optional: short summary or "key points" list in our design system
-  so visitors who don't want to read the PDF still get the gist.
 ```
 
 ### `/resources/faq`
@@ -164,7 +176,7 @@ already know how to read a Google Calendar.
 
 ## Blockers
 
-- Issuu document URLs (or the raw PDFs if we want to self-host)
+- Uniform Policy Issuu document URL (tuition is already self-hosted)
 - Existing site FAQ content — need to pull it to
   `src/data/faq.ts`
 - Calendar decision (Google Calendar ID if we embed)
@@ -173,10 +185,11 @@ already know how to read a Google Calendar.
 ## Implementation checklist
 
 - [ ] Decide: sub-pages (A) vs combined (B) — recommend A
-- [ ] Owner provides Issuu document URLs for Tuition, Uniform
+- [x] Tuition 2027-2028 PDF is hosted on the site
+- [ ] Owner provides Issuu document URL for Uniform
 - [ ] Owner provides FAQ content (or confirm to pull from existing site)
 - [ ] Build `src/pages/resources/index.astro`
-- [ ] Build `src/pages/resources/tuition.astro` with Issuu embed
+- [x] Build `src/pages/resources/tuition.astro` with the self-hosted 2027-2028 PDF
 - [ ] Build `src/pages/resources/uniform.astro` with Issuu embed
 - [ ] Build `src/pages/resources/faq.astro` with native accordion
 - [ ] (Later) Build `src/pages/resources/calendar.astro`

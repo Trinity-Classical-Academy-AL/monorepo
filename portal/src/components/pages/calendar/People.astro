@@ -1,0 +1,30 @@
+---
+import type { CalendarItem, CalendarPerson } from '@tca/school';
+
+/**
+ * Who's coming (RSVPs) or booked (tours, interviews), with the family's note.
+ * With csrf, staff can cancel a booking (no email; they write to the family).
+ */
+interface Props { item: CalendarItem; people: CalendarPerson[]; limit?: number; moreHref?: string; csrf?: string }
+const { item, people, limit, moreHref, csrf } = Astro.props;
+const active = people.filter((person) => person.status !== 'cancelled');
+const heads = active.reduce((sum, person) => sum + person.headCount, 0);
+const shown = limit ? people.slice(0, limit) : people;
+const statusLabel = { new: 'Requested', contacted: 'Contacted', confirmed: 'Confirmed', cancelled: 'Cancelled', proposed: 'Proposed', coming: '' } as Record<string, string>;
+const tone = { new: 'b-gold', contacted: 'b-gray', confirmed: 'b-green', cancelled: 'b-gray', proposed: 'b-gold' } as Record<string, string>;
+const word = item.source === 'tour' ? 'booked' : 'coming';
+const total = item.source === 'tour' && item.capacityUnit === 'families' ? `${active.length} ${active.length === 1 ? 'family' : 'families'}` : `${heads} ${heads === 1 ? 'person' : 'people'}`;
+---
+<section class="ppl">
+	<h3 class="ppl-h"><span>{item.source === 'tour' ? 'Bookings' : 'RSVPs'}</span><span class="mute">{total} {word}{item.capacity ? ` of ${item.capacity}` : ''}</span></h3>
+	{people.length === 0 ? <p class="mute ppl-empty">{item.source === 'tour' ? 'No bookings yet.' : 'No RSVPs yet.'}</p> : (
+		<ul class="ppl-list">{shown.map((person) => (
+			<li class:list={[person.status === 'cancelled' && 'off']}>
+				<span class="ppl-t"><strong>{person.name}</strong><span class="mute">{[person.headCount > 1 ? `${person.headCount} people` : '', person.detail, person.email].filter(Boolean).join(' · ')}</span>{person.note && <span class="ppl-note">“{person.note}”</span>}</span>
+				{statusLabel[person.status] && <span class:list={['badge', tone[person.status]]}>{statusLabel[person.status]}</span>}
+				{csrf && person.id && person.status !== 'cancelled' && <form method="post" data-enhance><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="cancel-booking" /><input type="hidden" name="hold" value={person.id} /><input type="hidden" name="date" value={item.date} /><input type="hidden" name="item" value={item.key} /><button class="btn btn-g btn-sm" data-confirm={`Cancel ${person.name}’s booking? No email is sent. Let them know yourself.`} data-confirm-yes="Cancel booking" data-confirm-danger>Cancel</button></form>}
+			</li>
+		))}</ul>
+	)}
+	{moreHref && limit && people.length > limit && <a class="ppl-more" href={moreHref}>See all {people.length}</a>}
+</section>

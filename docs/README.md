@@ -22,6 +22,8 @@ what to retire. These docs keep a running record of those decisions.
 | `roadmap.md`              | The master prioritized task list. Start here when deciding what to work on next. |
 | `existing-site.md`        | Findings from auditing trinityclassical.academy — nav structure, content, embedded services, what's worth keeping. |
 | `navigation.md`           | Current nav on the new site + proposed structure for when more pages ship. |
+| `classes.md`              | Classes: groupings, the Planning → Official year lifecycle, placement and its migration. |
+| `feedback-pipeline.md`    | The portal's feedback button, the queue, and the triage and permission rules for the agent that works through it. |
 | `pages/`                  | One markdown file per page we plan to build. Each file contains sections, content notes, open questions, references to the existing site, and a checklist. |
 
 ## Conventions

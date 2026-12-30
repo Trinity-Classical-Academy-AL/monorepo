@@ -8,14 +8,16 @@
   },
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "build": "node scripts/bundle-functions.mjs && astro build",
     "preview": "astro preview",
     "generate:og": "node scripts/generate-og.mjs",
-    "astro": "astro"
+    "astro": "astro",
+    "dev:local": "node scripts/dev/local.mjs",
+    "dev:seed": "node scripts/dev/local.mjs --seed",
+    "test:dev:build": "node tests/dev-build.mjs"
   },
   "workspaces": [
     "packages/*",
-    "admin",
     "portal"
   ],
   "dependencies": {
@@ -32,6 +34,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@netlify/functions": "^5.3.0",
+    "linkedom": "^0.18.15",
     "sharp": "^0.34.5",
     "typescript": "^5.9.3"
   }

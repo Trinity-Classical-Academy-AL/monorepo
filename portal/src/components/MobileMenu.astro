@@ -1,0 +1,28 @@
+---
+import Icon from './ui/Icon.astro';
+interface Props { initials: string; name: string; email: string; csrf: string; showAdmin: boolean }
+const { initials, name, email, csrf, showAdmin } = Astro.props;
+---
+<header class="mtop portal-mobile">
+  <button type="button" class="menu" aria-label="Open menu" aria-expanded="false" aria-controls="mmenu" data-mobile-toggle>
+    <Icon name="menu" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
+  </button>
+  <img src="/assets/img/emblem-green.svg" alt="" />
+  <span class="mtop-t">TCA Portal</span>
+  <button type="button" class="av" aria-label="Account menu" aria-haspopup="menu" aria-expanded="false" aria-controls="mobile-account" data-mobile-account-toggle>{initials}</button>
+</header>
+<div class="portal-mobile mobile-navigation"><slot /></div>
+<div id="mobile-account" hidden class="ov ov-sheet portal-mobile mobile-account" data-mobile-account>
+  <div class="acct-pop sheet-pop" role="menu" aria-label="Account" tabindex="-1">
+    <span class="sheet-grab" aria-hidden="true"></span>
+    <div class="ap-h"><span class="av">{initials}</span><div class="ap-who"><p class="ap-n">{name}</p><p class="ap-e">{email}</p></div>{showAdmin && <span class="badge b-green">Admin</span>}</div>
+    <div class="ap-l">
+      {!Astro.locals.access?.studentId && <a role="menuitem" href="/account" data-astro-prefetch="tap"><Icon name="settings" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />Settings</a>}
+      <a role="menuitem" href="https://trinityclassical.academy" target="_blank" rel="noopener"><Icon name="external" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />School website</a>
+    </div>
+    {Astro.locals.devMenu && <div class="ap-l" set:html={Astro.locals.devMenu} />}
+    <div class="ap-l ap-out">
+      <form method="post" action="/sign-out"><input type="hidden" name="csrf" value={csrf} /><button role="menuitem" type="submit"><Icon name="sign-out" aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />Sign out</button></form>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,112 @@
+---
+import SheetFooter from '../../ui/SheetFooter.astro';
+import SheetBody from '../../ui/SheetBody.astro';
+import SheetHeader from '../../ui/SheetHeader.astro';
+import Sheet from '../../ui/Sheet.astro';
+import Icon from '../../ui/Icon.astro';
+
+import type { FormsView } from '../../../lib/pages/forms.ts';
+import { FORM_PURPOSES } from '@tca/school';
+interface Props { view: FormsView }
+const { csrf, error, sheet, editingForm: form, grades, back, waiting } = Astro.props.view;
+// Publishing asks first when it emails families (approved applicants waiting for the application form, or children waiting for an agreement).
+const plural = (n: number) => n === 1 ? '1 family' : `${n} families`;
+const publishEmails = JSON.stringify({
+	...(waiting.application ? { application: { q: `Publish the application form? ${plural(waiting.application)} approved after their interview get it now, by email. (Families who applied through Formaloo aren’t emailed.)`, yes: 'Publish and email' } } : {}),
+	...(waiting.contract ? { contract: { q: `Publish the enrollment agreement? ${plural(waiting.contract)} with a child waiting to enroll get it now, by email.`, yes: 'Publish and email' } } : {}),
+});
+/**
+ * New form, or edit one (?form=<id>): title, instructions, purpose, due date,
+ * questions (add, remove; each keeps its id so earlier answers stay matched)
+ * and who it's for.
+ */
+const closeUrl = back === 'tracker' && form ? `/admin/forms/${form.id}` : '/admin/forms';
+const openUrl = `/admin/forms?sheet=form${form ? `&form=${form.id}${back ? '&back=tracker' : ''}` : ''}`;
+const usDate = (iso: string) => iso ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : '';
+const questions = form?.questions.length ? form.questions : [{ id: '', label: '', type: 'short', required: true }];
+const TYPES = [['short', 'Short text'], ['long', 'Long text'], ['yesno', 'Yes / No'], ['choice', 'Multiple choice'], ['date', 'Date'], ['phone', 'Phone'], ['file', 'File upload']];
+const audience = form?.audience === 'grade' ? 'grade' : 'everyone';
+---
+{sheet === 'form' && (
+	<div><Sheet overlay={{ "class": "ov ov-side", "hidden": false }} dialog={{ "class": "ssheet", "role": "dialog", "aria-modal": "true", "aria-label": form ? 'Edit form' : 'New form' }} openUrl={openUrl} closeUrl={closeUrl}>
+		<form method="post" data-enhance data-optimistic="close-sheet" class="fs-form">
+			<SheetHeader closeHref={closeUrl}><div class="sh-tt"><h2 class="h2">{form ? 'Edit form' : 'New form'}</h2>{form && form.status === 'open' && <p class="mute">Published · families already see it</p>}</div></SheetHeader>
+			<SheetBody>
+				{error && <div class="alert alert-err"><p class="at">{error}</p></div>}
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="form" />
+				{form && <input type="hidden" name="id" value={form.id} />}
+				{back && <input type="hidden" name="back" value={back} />}
+				<label class="field"><span class="lbl">Title</span><input class="inp" name="title" value={form?.title ?? ''} required placeholder="Field trip permission, Medical form…" /></label>
+				<label class="field"><span class="lbl">Instructions (optional)</span><textarea class="inp" name="instructions" rows="2">{form?.instructions ?? ''}</textarea></label>
+				<div class="f2">
+					<label class="field"><span class="lbl">Used for</span><select class="inp" name="purpose">{FORM_PURPOSES.map((item) => <option value={item.value} selected={(form?.purpose ?? 'general') === item.value}>{item.label}</option>)}</select></label>
+					<label class="field"><span class="lbl">Due (optional)</span><input class="inp" name="due" value={usDate(form?.dueOn ?? '')} placeholder="MM/DD/YYYY" /></label>
+				</div>
+				<fieldset class="field field-reset">
+					<legend class="lbl">Questions</legend>
+					<div class="fs-qs" data-questions>
+						{questions.map((question, index) => (
+							<div class="fs-q">
+								<input type="hidden" name="qid" value={question.id} />
+								<input class="inp" name="qlabel" value={question.label} placeholder="Question" aria-label="Question" />
+								<select class="inp" name="qtype" aria-label="Answer type" data-qtype>{TYPES.map(([value, label]) => <option value={value} selected={question.type === value}>{label}</option>)}</select>
+								<label class="fs-req"><input type="checkbox" name="qreq" value={question.id || `new-${index}`} checked={question.required} />Required</label>
+								<input class="inp fs-opts" name="qopts" value={(question.options ?? []).join(', ')} placeholder="Choices, separated by commas" aria-label="Choices" hidden={question.type !== 'choice'} />
+								<button type="button" class="fs-x" data-remove-q aria-label="Remove question"><Icon name="close" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></button>
+							</div>
+						))}
+					</div>
+					<button type="button" class="btn btn-s btn-sm fs-add" data-add-q><Icon name="plus" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />Add question</button>
+				</fieldset>
+				<fieldset class="field field-reset">
+					<legend class="lbl">Who fills it out</legend>
+					<div class="fs-aud">
+						<label class="chip"><input type="radio" name="audience" value="everyone" checked={audience === 'everyone'} data-aud />Every family</label>
+						<label class="chip"><input type="radio" name="audience" value="grade" checked={audience === 'grade'} data-aud />One grade</label>
+						<select class="inp fs-grade" name="grade" aria-label="Grade" hidden={audience !== 'grade'} data-grade>{grades.map((grade) => <option value={grade} selected={form?.grade === grade}>{grade === 'K' ? 'Kindergarten' : `Grade ${grade}`}</option>)}</select>
+					</div>
+				</fieldset>
+			</SheetBody>
+			<SheetFooter><span class="grow"></span><a class="btn btn-s" href={closeUrl}>Cancel</a>{form?.status !== 'open' && <button class="btn btn-s" name="publish" value="no">Save draft</button>}<button class="btn btn-p" name="publish" value="yes" data-confirm-field="purpose" data-confirm-map={publishEmails} data-busy="Saving…">{form?.status === 'open' ? 'Save' : 'Publish'}</button></SheetFooter>
+		</form>
+	</Sheet></div>
+)}
+
+<script>
+	// Questions: add and remove rows; before saving, new rows' "required" boxes
+	// get their position so the server can tell which ones were ticked.
+	document.addEventListener('click', (event) => {
+		const target = event.target as Element;
+		const add = target.closest('[data-add-q]');
+		const remove = target.closest('[data-remove-q]');
+		if (add) {
+			const list = add.closest('fieldset')!.querySelector<HTMLElement>('[data-questions]')!;
+			const row = list.querySelector<HTMLElement>('.fs-q')!.cloneNode(true) as HTMLElement;
+			row.querySelectorAll<HTMLInputElement>('input[name="qid"], input[name="qlabel"]').forEach((input) => { input.value = ''; });
+			row.querySelector<HTMLSelectElement>('select[name="qtype"]')!.value = 'short';
+			const opts = row.querySelector<HTMLInputElement>('input[name="qopts"]')!; opts.value = ''; opts.hidden = true;
+			row.querySelector<HTMLInputElement>('input[name="qreq"]')!.checked = true;
+			list.append(row);
+			row.querySelector<HTMLInputElement>('input[name="qlabel"]')!.focus();
+		}
+		if (remove) {
+			const list = remove.closest<HTMLElement>('[data-questions]')!;
+			if (list.querySelectorAll('.fs-q').length > 1) remove.closest('.fs-q')!.remove();
+			else list.querySelectorAll<HTMLInputElement>('input[name="qlabel"]').forEach((input) => { input.value = ''; });
+		}
+	});
+	document.addEventListener('change', (event) => {
+		const type = (event.target as Element).closest?.<HTMLSelectElement>('[data-qtype]');
+		if (type) type.closest('.fs-q')!.querySelector<HTMLInputElement>('input[name="qopts"]')!.hidden = type.value !== 'choice';
+		const radio = (event.target as Element).closest<HTMLInputElement>('[data-aud]');
+		if (radio) radio.closest('.fs-aud')!.querySelector<HTMLElement>('[data-grade]')!.hidden = radio.value !== 'grade';
+	});
+	document.addEventListener('submit', (event) => {
+		const form = event.target as HTMLFormElement;
+		if (!form.matches?.('.fs-form')) return;
+		form.querySelectorAll<HTMLElement>('.fs-q').forEach((row, index) => {
+			const id = row.querySelector<HTMLInputElement>('input[name="qid"]')!.value;
+			row.querySelector<HTMLInputElement>('input[name="qreq"]')!.value = id || `new-${index}`;
+		});
+	}, true);
+</script>

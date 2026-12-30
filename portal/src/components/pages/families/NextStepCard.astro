@@ -1,0 +1,38 @@
+---
+import type { NextStep, StepAction } from '../../../lib/next-step.ts';
+
+/** The one thing to do next for a prospective family (lib/next-step.ts): what, why, and the button that does it. */
+/** rowKey + contactedLabel: marking replied updates that Families row at once (data-optimistic), as Mark contacted did. */
+/** limited (Board): only the Mark replied (contacted) button; every other next step is Admin's. */
+/** flat: the current-state node at the head of a Status timeline (Timeline's "now" slot): no box, no kicker. */
+/** The default slot sits under the detail (the family's tour request, TourAsk.astro). */
+interface Props { step: NextStep; csrf: string; rowKey?: string; contactedLabel?: string; limited?: boolean; flat?: boolean }
+const { step, csrf, rowKey, contactedLabel, limited = false, flat = false } = Astro.props;
+const actions = ([step.primary && { action: step.primary, main: true }, step.secondary && { action: step.secondary, main: false }, step.extra && { action: step.extra, main: false }].filter(Boolean) as { action: StepAction; main: boolean }[])
+	.filter(({ action }) => !limited || (action.kind !== 'link' && action.action === 'contacted'));
+// "?key=value" links open a sheet on this page, keeping its query (the Families list keeps ?family=…).
+const link = (href: string) => {
+	if (!href.startsWith('?')) return href;
+	const url = new URL(Astro.url);
+	url.searchParams.delete('tour-sent');
+	for (const [key, value] of new URLSearchParams(href)) url.searchParams.set(key, value);
+	return url.pathname + url.search;
+};
+const cls = (main: boolean, danger = false) => ['btn', 'btn-sm', main ? (danger ? 'btn-d' : 'btn-p') : danger ? 'btn-gd' : 'btn-s'];
+const Wrap = flat ? 'div' : 'section';
+---
+<Wrap class:list={['next-step', flat && 'ns-flat', `ns-${step.tone}`]} aria-label={flat ? undefined : 'Next step'}>
+	{flat && <span class="ns-dot" aria-hidden="true"></span>}
+	{!flat && step.tone !== 'done' && <span class="ns-k">{step.tone === 'act' ? 'Next step' : 'Waiting'}</span>}
+	<strong class="ns-t">{step.title}</strong>
+	{step.detail && <p class="ns-d">{step.detail}</p>}
+	<slot />
+	{actions.length > 0 && <div class="ns-acts">{actions.map(({ action, main }) => action.kind === 'link'
+		? <a class:list={cls(main)} href={link(action.href)} data-astro-reload={action.external ? true : undefined}>{action.label}</a>
+		: <form method="post" data-enhance data-confirm={action.confirm} data-confirm-yes={action.confirmYes} data-confirm-danger={action.danger ? '' : undefined}
+			{...(action.action === 'contacted' && rowKey ? { 'data-optimistic': 'status:Replied|contacted|close-sheet', 'data-optimistic-target': rowKey, 'data-contacted-label': contactedLabel, 'data-success': 'Marked replied.' } : {})}>
+			<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value={action.action} />
+			{Object.entries(action.fields).flatMap(([name, value]) => (Array.isArray(value) ? value : [value]).map((item) => <input type="hidden" name={name} value={item} />))}
+			<button class:list={cls(main, action.danger)} data-busy="Saving…">{action.label}</button>
+		</form>)}</div>}
+</Wrap>

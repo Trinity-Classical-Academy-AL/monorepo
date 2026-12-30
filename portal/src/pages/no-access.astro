@@ -1,12 +1,18 @@
 ---
-import SignLayout from '../layouts/SignLayout.astro';
+import PortalLayout from '../layouts/PortalLayout.astro';
+import { roleHome } from '../lib/security.ts';
+import { boardOnly } from '../lib/board-access.ts';
+
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const home = roleHome(family.roles, Astro.locals.sessionEmail || family.email);
+// Shown in place of a page someone's access doesn't open (the middleware sets denied): a 403, not a redirect.
+if (Astro.locals.denied) Astro.response.status = 403;
+const board = boardOnly(family.roles);
 ---
-<SignLayout title="No access — TCA Portal">
-	<div class="si">
-		<div class="si-col">
-			<div class="si-mark"><h1>You don’t have access to that page</h1></div>
-			<p>Your roles don’t include that section. The school sets roles.</p>
-			<p><a class="btn btn-p btn-pill" href="/home">Go to your home</a></p>
-		</div>
-	</div>
-</SignLayout>
+<PortalLayout title="No access — TCA Portal" current="" roles={family.roles} name={family.name} email={family.email}>
+	<div class="sysmsg"><h1>You don’t have access to this page</h1>{board
+		? <p>Board access covers Families, Applications, Inquiries and the board’s on-call schedule. If you need more, ask a super admin.</p>
+		: <p>Admin pages are for school staff. If you need access, ask an administrator to invite you.</p>}<a class="btn btn-p" href={home}>Go home</a></div>
+</PortalLayout>

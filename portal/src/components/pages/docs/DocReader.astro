@@ -1,0 +1,64 @@
+---
+import PageHeader from '../../ui/PageHeader.astro';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import SignLayout from '../../../layouts/SignLayout.astro';
+import DocText from './DocText.astro';
+import PreviousYears from './PreviousYears.astro';
+import { formatChicago, pastVersionNote, type DocVersion, type FamilyRow, type SchoolDoc } from '@tca/school';
+
+/**
+ * A published document as readers see it (the reader and its previous years): the version's whole
+ * body with contents, ready to print or save as PDF. Signed out (`family` null), a plain
+ * public page with no portal sidebar and no staff links; signed in, the portal page. The pages
+ * decide who may read it (canSee) before rendering this. Never drafts, never comments.
+ *
+ * `past`: this is a previous version. A banner says which, links to the current one, and the page
+ * has no staff links. `previous`: the canonical reader's "Previous years" list (empty: no link).
+ */
+interface Props {
+	doc: SchoolDoc;
+	version: DocVersion;
+	family: FamilyRow | null;
+	staff: boolean;
+	back: string;
+	past?: boolean;
+	previous?: DocVersion[];
+}
+const { doc, version, family, staff, back, past = false, previous = [] } = Astro.props;
+const canonical = `/documents/${doc.slug}`;
+const here = past ? `${canonical}/v/${version.number}` : canonical;
+const meta = [version.label, `Version ${version.number}`, `Published ${formatChicago(version.publishedAt, false)}`].filter(Boolean);
+const title = past ? `${doc.title}${version.label ? ` (${version.label})` : ` (version ${version.number})`}` : doc.title;
+---
+{!family ? (
+<SignLayout title={`${title} — Trinity Classical Academy`}>
+	<div class="pub-doc">
+		<header class="pub-doc-top">
+			<a class="pub-doc-brand" href="https://trinityclassical.academy"><img src="/assets/img/emblem-green.svg" alt="" width="28" height="28" /><span>Trinity Classical Academy</span></a>
+			<span class="grow"></span>
+			<button type="button" class="btn btn-s btn-sm" onclick="window.print()">Print or save PDF</button>
+			<a class="btn btn-g btn-sm" href={`/?next=${encodeURIComponent(here)}`}>Sign in</a>
+		</header>
+		<main class="sd-read sd-scope pub-doc-main">
+			{past && <p class="alert alert-info sd-past" role="note" data-doc-past>{pastVersionNote(doc.title, version)} <a href={canonical}>See the current one.</a></p>}
+			<h1 class="pub-doc-h">{doc.title}</h1>
+			<DocText meta={meta} body={version.body}>{previous.length > 0 && <PreviousYears slug={doc.slug} versions={previous} />}</DocText>
+		</main>
+	</div>
+</SignLayout>
+) : (
+<PortalLayout title={`${title} — TCA Portal`} current="/documents" roles={family.roles} name={family.name} email={family.email}>
+	<PageHeader>
+		<div><a class="back" href={back}>Documents</a><h1>{doc.title}</h1></div>
+		<Fragment slot="actions">
+			{staff && !past && <a class="btn btn-s btn-sm" href={`/staff/documents/${doc.slug}`}>Review</a>}
+			<button type="button" class="btn btn-s btn-sm" onclick="window.print()">Print or save PDF</button>
+		</Fragment>
+	</PageHeader>
+	<div class="sd-read sd-scope">
+		{past && <p class="alert alert-info sd-past" role="note" data-doc-past>{pastVersionNote(doc.title, version)} <a href={canonical}>See the current one.</a></p>}
+		<DocText meta={meta} body={version.body}>{previous.length > 0 && <PreviousYears slug={doc.slug} versions={previous} />}</DocText>
+	</div>
+</PortalLayout>
+)}
+<script>import '../../../scripts/doc-jump';</script>

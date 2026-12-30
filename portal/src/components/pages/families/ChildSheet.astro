@@ -1,0 +1,31 @@
+---
+import Sheet from '../../ui/Sheet.astro';
+import SheetHeader from '../../ui/SheetHeader.astro';
+import SheetBody from '../../ui/SheetBody.astro';
+import SheetFooter from '../../ui/SheetFooter.astro';
+import ChildFields from './ChildFields.astro';
+import type { ChildSheetView } from '../../../lib/pages/families.ts';
+
+/**
+ * Add child / Edit child, for a prospective family on the family page (the Families sheet edits
+ * in place: ChildForm.astro). Posts `child` (saveProspectChild) and `remove-child`
+ * (removeProspectChild). Nobody is emailed. Mark as enrolled picks these up.
+ */
+interface Props {
+	child: ChildSheetView; familyId: string; name: string; csrf: string; error?: string; openUrl: string; closeUrl: string;
+}
+const { child, familyId, name, csrf, error, openUrl, closeUrl } = Astro.props;
+const title = child.id ? 'Edit child' : 'Add child';
+---
+<Sheet openUrl={openUrl} closeUrl={closeUrl} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': title }}>
+	<form method="post" data-enhance data-optimistic="close-sheet">
+		<SheetHeader closeHref={closeUrl}><div class="sh-tt"><h2 class="h2">{title}</h2><p class="mute">{name}</p></div></SheetHeader>
+		<SheetBody>
+			{error && <p class="alert alert-err" role="alert">{error}</p>}
+			<ChildFields part="fields" child={child} familyId={familyId} csrf={csrf} />
+			<p class="hint">This records a prospective child on the family. It does not enroll them or send any email.</p>
+		</SheetBody>
+		<SheetFooter>{child.id && <button class="btn btn-gd" type="button" data-submit-action="remove-child">Remove</button>}<span class="grow"></span><a class="btn btn-s" href={closeUrl}>Cancel</a><button class="btn btn-p" data-busy="Saving…">Save</button></SheetFooter>
+	</form>
+	<ChildFields part="remove" child={child} familyId={familyId} csrf={csrf} />
+</Sheet>

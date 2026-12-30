@@ -1,0 +1,126 @@
+---
+import BoardHeader from '../../components/pages/board/BoardHeader.astro';
+import Toast from '../../components/ui/Toast.astro';
+import PortalLayout from '../../layouts/PortalLayout.astro';
+import { runActions, toastFrom } from '../../lib/actions.ts';
+import { csrfToken } from '../../lib/security.ts';
+import { boardSchedule, saveRotationOrder, setOnCallOverride } from '@tca/school';
+
+/**
+ * The board's on-call rotation: an ordered list that rolls over each Monday (America/Chicago),
+ * with a one-week swap per week. The on-call member gets the interview-request emails and the
+ * 7 AM daily summary (see Emails).
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
+const by = Astro.locals.sessionEmail || family.email;
+// Rotation editing is Admin's (super admins have Admin too). Board sees the schedule read only;
+// the middleware refuses their posts as well (lib/board-access.ts).
+const roles = Astro.locals.roles ?? [];
+const canEdit = roles.includes('admin');
+const readOnly = 'Only an admin can change the rotation.';
+const result = await runActions(Astro, {
+	// The order as listed, with one person moved up/down, added or taken out.
+	order: async (form) => {
+		if (!canEdit) return { error: readOnly };
+		const ids = form.getAll('id').map(String);
+		const move = String(form.get('move') ?? ''), [verb, target] = move.split(':');
+		const at = ids.indexOf(target);
+		if (verb === 'up' && at > 0) [ids[at - 1], ids[at]] = [ids[at], ids[at - 1]];
+		if (verb === 'down' && at >= 0 && at < ids.length - 1) [ids[at + 1], ids[at]] = [ids[at], ids[at + 1]];
+		if (verb === 'out' && at >= 0) ids.splice(at, 1);
+		if (verb === 'in' && target) ids.push(target);
+		await saveRotationOrder(ids);
+		return { redirect: '/admin/board?saved=1' };
+	},
+	override: async (form) => {
+		if (!canEdit) return { error: readOnly };
+		const outcome = await setOnCallOverride({ weekStart: String(form.get('week') ?? ''), memberId: String(form.get('member') ?? ''), by });
+		return outcome.ok ? { redirect: '/admin/board?swapped=1' } : { error: outcome.error };
+	},
+});
+if ('redirect' in result) return Astro.redirect(result.redirect, result.status);
+const { members, order, outside, upcoming, current, next } = await boardSchedule(8);
+const toast = toastFrom(Astro.url, { saved: 'Rotation saved. The first person is on call this week.', swapped: 'Week updated.' });
+const who = (member: { name: string; email: string } | null) => member ? (member.name || member.email) : 'No one';
+const week = (start: string) => `Week of ${new Date(`${start}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}`;
+---
+<PortalLayout title="Board — TCA Portal" current="/admin/board" roles={family.roles} name={family.name} email={family.email}>
+	<BoardHeader current="/admin/board" />
+	{toast && <Toast>{toast}</Toast>}
+	{result.error && <p class="alert alert-err" role="alert">{result.error}</p>}
+	<div class="dgrid">
+		<div class="dcol">
+			<section class="panel">
+				<div class="panel-h"><h2 class="h2">On call now</h2>{current.override && <span class="badge b-gold">Swapped this week</span>}</div>
+				<dl class="panel-b kv">
+					<div><dt>This week</dt><dd><strong>{who(current.member)}</strong>{current.member && <span class="mute"> · <a href={`mailto:${current.member.email}`}>{current.member.email}</a></span>}</dd></div>
+					<div><dt>Next up</dt><dd>{who(next.member)} <span class="mute">· {week(next.weekStart)}</span></dd></div>
+					<div><dt>Rolls over</dt><dd>Mondays at 12:00 AM, Central time</dd></div>
+				</dl>
+				<p class="panel-b soft">The on-call member gets an email for each interview request and a short summary at 7 AM Central of other interest from the last 24 hours. See <a href="/admin/board/outbox">Emails</a> for what was sent.</p>
+			</section>
+			<section class="panel">
+				<div class="panel-h"><h2 class="h2">Next 8 weeks</h2></div>
+				<ul class="plist">{upcoming.map((item, index) => (
+					<li>
+						<span class="grow-trunc"><strong>{who(item.member)}</strong> <span class="mute">· {week(item.weekStart)}{index === 0 ? ' (this week)' : ''}</span>{item.override && <span class="badge b-gold">Swapped</span>}</span>
+						{canEdit && <form method="post" class="board-swap">
+							<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="override" /><input type="hidden" name="week" value={item.weekStart} />
+							<select class="inp inp-sm" name="member" aria-label={`Who is on call, ${week(item.weekStart)}`}>
+								<option value="">{item.override ? 'Back to rotation' : 'Rotation'}</option>
+								{members.map((member) => <option value={member.id} selected={item.override && item.member?.id === member.id}>{member.name || member.email}</option>)}
+							</select>
+							<button class="btn btn-s btn-sm">Set</button>
+						</form>}
+					</li>
+				))}</ul>
+			</section>
+		</div>
+		<div class="dcol">
+			<section class="panel">
+				<div class="panel-h"><h2 class="h2">Rotation order</h2></div>
+				{!canEdit ? (order.length === 0 ? <p class="panel-b mute">No one is in the rotation yet.</p> : <>
+					<ol class="plist board-order">{order.map((member, index) => (
+						<li><span class="mute board-n">{index + 1}</span><span class="grow-trunc"><strong>{member.name || member.email}</strong> <span class="mute">{member.email}</span></span></li>
+					))}</ol>
+					<p class="panel-b soft">Number 1 was on call the week the order was set, then down the list, one week each. An admin sets the order and swaps.</p>
+				</>) : (members.length === 0 ? <p class="panel-b mute">No board members yet. <a href="/admin/board/members">Add board members</a> first.</p> : <>
+					{order.length === 0 ? <p class="panel-b mute">No one is in the rotation yet. Add people below; the first one is on call this week.</p> : (
+						<form method="post">
+							<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="order" />
+							<ol class="plist board-order">{order.map((member, index) => (
+								<li>
+									<input type="hidden" name="id" value={member.id} />
+									<span class="mute board-n">{index + 1}</span>
+									<span class="grow-trunc"><strong>{member.name || member.email}</strong> <span class="mute">{member.email}</span></span>
+									<button class="btn btn-g btn-sm" name="move" value={`up:${member.id}`} disabled={index === 0} aria-label={`Move ${member.name} up`}>↑</button>
+									<button class="btn btn-g btn-sm" name="move" value={`down:${member.id}`} disabled={index === order.length - 1} aria-label={`Move ${member.name} down`}>↓</button>
+									<button class="btn btn-g btn-sm" name="move" value={`out:${member.id}`}>Remove</button>
+								</li>
+							))}</ol>
+							{outside.length > 0 && <div class="panel-b board-add">
+								<span class="mute">Add to rotation:</span>
+								{outside.map((member) => <button class="btn btn-s btn-sm" name="move" value={`in:${member.id}`}>{member.name || member.email}</button>)}
+							</div>}
+						</form>
+					)}
+					{order.length === 0 && <form method="post" class="panel-b board-add">
+						<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="order" />
+						{members.map((member) => <button class="btn btn-s btn-sm" name="move" value={`in:${member.id}`}>{member.name || member.email}</button>)}
+					</form>}
+					<p class="panel-b soft">Saving the order starts it this week: number 1 is on call now, then down the list, one week each.</p>
+				</>)}
+			</section>
+		</div>
+	</div>
+</PortalLayout>
+<style>
+	.board-swap { display: flex; gap: 6px; align-items: center; }
+	.board-swap select { width: auto; min-width: 150px; }
+	.board-order li { gap: 8px; }
+	.board-n { width: 1.25rem; text-align: right; }
+	.board-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+</style>

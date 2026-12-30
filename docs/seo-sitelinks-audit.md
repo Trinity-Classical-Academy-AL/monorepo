@@ -115,7 +115,7 @@ Approved and applied. H1s were left as they were. `og:title` and `og:description
 | `/curriculum` | Curriculum — Trinity Classical Academy | Curriculum at Trinity Classical Academy: integrated humanities, Latin, music, art, logic, grammar, writing, phonics, geography, science, and mathematics. |
 | `/how-it-works` | How It Works — Trinity Classical Academy | How Trinity Classical Academy works: small cohorts, mastery-based progression, and four days of classical instruction built around the rhythms of family life. |
 | `/admissions` | Admissions — Trinity Classical Academy | Admissions at Trinity Classical Academy: request an interview, meet with the school, and receive an invitation to apply. |
-| `/resources/tuition` | Tuition — Trinity Classical Academy | Tuition and fee policy for Trinity Classical Academy, including enrollment fees and payment schedules. |
+| `/resources/tuition` | Tuition — Trinity Classical Academy | Tuition and fee policy for Trinity Classical Academy for the 2027-2028 school year, including enrollment fees and payment schedules. |
 | `/faq` | FAQ — Trinity Classical Academy | FAQ for Trinity Classical Academy: location, grades, uniform, classical education, accreditation, the school day, homework, and financial aid. |
 | `/careers` | Careers — Trinity Classical Academy | Careers at Trinity Classical Academy: teachers who are mature in the Christian faith, gifted at teaching children, and enthusiastic for classical education. |
 | `/contact` | Contact — Trinity Classical Academy | Contact Trinity Classical Academy: email the school, ask a question, or schedule a visit at 7160 Cahaba Valley Rd., Birmingham, AL 35242. |

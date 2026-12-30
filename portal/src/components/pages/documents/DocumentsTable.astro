@@ -1,0 +1,39 @@
+---
+import DataTable from '../../ui/DataTable.astro';
+import Row from '../../ui/Row.astro';
+import EmptyState from '../../ui/EmptyState.astro';
+import Badge from '../../ui/Badge.astro';
+import Icon from '../../ui/Icon.astro';
+import { FilterSelect } from '../../FilterSelect.tsx';
+import { formatChicago } from '@tca/school';
+
+import type { DocumentsView } from '../../../lib/pages/documents.ts';
+/** Every document in one table, written or uploaded; the tag beside the title says which. */
+interface Props { view: DocumentsView }
+const { rows, shown, categories, category, highlight } = Astro.props.view;
+const q = Astro.url.searchParams.get('q') || '';
+---
+{rows.length === 0 ? (
+	<section class="card"><EmptyState><p class="h3">No documents yet</p><p class="mute">Write the handbook and policies here, or upload finished files like calendars, supply lists and letters.</p><a class="btn btn-p btn-sm" href="/admin/documents?sheet=new">New document</a></EmptyState></section>
+) : (
+	<>
+		<form class="tools" method="get" data-local-search={!q ? true : undefined}>
+			{category && <input type="hidden" name="category" value={category} />}
+			<label class="srch"><Icon name="search" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /><input class="inp" name="q" value={q} placeholder="Search documents" aria-label="Search documents" /></label>
+			{categories.length > 1 && <div class="filters"><FilterSelect client:idle param="category" label="Category" value={category} options={[{ value: '', label: 'All' }, ...categories.map((name) => ({ value: name, label: name }))]} /></div>}
+		</form>
+		<DataTable class="docs-t" columns={['Document', 'Category', 'Who can see it', 'Status', 'Updated']} data-search-group>
+			{shown.map((row) => (
+				<Row href={row.href} data-row={row.id} data-kind={row.kind} data-search-row={`${row.title} ${row.category} ${row.visibility}`} class:list={[row.id === highlight && 'hl']}>
+					<td class="trunc"><strong>{row.title}</strong><span class="doc-tag">{row.tag}</span></td>
+					<td>{row.category}</td>
+					<td>{row.visibility}</td>
+					<td>{row.status === 'published' ? <Badge data-status class="badge b-green">Published</Badge> : <Badge data-status class="badge b-gray">Draft</Badge>}{row.note && <span class="mute doc-note">{row.note}</span>}</td>
+					<td data-sort={row.updatedAt}>{row.updatedAt ? formatChicago(row.updatedAt, false) : '—'}</td>
+				</Row>
+			))}
+		</DataTable>
+		{shown.length === 0 && <EmptyState><p class="h3">No documents match{q ? ` “${q}”` : ''}</p><p class="mute">{category ? `Nothing in ${category} matches. Try All categories.` : 'Try a different word.'}</p><a class="btn btn-s btn-sm" href="/admin/documents">Clear filters</a></EmptyState>}
+		<EmptyState data-search-empty hidden><p class="h3">No documents match your search</p><p class="mute">Try a different word.</p></EmptyState>
+	</>
+)}

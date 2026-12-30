@@ -1,0 +1,82 @@
+name: portal-e2e
+
+on:
+  pull_request:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tca
+          POSTGRES_PASSWORD: tca
+          POSTGRES_DB: tca
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tca -d tca"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      CI: '1'
+      DATABASE_URL: postgres://tca:tca@localhost:5432/tca
+      FAMILY_SESSION_SECRET: ci-family-secret
+      ADMISSIONS_STORE: file
+      # Seed runs from the repo root and the portal dev server runs from portal/. Both must share one file store.
+      ADMISSIONS_DATA_DIR: ${{ github.workspace }}/.data/admissions
+      PORTAL_E2E_URL: http://127.0.0.1:4323
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install
+      - name: Unit tests
+        run: node --test --test-concurrency=1 tests/*.test.mjs
+      - name: Local seed and production exclusion
+        run: |
+          DEV_LOCAL=1 node tests/dev-seed-smoke.mjs
+          npm run test:dev:build
+      - name: Build website
+        run: npm run build
+      - name: Seed and portal
+        run: |
+          node tests/e2e/seed.mjs
+          # The portal dev script already sets host and port. A second --port makes Astro drop both and listen on 4321.
+          DEV_LOCAL=1 DEV_ROLES_MENU=off npm run dev --workspace=portal > /tmp/portal-dev.log 2>&1 &
+          for i in $(seq 1 40); do
+            curl -sf http://127.0.0.1:4323/health && exit 0
+            sleep 3
+          done
+          cat /tmp/portal-dev.log
+          exit 1
+      - name: Playwright flows
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          node tests/e2e/flows.playwright.mjs
+          node tests/e2e/client-navigation.playwright.mjs
+          node tests/e2e/reconciled-shell.playwright.mjs
+          node tests/e2e/optimistic-forms.playwright.mjs
+          node tests/e2e/optimistic.playwright.mjs
+          node tests/e2e/loading-optimistic.playwright.mjs
+          node tests/e2e/tours-recurring.playwright.mjs
+          node tests/e2e/sheets.playwright.mjs
+          node tests/e2e/sidebar-areas.playwright.mjs
+          node tests/e2e/classes-board.playwright.mjs
+          node tests/e2e/classes-rollover.playwright.mjs
+          node tests/e2e/documents-ia.playwright.mjs
+          node tests/e2e/documents-visibility.playwright.mjs
+          node tests/e2e/documents-previous-years.playwright.mjs
+          DEV_LOCAL=1 node tests/e2e/incoming.playwright.mjs
+          node tests/e2e/verified-email.playwright.mjs
+          node tests/e2e/emails-audit.playwright.mjs
+          node tests/e2e/page-actions.request.mjs
+          node tests/e2e/signin-redirect.request.mjs
+          node tests/e2e/announcement-flyers.request.mjs
+          node tests/e2e/announcement-flyers.playwright.mjs
+          node tests/e2e/board-role.request.mjs
+          node tests/e2e/feedback.playwright.mjs

@@ -1,0 +1,62 @@
+---
+import { contactedNote, incomingDate } from '@tca/school';
+import { feedActor, type FeedItem } from '../../../lib/pages/families.ts';
+/**
+ * One notes-and-activity log for a family: staff notes, contact history from every
+ * inquiry, merges and join requests. New notes append in place (append-note).
+ * `familyId` writes family notes; without it, notes go on the inquiry `inquiryId`.
+ * Staff notes lead with their text, set off by a thin left rule, then one quieter muted
+ * line (who · date · edit / delete icons).
+ * System events (Marked contacted, Opened email, Imported…) are a single muted line, plus their
+ * text only when it says something the label doesn't.
+ * Staff notes the viewer may change get pencil / trash icon buttons (note-edit, note-delete),
+ * hidden until hover or focus on a fine pointer and always shown on touch.
+ * The note box has two buttons: Add note (note), and the quieter Mark contacted (contacted-note),
+ * which adds "Contacted by <name> on <date>" plus anything typed as an ordinary note and marks
+ * `openInquiries` (those not confirmed contacted) contacted. A contact is a note with a fact attached, so it shares the box.
+ * Each press shows once, as that note: familyFeed drops the "Marked contacted" entries it wrote (oneEntryPerContact).
+ */
+interface Props { items: FeedItem[]; csrf: string; by: string; familyId?: string; inquiryId?: string; openInquiries?: string[] }
+const { items, csrf, by, familyId, inquiryId, openInquiries = [] } = Astro.props;
+---
+<ul class="feed" data-note-feed>{items.map((item) => {
+	const meta = <>{item.who && <><span title={item.by}>{item.who}</span> · </>}{incomingDate(item.at)}{item.editedAt && <span title={`Edited ${incomingDate(item.editedAt)}`}> · edited</span>}</>;
+	return item.kind === 'note' ? <li class="feed-n" data-row={`note-${item.id}`}>
+	<p class="feed-t">{item.note}</p>
+	<div class="feed-m"><span>{meta}</span>{item.canChange && <>
+		<details class="feed-edit feed-act"><summary aria-label="Edit" title="Edit"><svg class="feed-i" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M11.1 2.6a1.5 1.5 0 0 1 2.1 0l.2.2a1.5 1.5 0 0 1 0 2.1L6 12.3l-3 .7.7-3z"/></svg><span class="feed-x">Cancel</span></summary>
+			<form class="sh-note-f" method="post" data-enhance data-success="Note saved.">
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="note-edit" />
+				<input type="hidden" name="id" value={item.id} /><input type="hidden" name="source" value={item.source} /><input type="hidden" name="parent" value={item.parent} />
+				<textarea class="inp" name="note" rows="3" maxlength="2000" required aria-label="Edit note">{item.note}</textarea>
+				<button class="btn btn-s btn-sm">Save note</button>
+			</form>
+		</details>
+		<form class="feed-act" method="post" data-enhance data-optimistic="remove" data-success="Note deleted.">
+			<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="note-delete" />
+			<input type="hidden" name="id" value={item.id} /><input type="hidden" name="source" value={item.source} /><input type="hidden" name="parent" value={item.parent} />
+			<button class="feed-del" data-confirm="Delete this note? It can’t be undone." data-confirm-yes="Delete note" data-confirm-danger aria-label="Delete" title="Delete"><svg class="feed-i" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 4.5h11M6.5 4.5V3h3v1.5M4 4.5l.7 8.5h6.6l.7-8.5M6.8 7v4M9.2 7v4"/></svg></button>
+		</form>
+	</>}</div>
+</li> : <li class="feed-e" data-row={`note-${item.id}`}>
+	<p class="feed-m"><span><b>{item.label}</b> · {meta}</span></p>
+	{item.detail && <p class="feed-d">{item.detail}</p>}
+</li>;
+})}</ul>
+{items.length === 0 && <p class="mute" data-note-empty>No notes yet.</p>}
+{(familyId || inquiryId) && <form class="sh-note-f" method="post" data-enhance data-optimistic="append-note" data-note-by={feedActor(by)} data-contact-stamp={contactedNote(feedActor(by))} data-success="Saved.">
+	<input type="hidden" name="csrf" value={csrf} />
+	{familyId ? <input type="hidden" name="family" value={familyId} /> : <input type="hidden" name="id" value={inquiryId} />}
+	{openInquiries.map((id) => <input type="hidden" name="open" value={id} />)}
+	{/* Not `required`: Mark contacted may go with no text. An empty Add note is refused ("Write a note first."). */}
+	<textarea class="inp" name="note" rows="3" maxlength="1900" aria-label="Add a note" placeholder="Add a note"></textarea>
+	<div class="feed-send">
+		<button class="btn btn-s btn-sm" name="action" value="note">Add note</button>
+		<button class="feed-log" name="action" value="contacted-note" data-busy="Saving…" title="Adds “Contacted by you on today’s date”, with anything typed above">Mark contacted</button>
+	</div>
+</form>}
+<style>
+	.feed-send { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+	.feed-log { background: none; border: 0; padding: 0; font: inherit; font-size: 14px; color: var(--mute); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+	.feed-log:hover, .feed-log:focus-visible { color: var(--ink); }
+</style>

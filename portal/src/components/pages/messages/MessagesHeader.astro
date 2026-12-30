@@ -1,0 +1,20 @@
+---
+import PageHeader from '../../ui/PageHeader.astro';
+import { RouteTabs } from '../../RouteTabs.tsx';
+import { inboxes } from '../../../lib/nav.ts';
+/**
+ * Messages' page band. Messages is one sidebar tool for every area; a teacher or admin who is
+ * also a parent has two inboxes (the school's and their family's), so the band tabs between them.
+ */
+interface Props { inbox: 'school' | 'family' | 'student' }
+const { inbox } = Astro.props;
+const roles = (Astro.locals.roles ?? Astro.locals.family?.roles ?? []) as string[];
+const box = inboxes({ roles });
+const groups = inbox === 'school' && roles.includes('admin');
+const tabs = [{ href: '/staff/messages', label: 'School', current: inbox === 'school' }, { href: '/g/messages', label: 'My family', current: inbox === 'family' }];
+---
+{box.school && box.family && inbox !== 'student' ? (
+	groups ? <PageHeader><h1>Messages</h1><RouteTabs slot="tabs" client:load label="Inbox" tabs={tabs} /><Fragment slot="actions"><a class="btn btn-s btn-sm" href="/admin/groups">Groups</a></Fragment></PageHeader>
+		: <PageHeader><h1>Messages</h1><RouteTabs slot="tabs" client:load label="Inbox" tabs={tabs} /></PageHeader>
+) : groups ? <PageHeader><h1>Messages</h1><Fragment slot="actions"><a class="btn btn-s btn-sm" href="/admin/groups">Groups</a></Fragment></PageHeader>
+	: <PageHeader><h1>Messages</h1></PageHeader>}

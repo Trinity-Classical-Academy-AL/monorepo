@@ -1,0 +1,17 @@
+---
+import type { DocVersion } from '@tca/school';
+
+/**
+ * "Previous years" under a published document's meta line: a quiet disclosure listing the last published
+ * version per label, newest first (docPreviousYears). Each opens a read-only copy at
+ * /documents/<slug>/v/<number>. No script: a native <details>.
+ */
+interface Props { slug: string; versions: DocVersion[] }
+const { slug, versions } = Astro.props;
+---
+<details class="sd-prev" data-doc-previous>
+	<summary>Previous years</summary>
+	<ul>
+		{versions.map((item) => <li><a href={`/documents/${slug}/v/${item.number}`}>{item.label || `Version ${item.number}`}</a></li>)}
+	</ul>
+</details>

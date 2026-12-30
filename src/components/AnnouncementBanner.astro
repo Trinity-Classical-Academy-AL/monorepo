@@ -5,11 +5,6 @@
 				<span data-banner-text></span>
 				<span data-banner-cue hidden class="tca-banner-cue">View flyer</span>
 			</a>
-			<button type="button" data-banner-dismiss aria-label="Dismiss announcement" class="tca-banner-dismiss">
-				<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-					<path d="M2 2 L12 12 M12 2 L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
-				</svg>
-			</button>
 		</div>
 	</div>
 
@@ -54,7 +49,6 @@
 	.tca-banner-trigger { display: flex; align-items: center; gap: 12px; flex: 1 1 auto; min-width: 0; color: inherit; text-decoration: none; font: inherit; }
 	.tca-banner-trigger span:first-child { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 	.tca-banner-cue { flex: 0 0 auto; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #dea06d; text-decoration: underline; text-underline-offset: 3px; }
-	.tca-banner-dismiss { flex: 0 0 auto; width: 40px; height: 40px; display: grid; place-items: center; background: none; border: 0; color: #f0e9d0; cursor: pointer; }
 	.tca-modal { position: fixed; inset: 0; z-index: 90; background: #fafaf7; overflow: auto; }
 	.tca-modal[hidden] { display: none; }
 	.tca-dialog { position: relative; min-height: 100%; background: #fafaf7; display: flex; flex-direction: column; }
@@ -70,9 +64,14 @@
 	.tca-facts dd { margin: 0; color: #1a1a18; }
 	.tca-desc { margin: 20px 0 0; font-size: 15px; line-height: 1.55; color: #4a4b47; }
 	.tca-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 28px; }
-	.tca-pill { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 22px; border-radius: 999px; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; text-decoration: none; }
+	.tca-pill { white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 22px; border-radius: 999px; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; text-decoration: none; }
 	.tca-pill-gold { background: #dea06d; color: #1a1a18; }
 	.tca-pill-line { color: #1a1a18; border: 1px solid rgba(26, 26, 24, 0.16); }
+	.tca-media[hidden] { display: none; }
+	@media (max-width: 600px) {
+		.tca-banner-trigger span:first-child { white-space: normal; }
+		.tca-banner-row { padding-top: 6px; padding-bottom: 6px; }
+	}
 	@media (min-width: 1024px) {
 		.tca-banner-row { padding-left: 48px; }
 		.tca-modal { background: rgba(0, 42, 26, .62); }
@@ -83,6 +82,8 @@
 		.tca-media img, .tca-media iframe { height: 100%; min-height: 520px; }
 		.tca-copy { padding: 40px 36px; }
 		.tca-copy h2 { font-size: 34px; }
+		.tca-dialog.tca-text-only { width: 640px; grid-template-columns: minmax(0, 1fr); }
+		.tca-text-only .tca-copy { padding-top: 56px; }
 	}
 </style>
 

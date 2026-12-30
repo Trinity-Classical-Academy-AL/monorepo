@@ -1,91 +1,40 @@
 ---
+import ConfirmDialog from '../components/ui/ConfirmDialog.astro';
+import PageHeader from '../components/ui/PageHeader.astro';
+import Toast from '../components/ui/Toast.astro';
+import TourBooking from '../components/pages/tour/TourBooking.astro';
+import OtherTimeSheet from '../components/pages/tour/OtherTimeSheet.astro';
 import PortalLayout from '../layouts/PortalLayout.astro';
-import { csrfOk, csrfToken } from '../lib/security.ts';
-import { activeBooking, bookTour, cancelBooking, createTimeRequest, getFamily, listTourDates, seatsFor, tourDatesConfigured } from '@tca/school';
-import { chicagoToday, defaultTourDates, formatLongDate, formatTimeRange } from '../../../src/lib/admissions/dates.ts';
+import SignLayout from '../layouts/SignLayout.astro';
+
+import { loadTour } from '../lib/pages/tour.ts';
 
 export const prerender = false;
-const family = await getFamily(Astro.locals.familyId);
-if (!family) return Astro.redirect('/');
-const secure = Astro.url.protocol === 'https:';
-const csrf = csrfToken(Astro.cookies, secure);
-let error = '';
-let sent = false;
-const today = chicagoToday();
-const configured = await tourDatesConfigured();
-const stored = configured ? await listTourDates() : defaultTourDates(today);
-const dates = stored.filter((date) => date.enabled && date.date >= today);
-const seats = await seatsFor(dates.map((date) => date.date));
-if (Astro.request.method === 'POST') {
-	const form = await Astro.request.formData();
-	if (!csrfOk(Astro.cookies, form)) error = 'That request expired. Try again.';
-	else if (String(form.get('action') ?? '') === 'cancel') {
-		await cancelBooking(String(form.get('id') ?? ''), family.id);
-		return Astro.redirect('/tour');
-	} else if (String(form.get('action') ?? '') === 'other') {
-		const note = String(form.get('note') ?? '').trim();
-		const headCount = Number(form.get('headCount') || 1);
-		if (note.length < 3) error = 'Tell us what time would work.';
-		else {
-			await createTimeRequest({ familyId: family.id, note, headCount });
-			sent = true;
-		}
-	} else {
-		const tourDate = String(form.get('tourDate') ?? '');
-		const headCount = Number(form.get('headCount') || 1);
-		const chosen = dates.find((date) => date.date === tourDate);
-		const remaining = chosen ? chosen.capacity - (seats.get(chosen.date) ?? 0) : 0;
-		if (!chosen || remaining < headCount) error = 'Choose a time that still has room.';
-		else {
-			const result = await bookTour({ familyId: family.id, familyName: family.name || family.email, email: family.email, tourDate, capacity: chosen.capacity, headCount });
-			if (!result.ok) error = 'That time does not have room for that many people.';
-			else return Astro.redirect('/tour');
-		}
-	}
-}
-const booking = await activeBooking(family.id);
+const page = await loadTour(Astro);
+if (page instanceof Response) return page;
+const { family, csrf, error, view, cancelling, requestedToast, cancelledToast } = page;
 ---
-<PortalLayout title="Request a tour — TCA Portal" current="/tour" roles={family.roles} name={family.name} email={family.email}>
-	<header class="phead"><h1 class="h1">Request a tour</h1><p class="lead">Pick an upcoming time, or ask for a different one. We confirm by email.</p></header>
-	{booking && (
-		<section class="card" style="margin-bottom:16px">
-			<h2 class="h2">Your request</h2>
-			<p>{formatLongDate(booking.tourDate)} · {booking.headCount} {booking.headCount === 1 ? 'person' : 'people'}</p>
-			<form method="post" style="margin-top:12px"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="cancel" /><input type="hidden" name="id" value={booking.id} /><button class="btn btn-s">Cancel request</button></form>
-		</section>
-	)}
-	<section class="card">
-		<h2 class="h2">Upcoming times</h2>
-		{dates.length === 0 ? <p class="soft">No tour dates are posted yet.</p> : (
-			<form class="form" method="post">
-				<input type="hidden" name="csrf" value={csrf} />
-				<div class="opts">
-					{dates.map((date) => {
-						const remaining = date.capacity - (seats.get(date.date) ?? 0);
-						return (
-							<label class:list={['optc', remaining <= 0 && 'off']}>
-								<input type="radio" name="tourDate" value={date.date} disabled={remaining <= 0} />
-								<span class="grow stack"><span class="t">{formatLongDate(date.date)}</span><span class="s">{formatTimeRange(date.startTime, date.endTime)}</span></span>
-								{remaining <= 0 ? <span class="badge b-gray">Full</span> : <span class="mute">{remaining} spots left</span>}
-							</label>
-						);
-					})}
-				</div>
-				<div class="field"><label class="lbl" for="head">How many people are coming?</label><p class="hint">Count everyone, children included.</p><select id="head" name="headCount" class="inp"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></div>
-				{error && <p class="alert alert-err" role="alert">{error}</p>}
-				<button class="btn btn-p">Request this time</button>
-			</form>
+{family ? (
+	<PortalLayout title="Request a tour — TCA Portal" current="/tour" roles={family.roles} name={family.name} email={family.email}>
+		<PageHeader><div><h1>Request a tour</h1></div></PageHeader>
+		{requestedToast && <Toast>{requestedToast}</Toast>}
+		{cancelledToast && <Toast>{cancelledToast}</Toast>}
+		{error && <div class="alert alert-err" role="alert"><p class="at">{error}</p>{error.startsWith('Your request') && <p>Your choices are still here.</p>}</div>}
+		<TourBooking view={page} />
+		<OtherTimeSheet slot="overlay" view={page} />
+
+		{cancelling && (
+			<div slot="overlay"><ConfirmDialog overlay={{ "class": "ov", "hidden": false }} dialog={{ "class": "dlg", "role": "alertdialog", "aria-modal": "true", "aria-label": "Cancel your tour?" }} openUrl={Astro.url.pathname + Astro.url.search} closeUrl={"/tour"}><h2 class="h2">Cancel your tour?</h2><p class="soft">Your spot{cancelling.when ? ` on ${cancelling.when}` : ''} opens for another family.</p><div class="acts" style="justify-content:flex-end"><a class="btn btn-s" href="/tour">Keep it</a><form method="post" data-enhance data-optimistic="close-sheet"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="cancel" /><input type="hidden" name="id" value={cancelling.id} /><button class="btn btn-d">Cancel tour</button></form></div></ConfirmDialog></div>
 		)}
-	</section>
-	<section class="card" style="margin-top:16px">
-		<h2 class="h2">None of these work?</h2>
-		{sent ? <p class="alert alert-ok" role="status">Request received. We’ll write back with a time.</p> : (
-			<form class="form" method="post">
-				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="other" />
-				<div class="field"><label class="lbl" for="note">Request a different time</label><textarea id="note" name="note" class="inp" rows="3"></textarea></div>
-				<div class="field"><label class="lbl" for="other-head">How many people?</label><select id="other-head" name="headCount" class="inp"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select></div>
-				<button class="btn btn-s">Send the request</button>
-			</form>
-		)}
-	</section>
-</PortalLayout>
+	</PortalLayout>
+) : (
+	<SignLayout title="Request a tour — TCA Portal">
+		<div class="si">
+			<div class="si-col">
+				<div class="si-mark"><img src="/assets/img/emblem-green.svg" alt="" /><h1>Book a tour</h1><p>Use your TCA account to pick a time that works for your family. New here? Creating one takes a minute.</p></div>
+				<a class="btn btn-p btn-pill btn-block" href="/?next=/tour">Sign in or create an account</a>
+			</div>
+			<p class="si-foot">Just have a question? <a href="/interested">Send us a message</a>.</p>
+		</div>
+	</SignLayout>
+)}

@@ -1,0 +1,66 @@
+---
+import EmptyState from '../../ui/EmptyState.astro';
+import SlotPicker from '../../ui/SlotPicker.astro';
+
+import { slotTypeLabel } from '@tca/school';
+import type { TourView } from '../../../lib/pages/tour.ts';
+interface Props { view: TourView }
+const { family, csrf, showOther, view, slotHold, sent, openSlots } = Astro.props.view;
+
+---
+<div class="two tb">
+	<section class="card tb-card">
+		{sent && slotHold ? (
+			<div class="tb-sent">
+				<h2 class="h2">Request sent</h2>
+				<p>{slotTypeLabel(view.slots.find((slot) => slot.mine)?.type || 'tour')}, {slotHold.when}, for {slotHold.headCount} {slotHold.headCount === 1 ? 'person' : 'people'}. A confirmation is on its way to {family!.email}.</p>
+				<div class="acts"><a class="btn btn-s btn-sm" href={`/tour?calendar=${slotHold.id}`}>Add to calendar</a><a class="btn btn-p btn-sm" href="/home">Back to home</a></div>
+			</div>
+		) : openSlots.length === 0 ? (
+			<EmptyState><p class="h3">No open times right now</p><p class="mute">Tell us what works and we’ll find a time.</p><a class="btn btn-p btn-sm" href="/tour?other=1">Request a time</a></EmptyState>
+		) : (
+			<form method="post" data-enhance data-optimistic="close-sheet" class="tb-form">
+				<input type="hidden" name="csrf" value={csrf} />
+				<input type="hidden" name="action" value="book" />
+				<SlotPicker slots={openSlots}>
+				<label class="tb-people"><span class="lbl">People coming</span><input name="people" class="inp" type="number" inputmode="numeric" min="1" step="1" required value={slotHold?.headCount ?? 1} aria-describedby="people-hint" /></label>
+				<p id="people-hint" class="mute small">Count everyone, children included.</p>
+				<button class="btn btn-p" data-busy="Sending…">Send request</button>
+				</SlotPicker>
+				<p class="tb-foot small mute">None of these work? <a href="/tour?other=1">Request a different time</a></p>
+			</form>
+		)}
+	</section>
+	<div class="stack g16">
+		{view.holds.length > 0 && (
+			<section class="card tb-reqs">
+				<h2 class="tb-rh">Your requests</h2>
+				<ul>
+					{view.holds.map((hold) => {
+						const people = `${hold.headCount} ${hold.headCount === 1 ? 'person' : 'people'}`;
+						const proposed = hold.status === 'proposed';
+						const title = hold.kind === 'slot' ? hold.when : proposed ? hold.proposedWhen : hold.otherTime || 'Any time';
+						// Past times are history: no Cancel, no Accept.
+						const state = hold.past ? { label: hold.kind === 'slot' ? 'Past' : 'This time has passed', tone: 'wait' }
+							: hold.kind === 'slot' ? { label: 'Booked', tone: 'ok' } : proposed ? { label: 'We suggested this time', tone: 'ask' } : { label: 'Waiting for a reply', tone: 'wait' };
+						return <li>
+							<span class="tb-rt"><strong>{title}</strong><span class="mute small"><span class={`tb-dot ${state.tone}`} aria-hidden="true" />{state.label} · {people}</span></span>
+							{hold.past ? null : proposed ? (
+								<form method="post" data-enhance data-optimistic="close-sheet"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="accept" /><input type="hidden" name="id" value={hold.id} /><button class="btn btn-p btn-sm">Accept</button></form>
+							) : <a class="tb-x small" href={`/tour?cancel=${hold.id}`}>Cancel</a>}
+						</li>;
+					})}
+				</ul>
+			</section>
+		)}
+		<section class="card tb-about">
+			<h2 class="tb-rh">About tours</h2>
+			{view.summary?.note && <p class="soft tb-note">{view.summary.note}</p>}
+			<dl class="dl">
+				<dt>Length</dt><dd>About an hour</dd>
+				<dt>Where</dt><dd>7160 Cahaba Valley Rd., Birmingham, AL 35242</dd>
+				<dt>Children</dt><dd>Welcome</dd>
+			</dl>
+		</section>
+	</div>
+</div>

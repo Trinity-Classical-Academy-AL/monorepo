@@ -1,16 +1,83 @@
 ---
+import FamilyTable from '../../components/pages/families/FamilyTable.astro';
+import FamilySheet from '../../components/pages/families/FamilySheet.astro';
+import PageHeader from '../../components/ui/PageHeader.astro';
+import EmptyState from '../../components/ui/EmptyState.astro';
+import Icon from '../../components/ui/Icon.astro';
+import SelectionBar from '../../components/ui/SelectionBar.astro';
+import Toast from '../../components/ui/Toast.astro';
+import { toastFrom } from '../../lib/actions.ts';
+import { TOUR_REQUEST_TOASTS } from '../../lib/pages/tour-request.ts';
 import PortalLayout from '../../layouts/PortalLayout.astro';
-import { formatChicago, getFamily, listFamilies } from '@tca/school';
+import { RouteTabs } from '../../components/RouteTabs.tsx';
+import { FilterSelect } from '../../components/FilterSelect.tsx';
+import { loadFamilyDirectory } from '../../lib/pages/families.ts';
+import { boardOnly } from '../../lib/board-access.ts';
+
 export const prerender = false;
-const family = await getFamily(Astro.locals.familyId);
+const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
-const families = await listFamilies('');
+const page = await loadFamilyDirectory(Astro, family);
+if (page instanceof Response) return page;
+
+const { tab, q } = page;
+const tabHref = (value: string) => value === 'all' ? '/admin/families' : `/admin/families?tab=${value}`;
+const exportHref = (() => { const url = new URL(Astro.url); url.searchParams.delete('family'); url.searchParams.set('export', '1'); return url.pathname + url.search; })();
+const toast = toastFrom(Astro.url, { 'child-saved': 'Child saved. No email was sent.', 'child-removed': 'Child removed. No email was sent.', enrolled: (value) => `Marked enrolled. No email was sent.${value === '1' ? '' : ` ${value}`}`, removed: (count) => `Removed ${count} ${count === '1' ? 'family' : 'families'} from the list.`, ...TOUR_REQUEST_TOASTS });
+// Board: no CSV export and no merge or remove (the server refuses them too).
+const limited = boardOnly(Astro.locals.roles ?? []);
+// The CSV: a plain GET only (a post that failed must not fall through to it), and never for Board.
+if (Astro.url.searchParams.get('export') === '1' && Astro.request.method === 'GET' && !limited) return page.exportResponse();
+// Status: the milestones families on this tab are at (the chosen one stays listed even at zero).
+const statuses = page.statusCounts.filter((item) => item.count > 0 || item.value === page.status);
+// Narrow screens fold the filter pills and the sort into one "Filters" toggle; its badge counts what's narrowed.
+const activeFilters = (tab === 'enrolled' ? ['contact', 'activity'] : ['status', 'contact', 'activity']).filter((key) => Astro.url.searchParams.get(key)).length;
+const sort = Astro.url.searchParams.get('sort') ?? '';
+const sorts = [['', 'Default order'], ['-last-activity', 'Newest activity'], ['last-activity', 'Oldest activity'], ['family', 'Name A–Z'], ['-family', 'Name Z–A'], ['-status', 'Furthest along'], ['contact', 'Not contacted first']];
 ---
 <PortalLayout title="Families — TCA Portal" current="/admin/families" roles={family.roles} name={family.name} email={family.email}>
-	<header class="phead"><h1 class="h1">Families</h1></header>
-	{families.length === 0 ? <div class="empty"><p class="h3">No families yet</p></div> : (
-		<div class="tbox"><table class="t"><thead><tr><th>Joined</th><th>Name</th><th>Email</th><th>Phone</th></tr></thead><tbody>
-			{families.slice(0, 200).map((row) => <tr><td>{formatChicago(row.createdAt, false)}</td><td>{row.name || '—'}</td><td>{row.email}</td><td>{row.phone || '—'}</td></tr>)}
-		</tbody></table></div>
-	)}
+	<PageHeader>
+		<h1>Families</h1>
+		<RouteTabs slot="tabs" client:load label="Families" tabs={[
+			{ href: tabHref('all'), label: 'All', current: tab === 'all' },
+			{ href: tabHref('enrolled'), label: 'Enrolled', current: tab === 'enrolled' },
+			{ href: tabHref('prospects'), label: 'Prospects', current: tab === 'prospects' },
+		]} />
+		{!limited && <Fragment slot="actions"><a class="btn btn-s btn-sm" href={exportHref}>Export CSV</a></Fragment>}
+	</PageHeader>
+	{toast && <Toast>{toast}</Toast>}
+	{page.error && !page.selected && <p class="alert alert-err" role="alert">{page.error}</p>}
+	<form class="tools" method="get" data-local-search={!q ? true : undefined}>
+		{tab !== 'all' && <input type="hidden" name="tab" value={tab} />}
+		{['status', 'contact', 'activity'].map((key) => Astro.url.searchParams.get(key) && <input type="hidden" name={key} value={Astro.url.searchParams.get(key)} />)}
+		<label class="srch"><Icon name="search" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /><input class="inp" name="q" value={q} placeholder="Search name, email or child" aria-label="Search name, email or child" /></label>
+		<button type="button" class="fd-ftog" data-filters-toggle aria-expanded="false"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M4 7h16M7 12h10M10 17h4" /></svg>Filters{activeFilters > 0 && <span class="fd-fn" aria-label={`${activeFilters} active`}>{activeFilters}</span>}</button>
+		<div class="filters" role="group" aria-label="Filters">
+			{tab !== 'enrolled' && <FilterSelect client:idle param="status" label="Status" value={page.status} options={[{ value: '', label: 'All' }, ...statuses.map((item) => ({ value: item.value, label: `${item.label} · ${item.count}` }))]} />}
+			<FilterSelect client:idle param="contact" label="Contact" value={page.contact} options={[{ value: '', label: 'All' }, ...page.contactCounts.map((item) => ({ value: item.value, label: `${item.label} · ${item.count}` }))]} />
+			<FilterSelect client:idle param="activity" label="Last activity" value={page.activity} options={[
+				{ value: '', label: 'This school year' },
+				{ value: '7', label: 'Last 7 days' },
+				{ value: '30', label: 'Last 30 days' },
+				{ value: '90', label: 'Last 90 days' },
+				{ value: 'all', label: 'All time' },
+			]} />
+			<label class="fd-sort"><span>Sort</span><select class="inp" data-sort-select aria-label="Sort families">{sorts.map(([value, label]) => <option value={value} selected={value === sort}>{label}</option>)}</select></label>
+		</div>
+	</form>
+	<FamilyTable view={page} />
+	<EmptyState data-search-empty hidden><p class="h3">No families match your search</p></EmptyState>
+	{!limited && <SelectionBar><button type="button" class="btn btn-gd btn-sm" data-selection-action="/admin/families/remove" title="Remove from the Families list">Remove…</button><button type="button" class="btn btn-p btn-sm" data-selection-action="/admin/families/merge" data-min="2" title="Select two or more families to merge">Merge families…</button></SelectionBar>}
+	{/* ?tour=1, ?child= and ?enroll=1 edit in place inside the family's sheet (TourTimeForm, ChildForm). */}
+	<FamilySheet slot="overlay" view={page} />
 </PortalLayout>
+<script>
+	// Narrow toolbar: the Filters button shows or hides the pills and sort (portal.css, "Families directory").
+	document.addEventListener('click', (event) => {
+		const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('[data-filters-toggle]') : null;
+		if (!button) return;
+		const open = button.getAttribute('aria-expanded') !== 'true';
+		button.setAttribute('aria-expanded', String(open));
+		button.form?.toggleAttribute('data-open', open);
+	});
+</script>

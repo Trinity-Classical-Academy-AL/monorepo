@@ -1,5 +1,6 @@
 ---
 import SignLayout from '../layouts/SignLayout.astro';
+import { PasswordField } from '../components/PasswordField.tsx';
 import { resetPassword, recordAttempt, tooManyAttempts } from '@tca/school';
 import { clientKey, csrfOk, csrfToken } from '../lib/security.ts';
 
@@ -29,20 +30,19 @@ if (Astro.request.method === 'POST') {
 		<div class="si-col">
 			{done ? (
 				<>
-					<div class="si-mark"><img src="/assets/img/emblem-green.svg" alt="" /><h1>Password updated</h1></div>
-					<p class="soft">Sign in with your new password.</p>
-					<p><a class="btn btn-p btn-pill btn-block" href="/">Continue to TCA Portal</a></p>
+					<div class="si-mark"><img src="/assets/img/emblem-green.svg" alt="Trinity Classical Academy" /><h1>Password updated</h1><p>Other devices were signed out.</p></div>
+					<a class="btn btn-p btn-pill btn-block" href="/">Continue to TCA Portal</a>
 				</>
 			) : (
 				<>
-					<div class="si-mark"><img src="/assets/img/emblem-green.svg" alt="" /><h1>Choose a new password</h1></div>
+					<div class="si-mark"><img src="/assets/img/emblem-green.svg" alt="Trinity Classical Academy" /><h1>Choose a new password</h1></div>
 					<form class="form" method="post">
 						<input type="hidden" name="csrf" value={csrf} />
 						<input type="hidden" name="token" value={token} />
 						<div class="field">
 							<label class="lbl" for="password">New password</label>
 							<p class="hint">At least 10 characters</p>
-							<div class="pw"><input id="password" name="password" class="inp" type="password" autocomplete="new-password" /><button type="button" class="pw-t">Show</button></div>
+							<PasswordField client:load id="password" name="password" autoComplete="new-password" />
 						</div>
 						{error && <p class="alert alert-err" role="alert">{error}</p>}
 						<button class="btn btn-p btn-pill btn-block">Save password</button>
@@ -50,7 +50,6 @@ if (Astro.request.method === 'POST') {
 				</>
 			)}
 		</div>
-		<p class="si-foot">Trouble signing in? <a href="https://trinityclassical.academy/contact">Contact the school office</a>.</p>
+		<p class="si-foot">Trouble signing in? <a href="https://trinityclassical.academy/contact" target="_blank" rel="noopener">Contact the school office</a>.</p>
 	</div>
 </SignLayout>
-<script is:inline>document.querySelectorAll('.pw-t').forEach((button) => button.addEventListener('click', () => { const input = button.parentElement.querySelector('input'); input.type = input.type === 'password' ? 'text' : 'password'; button.textContent = input.type === 'password' ? 'Show' : 'Hide'; }));</script>

@@ -1,39 +1,88 @@
 ---
+import Toast from '../components/ui/Toast.astro';
 import PortalLayout from '../layouts/PortalLayout.astro';
-import { FORMALOO_APPLY_URL, activeBooking, formatChicago, getFamily, upcomingEvents } from '@tca/school';
+import Icon from '../components/ui/Icon.astro';
+import { csrfToken } from '../lib/security.ts';
+import { familyEnrollments, formatChicago, formatTourWhen, listFamilyApplications, upcomingEvents, familyTourView, interviewRequestUrl } from '@tca/school';
+import { trackApplication } from '../lib/application-tracker.ts';
 
 export const prerender = false;
-const family = await getFamily(Astro.locals.familyId);
+const family = Astro.locals.family;
 if (!family) return Astro.redirect('/');
-const booking = await activeBooking(family.id);
-const events = await upcomingEvents();
+const [events, tour, applications, enrollments] = await Promise.all([upcomingEvents(new Date(), 'prospective'), familyTourView(family.id), listFamilyApplications(family.id), familyEnrollments(family.id)]);
+const tracked = applications.map((app) => ({ app, track: trackApplication(app) })).filter((item) => !item.track.closed);
+const booking = tour.holds.find((hold) => hold.kind === 'slot');
+const nextTour = tour.slots.find((slot) => slot.type === 'tour' && !slot.unavailable);
+const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
 ---
 <PortalLayout title="Home — TCA Portal" current="/home" roles={family.roles} name={family.name} email={family.email}>
-	<header class="phead">
-		<h1 class="h1">Thanks for your interest in Trinity Classical Academy</h1>
-		<p class="lead">Start with a tour. Your account keeps your requests and family details in one place.</p>
-	</header>
-	<div class="grid2">
-		<section class="card">
-			<h2 class="h2">Visit the school</h2>
-			<p class="soft">Tours run the second Wednesday of January, February and March. Open house dates are listed too.</p>
-			<div class="acts" style="margin-top:12px"><a class="btn btn-p" href="/tour">Request a tour</a></div>
-		</section>
-		<section class="card">
-			<h2 class="h2">Apply in Formaloo</h2>
-			<p class="soft">Applications are handled in Formaloo. Updates about an application come by email from Formaloo.</p>
-			<div class="acts" style="margin-top:12px"><a class="btn btn-s" href={FORMALOO_APPLY_URL} target="_blank" rel="noopener">Open the application</a></div>
-		</section>
+	{Astro.url.searchParams.get('welcome') && <Toast params={['welcome']}>Account created. You’re signed in.</Toast>}
+	<header class="ahead"><div><h1>Home</h1></div></header>
+	{tracked.length > 0 && <section class="attention">
+		<div class="attention-h"><h2 class="ev-h">Your application</h2><a href="/applications">View details</a></div>
+		<ul class="doc-list">{tracked.map(({ app, track }) => <li><a class="doc-row" href="/applications"><span class="form-ic" aria-hidden="true"><Icon name="application" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></span><span class="doc-t"><strong>{app.children.map((kid) => kid.name.split(' ')[0]).join(', ') || 'Your application'} · {app.schoolYear}</strong><span class="mute">{track.todo || track.steps.find((step) => step.state === 'current')?.detail || track.headline}</span></span><span class:list={['badge', track.tone]}>{track.headline}</span></a></li>)}</ul>
+	</section>}
+	<div class="two" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+		<div class="stack g16">
+			<section class="card">
+				<div class="card-h"><h2 class="h2">{tour.holds.length ? 'Your tours' : 'Visit the school'}</h2>{tour.holds.length > 0 && <a href="/tour">Manage</a>}</div>
+				{tour.holds.length === 0 ? <div class="stack g8"><p class="h3">{nextTour ? `Next open tour: ${formatTourWhen(nextTour.date, nextTour.start, nextTour.end)}` : 'No tour times are open right now'}</p><p class="soft">{nextTour ? tour.summary?.note || 'Tours run during a normal school day.' : 'Request a tour and tell us what works. We’ll find a time.'}</p></div> : tour.holds.map((hold) => (
+					<div class="r"><span class="stack g4"><span class="h3">{hold.kind === 'slot' ? 'Campus tour' : hold.status === 'proposed' ? 'School proposed a time' : 'Different time requested'}</span><span class="mute">{hold.when || hold.proposedWhen || hold.otherTime} · {hold.headCount} people</span></span><span class="rowx">{hold.kind === 'slot' ? <span class="badge b-green">Booked</span> : hold.status === 'proposed' ? <span class="badge b-gray">Needs reply</span> : <span class="badge b-gray">Pending</span>}{hold.status === 'proposed' && <form method="post" action="/tour" data-enhance data-optimistic="close-sheet"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="accept" /><input type="hidden" name="id" value={hold.id} /><button class="btn btn-p btn-sm">Accept</button></form>}{hold.status === 'proposed' && <a class="btn btn-s btn-sm" href={`/tour?cancel=${hold.id}`}>Decline</a>}</span></div>
+				))}
+				<div class="acts" style="margin-top:16px">
+					<a class="btn btn-p btn-sm" href="/tour">{booking ? 'Manage' : 'Request a tour'}</a>
+					{applications.length === 0 && <a class="btn btn-s btn-sm" href={interviewRequestUrl()}>Request an interview</a>}
+				</div>
+			</section>
+			<section class="card">
+				<div class="card-h"><h2 class="h2">Upcoming events</h2><a href="/events">View all</a></div>
+				{events.length === 0 ? <p class="soft">Nothing is scheduled right now.</p> : (
+					<div class="rows">
+						{events.slice(0, 3).map((event) => (
+							<a class="r" href="/events" style="text-decoration:none;color:inherit"><span class="stack g4"><span class="h3">{event.title}</span><span class="mute">{formatChicago(event.startsAt)}</span></span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></a>
+						))}
+					</div>
+				)}
+			</section>
+		</div>
+		<div class="stack g16">
+			{/* A one-time question for new accounts: a quiet line, dismissible on this device. */}
+			{(Date.now() - Date.parse(family.createdAt) < 30 * 86400000) && <p class="join-hint" data-join-hint hidden>
+				<span>Spouse already on the portal? <a href="/account?dialog=join">Join their family</a></span>
+				<button type="button" class="join-x" data-join-dismiss aria-label="Dismiss"><Icon name="close" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></button>
+			</p>}
+			<section class="card">
+				<div class="card-h"><h2 class="h2">About the school</h2></div>
+				<dl class="dl">
+					<dt>Approach</dt><dd>Classical and Christian, ACCS-mentored</dd>
+					<dt>Grades</dt><dd>K–8, adding a grade each year toward K–12</dd>
+					<dt>Church</dt><dd>Under the care of Trinity Presbyterian Church (CREC)</dd>
+					<dt>Location</dt><dd>7160 Cahaba Valley Rd., Birmingham, AL 35242</dd>
+				</dl>
+				<div class="rows linklist">
+					<a href="https://trinityclassical.academy/our-vision" target="_blank" rel="noopener" class="r" style="text-decoration:none;color:inherit"><span>About Trinity</span><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+					<a href="https://trinityclassical.academy/our-philosophy" target="_blank" rel="noopener" class="r" style="text-decoration:none;color:inherit"><span>Our classical approach</span><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+					<a href="https://trinityclassical.academy/curriculum" target="_blank" rel="noopener" class="r" style="text-decoration:none;color:inherit"><span>Curriculum</span><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+					<a href="https://trinityclassical.academy/resources/tuition" target="_blank" rel="noopener" class="r" style="text-decoration:none;color:inherit"><span>Tuition overview</span><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+					<a href="https://trinityclassical.academy/faq" target="_blank" rel="noopener" class="r" style="text-decoration:none;color:inherit"><span>FAQ</span><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+				</div>
+			</section>
+		</div>
 	</div>
-	<section class="card" style="margin-top:16px">
-		<h2 class="h2">Your tour requests</h2>
-		{booking ? <p class="soft">{booking.tourDate} · {booking.headCount} {booking.headCount === 1 ? 'person' : 'people'}</p> : <p class="soft">None yet.</p>}
-		<div class="acts" style="margin-top:12px"><a class="btn btn-s" href="/tour">Request a tour</a></div>
-	</section>
-	<section class="card" style="margin-top:16px">
-		<div class="between"><h2 class="h2">Upcoming events</h2><a href="/events">All events</a></div>
-		{events.length === 0 ? <p class="soft">Nothing is scheduled right now.</p> : events.slice(0, 3).map((event) => (
-			<p class="r"><span><strong>{event.title}</strong><br /><span class="mute">{formatChicago(event.startsAt)}</span></span></p>
-		))}
-	</section>
 </PortalLayout>
+
+<script>
+	const KEY = 'tca:join-hint-dismissed';
+	const show = () => {
+		let dismissed = false;
+		try { dismissed = localStorage.getItem(KEY) === '1'; } catch {}
+		document.querySelectorAll<HTMLElement>('[data-join-hint]').forEach((hint) => { hint.hidden = dismissed; });
+	};
+	show();
+	document.addEventListener('astro:page-load', show);
+	document.addEventListener('click', (event) => {
+		if (!(event.target as Element).closest('[data-join-dismiss]')) return;
+		try { localStorage.setItem(KEY, '1'); } catch {}
+		document.querySelectorAll<HTMLElement>('[data-join-hint]').forEach((hint) => { hint.hidden = true; });
+	});
+</script>

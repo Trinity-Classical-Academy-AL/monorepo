@@ -1,0 +1,14 @@
+---
+import PageHeader from '../../ui/PageHeader.astro';
+import { RouteTabs } from '../../RouteTabs.tsx';
+/** Developer → Emails: one title, two views (the copy of every email, and every send). */
+interface Props { view: 'templates' | 'log' }
+const { view } = Astro.props;
+---
+<PageHeader>
+	<h1>Emails</h1>
+	<RouteTabs slot="tabs" client:load label="Emails" tabs={[
+		{ href: '/developer/emails', label: 'Templates', current: view === 'templates' },
+		{ href: '/developer/emails/log', label: 'Audit log', current: view === 'log' },
+	]} />
+</PageHeader>

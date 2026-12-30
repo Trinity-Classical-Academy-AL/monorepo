@@ -1,0 +1,55 @@
+---
+import Sheet from '../../ui/Sheet.astro';
+import SheetHeader from '../../ui/SheetHeader.astro';
+import SheetBody from '../../ui/SheetBody.astro';
+import Icon from '../../ui/Icon.astro';
+import { AUDIT_RESULTS, portalOrigin, reasonLabel, resendDashboardUrl, type AuditEntry } from '@tca/school';
+/**
+ * One email_log attempt. The HTML body renders in a sandboxed frame with no scripts,
+ * forms or same-origin access; it's only ever shown, never run.
+ */
+interface Props {
+	entry: AuditEntry | null;
+	status: { ok: true; lastEvent: string } | { ok: false; error: string } | null;
+	openUrl: string; closeUrl: string; statusUrl: string;
+	canCheck: boolean; origin: string;
+}
+const { entry, status, openUrl, closeUrl, statusUrl, canCheck, origin } = Astro.props;
+const result = entry ? AUDIT_RESULTS.find((item) => item.value === entry.result)! : null;
+const at = entry ? new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'America/Chicago', timeZoneName: 'short' }).format(new Date(entry.at)) : '';
+// Images in the body load from this site (the live site may not have new assets yet).
+const html = entry?.bodyHtml ? entry.bodyHtml.replaceAll(`${portalOrigin()}/assets/`, `${origin}/assets/`) : '';
+const event = (value: string) => value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+---
+{entry && result && <Sheet openUrl={openUrl} closeUrl={closeUrl} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Email details', class: 'ssheet al-sheet' }}>
+	<SheetHeader closeHref={closeUrl}><div class="sh-tt"><h2 class="h2 al-sheet-t" title={entry.subject}>{entry.subject || '(no subject)'}</h2></div></SheetHeader>
+	<SheetBody>
+		<section class="sh-sec">
+			<dl class="kv">
+				<div><dt>Result</dt><dd class="kv-flow"><span class:list={['badge', result.tone]}>{result.label}</span>{entry.reason && <span class="mute">{reasonLabel(entry.reason)}</span>}</dd></div>
+				<div><dt>When</dt><dd class="kv-wrap">{at}</dd></div>
+				<div><dt>Email</dt><dd class="kv-flow"><span>{entry.label}</span>{entry.template && <code class="et-key">{entry.template}</code>}</dd></div>
+				<div><dt>To</dt><dd class="kv-wrap al-break">{entry.recipient || '—'}</dd></div>
+				<div><dt>Subject</dt><dd class="kv-wrap">{entry.subject}</dd></div>
+				<div><dt>Resend</dt><dd class="kv-flow">{entry.resendId
+					? <><a href={resendDashboardUrl(entry.resendId)} target="_blank" rel="noopener noreferrer" class="al-rid" title="Open in Resend">{entry.resendId}<Icon name="external" aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></a>
+						{canCheck && !status && <a href={statusUrl} data-astro-prefetch="false" class="small">Check status</a>}</>
+					: <span class="mute">{entry.delivered ? 'No message id (sent before ids were kept)' : 'Not sent, so no message id'}</span>}</dd></div>
+				{status && <div><dt>Status</dt><dd class="kv-wrap">{status.ok ? <span class="badge b-green">{event(status.lastEvent)}</span> : <span class="mute">{status.error}</span>}</dd></div>}
+			</dl>
+		</section>
+		<section class="sh-sec">
+			<h3 class="sh-k">Body as sent</h3>
+			{entry.bodyText === null && entry.bodyHtml === null ? (
+				<p class="al-nobody">Body not captured — sent before audit logging was added.</p>
+			) : (
+				<>
+					{html && <iframe class="al-frame" title="Email body" sandbox="" referrerpolicy="no-referrer" srcdoc={html} loading="lazy" />}
+					{entry.bodyText !== null && (html
+						? <details class="mail-text"><summary class="mute small">Plain-text version</summary><pre class="al-text">{entry.bodyText}</pre></details>
+						: <pre class="al-text">{entry.bodyText}</pre>)}
+				</>
+			)}
+		</section>
+	</SheetBody>
+</Sheet>}

@@ -18,16 +18,24 @@ test('footer has the 2026 school copyright without an admin link', () => {
 	assert.doesNotMatch(footer, /CMS/i);
 });
 
-test('the public site has no /admin page; staff tools are a separate app', () => {
+test('the public site has no /admin page; staff tools live in the portal', () => {
 	assert.equal(existsSync(urlFor('src/pages/admin.astro')), false);
-	assert.equal(existsSync(urlFor('admin/netlify.toml')), true);
-	assert.match(read('admin/netlify.toml'), /admin\.trinityclassical\.academy|trinityclassical\.academy\/api/);
+	assert.equal(existsSync(urlFor('admin')), false);
+	assert.equal(existsSync(urlFor('portal/src/pages/admin/index.astro')), true);
 	assert.match(read('docs/staff-api.md'), /TCA_ADMIN_TOKEN/);
 	assert.match(read('docs/staff-api.md'), /tca_admin_session/);
 	assert.match(read('src/layouts/Layout.astro'), /google-site-verification/);
 	assert.match(read('src/layouts/Layout.astro'), /PostHog/);
 	assert.match(read('src/lib/admissions/auth.ts'), /timingSafeEqual/);
-	assert.match(read('src/lib/admissions/defaults.ts'), /tca:banner:dismissed/);
+	assert.doesNotMatch(read('src/lib/admissions/defaults.ts'), /tca:banner:dismissed/);
+});
+
+test('the public announcement banner cannot be dismissed and ignores stored dismissals', () => {
+	const script = read('src/scripts/banner.ts');
+	const markup = read('src/components/AnnouncementBanner.astro');
+	assert.doesNotMatch(script, /localStorage|sessionStorage|document\.cookie|dismiss/i);
+	assert.doesNotMatch(markup, /data-banner-dismiss|Dismiss announcement|localStorage/);
+	assert.match(markup, /data-banner-close/, 'the detail dialog keeps its close buttons');
 });
 
 test('curriculum content endpoint uses Netlify Blobs and bearer-token protected writes', () => {

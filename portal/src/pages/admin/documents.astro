@@ -1,0 +1,25 @@
+---
+import PageHeader from '../../components/ui/PageHeader.astro';
+import Toast from '../../components/ui/Toast.astro';
+import DocumentsTable from '../../components/pages/documents/DocumentsTable.astro';
+import DocumentSheet from '../../components/pages/documents/DocumentSheet.astro';
+import NewDocumentSheet from '../../components/pages/documents/NewDocumentSheet.astro';
+import PortalLayout from '../../layouts/PortalLayout.astro';
+
+import { loadDocuments } from '../../lib/pages/documents.ts';
+
+/** Admin › Documents: everything families and staff read, written here or uploaded, in one list. */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const page = await loadDocuments(Astro, family);
+if (page instanceof Response) return page;
+const { toast } = page;
+---
+<PortalLayout title="Documents — TCA Portal" current="/admin/documents" roles={family.roles} name={family.name} email={family.email}>
+	{toast && <Toast>{toast}</Toast>}
+	<PageHeader actions={{ "class": "acts" }}><div><h1>Documents</h1></div><Fragment slot="actions"><a class="btn btn-p btn-sm" href="/admin/documents?sheet=new">New document</a></Fragment></PageHeader>
+	<DocumentsTable view={page} />
+	<NewDocumentSheet slot="overlay" view={page} />
+	<DocumentSheet slot="overlay" view={page} />
+</PortalLayout>

@@ -1,0 +1,22 @@
+---
+import PageHeader from '../../../components/ui/PageHeader.astro';
+import Toast from '../../../components/ui/Toast.astro';
+import FormsTable from '../../../components/pages/documents/FormsTable.astro';
+import FormSheet from '../../../components/pages/documents/FormSheet.astro';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import { loadForms } from '../../../lib/pages/forms.ts';
+
+/** Admin › Forms: forms families fill out (their "To do"), each with a tracker at /admin/forms/<id>. */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const page = await loadForms(Astro, family);
+if (page instanceof Response) return page;
+const { toast } = page;
+---
+<PortalLayout title="Forms — TCA Portal" current="/admin/forms" roles={family.roles} name={family.name} email={family.email}>
+	{toast && <Toast>{toast}</Toast>}
+	<PageHeader actions={{ "class": "acts" }}><div><h1>Forms</h1></div><Fragment slot="actions"><a class="btn btn-p btn-sm" href="/admin/forms?sheet=form">New form</a></Fragment></PageHeader>
+	<FormsTable view={page} />
+	<FormSheet slot="overlay" view={page} />
+</PortalLayout>

@@ -1,0 +1,101 @@
+---
+import BoardHeader from '../../../components/pages/board/BoardHeader.astro';
+import Toast from '../../../components/ui/Toast.astro';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import { runActions, toastFrom } from '../../../lib/actions.ts';
+import { csrfToken } from '../../../lib/security.ts';
+import { addBoardMember, addBoardRole, addBoardRoleToAll, listBoardMembers, PERSON_ROLES, removeBoardMember } from '@tca/school';
+
+/**
+ * Board members: who is on the board. Roles add up (docs/board-role-design.md): adding someone gives
+ * them the Board role ON TOP of what they have (Admin, Super admin, Teacher… all stay; nothing is ever
+ * removed here). A new person gets a portal account with Board only and the board invite (the one email).
+ * Each row shows the person's roles; a member with an account but no Board gets Add Board role (one
+ * click, or everyone at once): additive, idempotent, no email. Adding, Add Board role and removing take
+ * a super admin (as on People). Board-only people never reach this page (lib/board-access.ts).
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
+const by = Astro.locals.sessionEmail || family.email;
+const self = '/admin/board/members';
+const superAdmin = (Astro.locals.roles ?? []).includes('super_admin');
+const result = await runActions(Astro, {
+	add: async (form) => {
+		const outcome = await addBoardMember({ name: String(form.get('name') ?? ''), email: String(form.get('email') ?? ''), by, superAdmin });
+		return outcome.ok ? { redirect: `${self}?added=1` } : { error: outcome.error };
+	},
+	'add-board-role': async (form) => {
+		const outcome = await addBoardRole({ id: String(form.get('id') ?? ''), by, superAdmin });
+		return outcome.ok ? { redirect: `${self}?board-role=1` } : { error: outcome.error };
+	},
+	'add-board-role-all': async () => {
+		const outcome = await addBoardRoleToAll({ by, superAdmin });
+		return outcome.ok ? { redirect: `${self}?board-role-all=${outcome.added}` } : { error: outcome.error };
+	},
+	remove: async (form) => {
+		const outcome = await removeBoardMember({ id: String(form.get('id') ?? ''), by, superAdmin });
+		return outcome.ok ? { redirect: `${self}?removed=1` } : { error: outcome.error };
+	},
+});
+if ('redirect' in result) return Astro.redirect(result.redirect, result.status);
+const members = await listBoardMembers();
+const toast = toastFrom(Astro.url, {
+	added: 'Board member saved. They have Board access, on top of any access they already had.',
+	'board-role': 'Board role added. Their other access is unchanged. No email was sent.',
+	'board-role-all': (count) => `Board role added${/^\d{1,4}$/.test(count) ? ` for ${count === '1' ? '1 person' : `${count} people`}` : ''}. Everyone’s other access is unchanged. No email was sent.`,
+	removed: 'Removed from the board. Their Board access is removed.',
+});
+const who = (member: (typeof members)[number]) => member.name || member.email;
+const roleLabel = (role: string) => PERSON_ROLES.find((item) => item.value === role)?.label ?? role;
+const missingBoard = members.filter((member) => member.hasAccount && !member.board).length;
+---
+<PortalLayout title="Board members — TCA Portal" current="/admin/board" roles={family.roles} name={family.name} email={family.email}>
+	<BoardHeader current="/admin/board/members" />
+	{toast && <Toast>{toast}</Toast>}
+	{result.error && <p class="alert alert-err" role="alert">{result.error}</p>}
+	<div class="dgrid">
+		<div class="dcol">
+			<section class="panel">
+				<div class="panel-h"><h2 class="h2">Board members</h2><span class="mute">{members.length}</span></div>
+				{members.length === 0 ? <p class="panel-b mute">No board members yet.</p> : <ul class="plist plist-tall">{members.map((member) => (
+					<li>
+						<span class="grow-trunc"><strong>{member.name || member.email}</strong> <span class="mute">{member.email}</span></span>
+						<span class="role-chips" aria-label="Roles">{!member.hasAccount ? <span class="badge b-gray">No account</span> : member.roles.length === 0 ? <span class="badge b-gray">No access</span>
+							: member.roles.map((role) => <span class:list={['badge', role === 'board' ? 'b-green' : 'b-gray']}>{roleLabel(role)}</span>)}</span>
+						{superAdmin && member.hasAccount && !member.board && <form method="post"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="add-board-role" /><input type="hidden" name="id" value={member.id} />
+							<button class="btn btn-s btn-sm" data-busy="Adding…" title={`Adds Board to ${who(member)}’s access. Nothing is removed. No email.`}>Add Board role</button>
+						</form>}
+						{superAdmin && <form method="post"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="remove" /><input type="hidden" name="id" value={member.id} />
+							<button class="btn btn-g btn-sm" data-confirm={`Take ${who(member)} off the board list and the rotation? Their Board access goes too; their portal account and any other access stay.`} data-confirm-yes="Remove from board">Remove from board</button>
+						</form>}
+					</li>
+				))}</ul>}
+				{superAdmin && missingBoard > 0 && <form method="post" class="panel-b board-all">
+					<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="add-board-role-all" />
+					<p class="mute small">{missingBoard === 1 ? '1 member with a portal account doesn’t have the Board role yet.' : `${missingBoard} members with a portal account don’t have the Board role yet.`} Adding it keeps all their other access. No email is sent.</p>
+					<div><button class="btn btn-s btn-sm" data-busy="Adding…">Add Board role to everyone on the list</button></div>
+				</form>}
+			</section>
+		</div>
+		<div class="dcol">
+			<section class="panel">
+				<div class="panel-h"><h2 class="h2">Add a board member</h2></div>
+				{superAdmin ? <form method="post" class="panel-b board-form">
+					<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="add" />
+					<label class="field"><span class="lbl">Name</span><input class="inp" name="name" required maxlength="120" placeholder="First Last" /></label>
+					<label class="field"><span class="lbl">Email</span><input class="inp" type="email" name="email" required placeholder="name@example.com" /></label>
+					<p class="mute small">They get the Board role: Families, applications, notes and Contacted, and this schedule (read only). If they already have a portal account, Board is added to their access and nothing else changes. If not, we make one with Board only. They get one email: a board invite with a sign-in link (see Emails).</p>
+					<div><button class="btn btn-p btn-sm" data-busy="Adding…">Add as board member</button></div>
+				</form> : <p class="panel-b mute">Only a super admin can add board members. Board members get each interview request and the daily summary, with families’ contact details.</p>}
+			</section>
+		</div>
+	</div>
+</PortalLayout>
+<style>
+	.board-form { display: flex; flex-direction: column; gap: 12px; }
+	.plist li form { display: inline-flex; }
+	.role-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+	.board-all { display: flex; flex-direction: column; gap: 8px; }
+</style>

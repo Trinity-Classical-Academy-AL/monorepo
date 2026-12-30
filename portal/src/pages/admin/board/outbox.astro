@@ -1,0 +1,88 @@
+---
+import BoardHeader from '../../../components/pages/board/BoardHeader.astro';
+import Toast from '../../../components/ui/Toast.astro';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import { runActions, toastFrom } from '../../../lib/actions.ts';
+import { csrfToken } from '../../../lib/security.ts';
+import { formatChicago, listOutbox, previewBoardDailySummary } from '@tca/school';
+
+/**
+ * Board emails: every board email (to, subject, body) and what happened to it: sent, failed,
+ * skipped (no one on call, nothing new, not a board member) or logged (local or preview site).
+ * "Preview today's summary" composes the daily summary now as a preview; it is never sent.
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
+const self = '/admin/board/outbox';
+// Composing a preview writes to the outbox: Admin only. Board reads this page (lib/board-access.ts).
+const canCompose = (Astro.locals.roles ?? []).includes('admin');
+const result = await runActions(Astro, {
+	summary: async () => {
+		if (!canCompose) return { error: 'Only an admin can compose a preview.' };
+		const saved = await previewBoardDailySummary();
+		return { redirect: `${self}?email=${saved.id}&summary=1` };
+	},
+});
+if ('redirect' in result) return Astro.redirect(result.redirect, result.status);
+const KINDS: Record<string, string> = { 'oncall-interview': 'Interview request', 'daily-summary': 'Daily summary', 'board-invite': 'Board invite' };
+const kind = Object.hasOwn(KINDS, Astro.url.searchParams.get('kind') || '') ? Astro.url.searchParams.get('kind')! : '';
+const all = await listOutbox();
+const emails = kind ? all.filter((email) => email.kind === kind) : all;
+const selected = emails.find((email) => email.id === Astro.url.searchParams.get('email')) ?? emails[0] ?? null;
+const href = (params: Record<string, string>) => `${self}?${new URLSearchParams(Object.entries({ kind, ...params }).filter(([, value]) => value))}`;
+const toast = toastFrom(Astro.url, { summary: 'Today’s summary composed as a preview. Not sent.' });
+const STATUS: Record<string, [string, string]> = {
+	sent: ['Sent', 'b-green'], failed: ['Failed', 'b-red'], skipped: ['Skipped', 'b-gray'], logged: ['Logged, not sent', 'b-gray'],
+	preview: ['Preview, not sent', 'b-gray'], queued: ['Queued', 'b-gold'], sending: ['Sending', 'b-gold'], 'not-sent': ['Not sent', 'b-gray'],
+};
+const status = (value: string) => STATUS[value] ?? [value, 'b-gray'];
+---
+<PortalLayout title="Email preview — TCA Portal" current="/admin/board" roles={family.roles} name={family.name} email={family.email}>
+	<BoardHeader current="/admin/board/outbox" />
+	{toast && <Toast>{toast}</Toast>}
+	<p class="alert alert-ok board-note">Every board email is listed here with what happened to it. Board emails go only to board members: the on-call member (interview requests, the 7 AM summary) and new board members (their invite).</p>
+	<div class="tools board-tools">
+		<div class="board-filter">
+			<a class:list={['btn btn-sm', kind ? 'btn-g' : 'btn-s']} href={self}>All</a>
+			{Object.entries(KINDS).map(([value, label]) => <a class:list={['btn btn-sm', kind === value ? 'btn-s' : 'btn-g']} href={`${self}?kind=${value}`}>{label}</a>)}
+		</div>
+		{canCompose && <form method="post"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="summary" /><button class="btn btn-p btn-sm" data-busy="Composing…">Preview today’s summary</button></form>}
+	</div>
+	<div class="dgrid board-grid">
+		<div class="dcol">
+			{selected && <section class="panel">
+				<div class="panel-h"><h2 class="h2">{KINDS[selected.kind] ?? selected.kind}</h2><span class:list={['badge', status(selected.status)[1]]}>{status(selected.status)[0]}</span></div>
+				<dl class="panel-b kv">
+					<div><dt>To</dt><dd>{selected.toEmail ? `${selected.toName ? `${selected.toName} ` : ''}<${selected.toEmail}>` : 'No on-call member set'}</dd></div>
+					<div><dt>Subject</dt><dd><strong>{selected.subject}</strong></dd></div>
+					<div><dt>Composed</dt><dd>{formatChicago(selected.createdAt)}</dd></div>
+					{selected.sentAt && <div><dt>Sent</dt><dd>{formatChicago(selected.sentAt)}</dd></div>}
+					{selected.error && <div><dt>Note</dt><dd>{selected.error}</dd></div>}
+				</dl>
+				<pre class="panel-b board-body">{selected.body}</pre>
+			</section>}
+		</div>
+		<div class="dcol">
+			<section class="panel">
+				<div class="panel-h"><h2 class="h2">Emails</h2><span class="mute">{emails.length}</span></div>
+				{emails.length === 0 ? <p class="panel-b mute">No board emails yet.</p> : <ul class="plist">{emails.map((email) => (
+					<li class:list={['board-item', selected?.id === email.id && 'board-on']}><a class="board-link" href={href({ email: email.id })}>
+						<strong>{email.subject}</strong>
+						<span class="mute small">{status(email.status)[0]} · {KINDS[email.kind] ?? email.kind} · {email.toName || email.toEmail || 'No recipient'} · {formatChicago(email.createdAt)}</span>
+					</a></li>
+				))}</ul>}
+			</section>
+		</div>
+	</div>
+</PortalLayout>
+<style>
+	.board-note { margin-bottom: 12px; }
+	.board-tools { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+	.board-filter { display: flex; gap: 6px; flex-wrap: wrap; }
+	.board-body { white-space: pre-wrap; font-family: inherit; font-size: 14px; line-height: 1.55; margin: 0; border-top: 1px solid var(--line, #e5e5e0); }
+	.board-on { background: var(--hover, rgba(0, 0, 0, 0.04)); }
+	.board-link { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; color: inherit; text-decoration: none; padding: 2px 0; }
+	.board-item { display: block; }
+</style>

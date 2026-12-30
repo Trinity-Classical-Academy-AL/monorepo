@@ -1,0 +1,50 @@
+---
+import EmptyState from '../../../components/ui/EmptyState.astro';
+import Toast from '../../../components/ui/Toast.astro';
+import { toastFrom } from '../../../lib/actions.ts';
+import PageHeader from '../../../components/ui/PageHeader.astro';
+import Icon from '../../../components/ui/Icon.astro';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import { RouteTabs } from '../../../components/RouteTabs.tsx';
+import { chicagoToday, formatChicago, guardianForms } from '@tca/school';
+import { familyTodos } from '../../../lib/family-todos.ts';
+
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const tab = Astro.url.searchParams.get('tab') === 'submitted' ? 'submitted' : 'todo';
+const forms = await guardianForms(family.id);
+const todo = forms.filter((form) => form.status !== 'submitted');
+const done = forms.filter((form) => form.status === 'submitted');
+const rows = tab === 'submitted' ? done : todo;
+// Application steps that need the family show alongside forms.
+const appTodos = tab === 'todo' ? (await familyTodos(family.id, false)) : [];
+const today = chicagoToday();
+const toast = toastFrom(Astro.url, { draft: 'Draft saved. You can finish later.' });
+const due = (day: string) => day ? formatChicago(`${day}T12:00:00Z`, false) : '';
+const state = (form: (typeof forms)[number]) => form.status === 'submitted' ? { label: 'Submitted', tone: 'b-green' }
+	: form.dueOn && form.dueOn < today ? { label: 'Overdue', tone: 'b-gold' }
+	: form.status === 'draft' ? { label: 'Draft saved', tone: 'b-gray' } : { label: 'To do', tone: 'b-gray' };
+---
+<PortalLayout title="To do — TCA Portal" current="/g/forms" roles={family.roles} name={family.name} email={family.email}>
+	{toast && <Toast>{toast}</Toast>}
+	<PageHeader>
+		<h1>To do</h1>
+		<RouteTabs slot="tabs" client:load label="Forms" tabs={[
+			{ href: '/g/forms', label: `To do · ${todo.length + appTodos.length}`, current: tab === 'todo' },
+			{ href: '/g/forms?tab=submitted', label: `Submitted · ${done.length}`, current: tab === 'submitted' },
+		]} />
+	</PageHeader>
+	{rows.length === 0 && appTodos.length === 0 && tab === 'todo' && <EmptyState><p class="h3">You’re all caught up</p><p class="mute">New forms from the school show here, and we’ll email you.</p></EmptyState>}
+	{rows.length === 0 && tab === 'submitted' && <EmptyState><p class="h3">No submitted forms yet</p></EmptyState>}
+	{(rows.length > 0 || appTodos.length > 0) && <ul class="doc-list">{appTodos.map((item) => <li><a class="doc-row" href={item.href}><span class="form-ic" aria-hidden="true"><Icon name="application" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></span><span class="doc-t"><strong>{item.title}</strong><span class="mute">{item.context}</span></span><span class:list={['badge', item.badge.tone]}>{item.badge.label}</span></a></li>)}{rows.map((form) => {
+		const status = state(form);
+		return <li>
+			<a class="doc-row" href={form.status === 'submitted' ? `/g/forms/${form.id}?copy=1` : `/g/forms/${form.id}`}>
+				<span class:list={['form-ic', form.status === 'submitted' && 'done']} aria-hidden="true"><Icon name={form.status === 'submitted' ? 'check' : 'edit'} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></span>
+				<span class="doc-t"><strong>{form.title}</strong><span class="mute">{[`For ${form.student}`, form.status === 'submitted' ? form.submittedAt && `Submitted ${formatChicago(form.submittedAt, false)}` : form.dueOn && `Due ${due(form.dueOn)}`].filter(Boolean).join(' · ')}</span></span>
+				<span class:list={['badge', status.tone]}>{status.label}</span>
+			</a>
+		</li>;
+	})}</ul>}
+</PortalLayout>

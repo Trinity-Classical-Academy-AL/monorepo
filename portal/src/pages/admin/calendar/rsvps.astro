@@ -1,0 +1,31 @@
+---
+import PageHeader from '../../../components/ui/PageHeader.astro';
+import TourRequestSheet from '../../../components/pages/tour/TourRequestSheet.astro';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import { runActions } from '../../../lib/actions.ts';
+import { csrfToken } from '../../../lib/security.ts';
+import { tourRequestActions, tourRequestHref } from '../../../lib/pages/tour-request.ts';
+import { getTourRequest } from '@tca/school';
+
+/**
+ * The old RSVPs list is gone: who's coming is on each calendar item, and tour requests are handled on the
+ * family's sheet (Families, ?tour=<id>), listed atop the Calendar while they need a time. Old links land
+ * there. A request from someone with no portal account (no family sheet) still opens its tour sheet here.
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const params = Astro.url.searchParams;
+const draft: Record<string, string> = {};
+const result = await runActions(Astro, tourRequestActions((sent) => `/admin/calendar?tour-sent=${sent}`, draft));
+if ('redirect' in result) return Astro.redirect(result.redirect, result.status);
+const id = params.get('reply');
+const replying = id ? await getTourRequest(id) : null;
+if (!replying) return Astro.redirect('/admin/calendar');
+if (replying.familyId && !result.error) return Astro.redirect(tourRequestHref(replying));
+const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
+---
+<PortalLayout title="Tour request — Calendar — TCA Portal" current="/admin/calendar" roles={family.roles} name={family.name} email={family.email}>
+	<PageHeader><h1>Calendar</h1></PageHeader>
+	<TourRequestSheet slot="overlay" request={replying} csrf={csrf} error={result.error} draft={draft} openUrl={`/admin/calendar/rsvps?reply=${replying.id}`} closeUrl="/admin/calendar" />
+</PortalLayout>

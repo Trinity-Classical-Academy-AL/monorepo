@@ -1,0 +1,119 @@
+---
+import PageHeader from '../../../components/ui/PageHeader.astro';
+import EmptyState from '../../../components/ui/EmptyState.astro';
+import ConfirmDialog from '../../../components/ui/ConfirmDialog.astro';
+import Toast from '../../../components/ui/Toast.astro';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import { RouteTabs } from '../../../components/RouteTabs.tsx';
+import DocPage from '../../../components/pages/docs/DocPage.astro';
+import PublishEmail from '../../../components/pages/documents/PublishEmail.astro';
+import { publishSentence, visibilityLabel, ADMINS_SEE_EVERYTHING } from '@tca/school/document-access';
+import { formatChicago, versionName } from '@tca/school';
+import { loadDocReview } from '../../../lib/pages/doc-review.ts';
+import { AREA_COOKIE, documentsHome } from '../../../lib/nav.ts';
+
+/**
+ * One document's review workspace: every version is the same page (DocPage), with the version tabs
+ * above it. A draft has its comments beside it, and admins write in it in place (it saves itself).
+ * The header: Publish on a draft (or New draft when none is open), then admins' ⋯ menu: the version's
+ * date, Who can see it, Add/Edit label, Delete draft. Each opens a dialog below.
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const page = await loadDocReview(Astro, family);
+if (page instanceof Response) return page;
+const { csrf, admin, me, editable, commenting, doc, versions, version, draft, published, threads, anchors, counts, filter, href, confirm, toast, error, active, focus, recipients, visibilityOptions } = page;
+// Back to the list of the area they're in: Admin's one list, or Teacher's review list.
+const home = documentsHome((Astro.locals.roles ?? family.roles) as string[], Astro.cookies.get(AREA_COOKIE)?.value);
+const STATUS = { draft: 'Draft', published: 'Published', archived: 'Archived' } as const;
+// The ⋯ menu's quiet first line; the version tab's tooltip has the time too.
+const when = (item: { status: string; createdAt: string; publishedAt: string }, time = false) =>
+	item.status === 'draft' ? `Started ${formatChicago(item.createdAt, time)}` : `Published ${formatChicago(item.publishedAt, time)}`;
+const audience = visibilityLabel({ kind: 'page', audience: doc.audience });
+---
+<PortalLayout title={`${doc.title} — TCA Portal`} current="/staff/documents" roles={family.roles} name={family.name} email={family.email}>
+	{toast && <Toast>{toast}</Toast>}
+	<PageHeader>
+		<div><a class="back" href={home}>Documents</a><h1>{doc.title}</h1></div>
+		<Fragment slot="actions">
+			{editable && <a class="btn btn-p btn-sm" href={href({ confirm: 'publish' })}>Publish</a>}
+			{admin && !draft && <form method="post"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="start-draft" /><button class="btn btn-p btn-sm" data-busy="Starting…">New draft</button></form>}
+			{admin && version && (
+				<details class="del-menu del-down sd-menu" data-doc-menu>
+					<summary class="btn btn-g btn-sm" aria-label="More actions" title="More actions">⋯</summary>
+					<div class="del-pop" role="menu">
+						<p class="sd-menu-when">{when(version)}</p>
+						<a role="menuitem" href={href({ confirm: 'visibility' })}>Who can see it: {audience}</a>
+						<a role="menuitem" href={href({ confirm: 'label' })}>{version.label ? 'Edit label' : 'Add label'}</a>
+						{editable && <a role="menuitem" class="del-all" href={href({ confirm: 'delete-draft' })}>Delete draft</a>}
+					</div>
+				</details>
+			)}
+		</Fragment>
+		{version && (
+			<Fragment slot="tabs">
+				<RouteTabs client:load label="Versions" tabs={versions.map((item) => ({ href: `/staff/documents/${doc.slug}?version=${item.id}`, label: `${STATUS[item.status]} · ${versionName(item)}${item.label ? ` · ${item.label}` : ''}`, title: when(item, true), current: item.id === version.id }))} />
+			</Fragment>
+		)}
+	</PageHeader>
+	{error && <p class="alert alert-err" role="alert">{error}</p>}
+	{!version ? (
+		<EmptyState><p class="h3">No versions yet</p><p class="mute">{admin ? 'Start a draft to write the first version.' : 'An admin can start one.'}</p></EmptyState>
+	) : (
+		<div class="sd-work sd-scope">
+			<DocPage title={doc.title} body={version.body} editable={editable} commenting={commenting} versionId={version.id} csrf={csrf}
+				threads={threads} anchors={anchors} filter={filter} counts={counts} href={href} active={active} focus={focus} me={me} admin={admin} />
+		</div>
+	)}
+	{editable && version && (
+		<ConfirmDialog slot="overlay" overlay={{ hidden: confirm !== 'publish' }} dialog={{ class: 'dlg sd-dlg', role: 'alertdialog' }} openUrl={href({ confirm: 'publish' })} closeUrl={href()}>
+			<h2 class="h2">Publish {versionName(version)} of {doc.title}?</h2>
+			<form method="post">
+				<p class="soft" data-publish-sentence>{publishSentence({ kind: 'page', audience: doc.audience }, null)}</p>
+				{published && <p class="soft">{versionName(published)} is archived.</p>}
+				{counts.open > 0 && <p class="soft">{counts.open} {counts.open === 1 ? 'comment is' : 'comments are'} still open.</p>}
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="publish" /><input type="hidden" name="version" value={version.id} />
+				{recipients && <PublishEmail kind="page" counts={recipients} audience={doc.audience} />}
+				<div class="acts"><a class="btn btn-s" href={href()}>Cancel</a><button class="btn btn-p" data-busy="Publishing…">Publish</button></div>
+			</form>
+		</ConfirmDialog>
+	)}
+	{admin && version && (
+		<ConfirmDialog slot="overlay" overlay={{ hidden: confirm !== 'label' }} dialog={{ class: 'dlg sd-dlg', role: 'dialog', 'aria-label': 'Label' }} openUrl={href({ confirm: 'label' })} closeUrl={href()}>
+			<h2 class="h2">{version.label ? 'Edit the' : 'Add a'} label for {versionName(version)}</h2>
+			<form method="post">
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="label" /><input type="hidden" name="version" value={version.id} />
+				<label class="field"><span class="lbl">Label</span><input class="inp" name="label" value={version.label} maxlength="80" placeholder="e.g. 2026–27 School Year" /><span class="hint">Shown on the version’s tab and to readers. Leave it empty for none.</span></label>
+				<div class="acts"><a class="btn btn-s" href={href()}>Cancel</a><button class="btn btn-p" data-busy="Saving…">Save</button></div>
+			</form>
+		</ConfirmDialog>
+	)}
+	{admin && (
+		<ConfirmDialog slot="overlay" overlay={{ hidden: confirm !== 'visibility' }} dialog={{ class: 'dlg sd-dlg', role: 'dialog', 'aria-label': 'Who can see it' }} openUrl={href({ confirm: 'visibility' })} closeUrl={href()}>
+			<h2 class="h2">Who can see {doc.title}?</h2>
+			<form method="post">
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="visibility" />{version && <input type="hidden" name="version" value={version.id} />}
+				<fieldset class="field field-reset doc-vis">
+					<legend class="lbl">Who can see it</legend>
+					<div class="chips">{visibilityOptions.map((option) => <label class="chip"><input type="radio" name="audience" value={option.value} checked={option.value === doc.audience} />{option.label}</label>)}</div>
+					<ul class="doc-vis-hints">{visibilityOptions.map((option) => <li class="hint" data-vis={option.value}>{option.hint}</li>)}</ul>
+					<p class="hint doc-vis-admins">{ADMINS_SEE_EVERYTHING}</p>
+				</fieldset>
+				<p class="soft">Only the published version is ever shown to readers. Changing this emails no one.</p>
+				<div class="acts"><a class="btn btn-s" href={href()}>Cancel</a><button class="btn btn-p" data-busy="Saving…">Save</button></div>
+			</form>
+		</ConfirmDialog>
+	)}
+	{editable && version && (
+		<ConfirmDialog slot="overlay" overlay={{ hidden: confirm !== 'delete-draft' }} dialog={{ class: 'dlg sd-dlg', role: 'alertdialog' }} openUrl={href({ confirm: 'delete-draft' })} closeUrl={href()}>
+			<h2 class="h2">Delete this draft?</h2>
+			<p class="soft">Its text and comments are deleted. The published version doesn’t change.</p>
+			<form method="post">
+				<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="delete-draft" /><input type="hidden" name="version" value={version.id} />
+				<div class="acts"><a class="btn btn-s" href={href()}>Cancel</a><button class="btn btn-d">Delete draft</button></div>
+			</form>
+		</ConfirmDialog>
+	)}
+</PortalLayout>
+<script>import '../../../scripts/doc-review';</script>

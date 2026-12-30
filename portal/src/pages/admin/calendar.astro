@@ -1,0 +1,185 @@
+---
+import PageHeader from '../../components/ui/PageHeader.astro';
+import Icon from '../../components/ui/Icon.astro';
+import Sheet from '../../components/ui/Sheet.astro';
+import SheetHeader from '../../components/ui/SheetHeader.astro';
+import SheetBody from '../../components/ui/SheetBody.astro';
+import SheetFooter from '../../components/ui/SheetFooter.astro';
+import Toast from '../../components/ui/Toast.astro';
+import PortalLayout from '../../layouts/PortalLayout.astro';
+import { FilterSelect } from '../../components/FilterSelect.tsx';
+import { AUDIENCES, CALENDAR_TYPES, eventDate } from '@tca/school';
+import { itemPath, loadCalendar } from '../../lib/pages/calendar.ts';
+import ItemFields from '../../components/pages/calendar/ItemFields.astro';
+import People from '../../components/pages/calendar/People.astro';
+import SkippedDates from '../../components/pages/calendar/SkippedDates.astro';
+import DeleteItem from '../../components/pages/calendar/DeleteItem.astro';
+
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+const page = await loadCalendar(Astro);
+if (page instanceof Response) return page;
+const { csrf, error, today, month, byDay, shown, link, dayOpen, typeFilter, audienceFilter, sheetOpen, newDate, editing, sheetType, form, people, toSchedule, toast, viewing, skipped } = page;
+
+const [year, monthIndex] = [Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1];
+const iso = (date: Date) => date.toISOString().slice(0, 10);
+const first = new Date(Date.UTC(year, monthIndex, 1));
+const start = new Date(first); start.setUTCDate(1 - first.getUTCDay());
+const last = new Date(Date.UTC(year, monthIndex + 1, 0));
+const end = new Date(last); end.setUTCDate(last.getUTCDate() + (6 - last.getUTCDay()));
+const days: { date: string; day: number; inMonth: boolean }[] = [];
+for (const cursor = new Date(start); cursor <= end; cursor.setUTCDate(cursor.getUTCDate() + 1)) days.push({ date: iso(cursor), day: cursor.getUTCDate(), inMonth: cursor.getUTCMonth() === monthIndex });
+const shift = (by: number) => iso(new Date(Date.UTC(year, monthIndex + by, 1))).slice(0, 7);
+const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(first);
+const clock = (time: string) => time ? new Date(`2000-01-01T${time}:00Z`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).replace(':00', '').toLowerCase() : '';
+const typeIcon = { gathering: 'star', tour: 'map-pin', interview: 'message', private_tour: 'families', school_day: 'calendar' } as Record<string, string>;
+const requested = editing?.type === 'private_tour';
+const audienceText = (values: string[]) => values.includes('staff') && values.length === 1 ? 'Staff only' : values.includes('public') ? 'Public' : values.map((value) => AUDIENCES.find((item) => item.value === value)?.label ?? value).join(', ');
+const itemHref = (item: (typeof shown)[number]) => link({ item: item.key });
+const monthItems = shown.filter((item) => item.date.startsWith(month));
+const closeUrl = link({});
+const REPEAT_LABEL = { weekdays: 'Every weekday', weekly: 'Every week', '2weeks': 'Every 2 weeks', '3weeks': 'Every 3 weeks', monthly: 'Every month' } as Record<string, string>;
+const typeLabel = (value: string) => CALENDAR_TYPES.find((item) => item.value === value)?.label ?? value;
+const weekday = (day: string) => new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+type Item = (typeof shown)[number];
+const span = (item: Item) => item.allDay ? 'All day' : `${clock(item.start)}${item.end ? `–${clock(item.end)}` : ''}`;
+// Sign-up state, the one number staff look for: who's coming or booked.
+const signupText = (list: Item[]) => {
+	const first = list[0];
+	const taken = list.reduce((sum, item) => sum + item.taken, 0), capacity = list.reduce((sum, item) => sum + (item.capacity ?? 0), 0);
+	return first.signup === 'booking' ? `${taken} of ${capacity} booked` : first.signup === 'rsvp' ? `${taken} coming${capacity ? ` of ${capacity}` : ''}` : '';
+};
+// The month as an agenda: one block per day; back-to-back items of the same kind and title (a run of
+// interview or tour slots) fold into one line that opens the day.
+const agenda = [...monthItems.reduce((days, item) => days.set(item.date, [...(days.get(item.date) ?? []), item]), new Map<string, Item[]>())]
+	.map(([date, list]) => ({ date, runs: list.reduce((runs, item) => {
+		const last = runs.at(-1);
+		if (last && last[0].type === item.type && last[0].title === item.title && !item.allDay && item.signup !== 'rsvp') last.push(item); else runs.push([item]);
+		return runs;
+	}, [] as Item[][]) }));
+const runTime = (run: Item[]) => run.length === 1 ? span(run[0]) : `${clock(run[0].start)}–${clock(run.at(-1)!.end || run.at(-1)!.start)}`;
+const dayItems = dayOpen ? byDay.get(dayOpen) ?? [] : [];
+---
+<PortalLayout title="Calendar — TCA Portal" current="/admin/calendar" roles={family.roles} name={family.name} email={family.email}>
+	<PageHeader>
+		<h1>Calendar</h1>
+		<Fragment slot="actions"><a class="btn btn-s btn-sm" href="/admin/tours-export"><Icon name="download" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" />Export tours</a><a class="btn btn-p btn-sm" href={link({ new: month === today.slice(0, 7) ? today : `${month}-01` })}><Icon name="plus" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />New</a></Fragment>
+	</PageHeader>
+	{toast && <Toast>{toast}</Toast>}
+	{toSchedule.length > 0 && <p class="cal-ask"><span class="cal-ask-dot" aria-hidden="true"></span><span>{toSchedule.length === 1 ? 'A tour request needs a time:' : `${toSchedule.length} tour requests need a time:`}</span> {toSchedule.map((row, index) => <>{index > 0 && ', '}<a href={row.href}>{row.name}</a></>)}</p>}
+	<div class="cal-bar">
+		<div class="cal-nav">
+			<a class="cal-step" href={link({ m: shift(-1) })} aria-label="Previous month"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg></a>
+			<a class="cal-step" href={link({ m: shift(1) })} aria-label="Next month"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6" /></svg></a>
+			<h2 class="cal-title">{monthLabel}</h2>
+			{month !== today.slice(0, 7) && <a class="btn btn-s btn-sm cal-today" href={link({ m: '' })}>Today</a>}
+		</div>
+		<div class="filters">
+			<FilterSelect client:idle param="type" label="Type" value={typeFilter} options={[{ value: '', label: 'All' }, ...CALENDAR_TYPES]} />
+			<FilterSelect client:idle param="audience" label="For" value={audienceFilter} options={[{ value: '', label: 'Everyone' }, ...AUDIENCES.map((item) => ({ value: item.value, label: item.label }))]} />
+		</div>
+	</div>
+	<div class="cal cal-admin" role="grid" aria-label={monthLabel}>
+		<div class="cal-head" role="row">{['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((name) => <span role="columnheader">{name}</span>)}</div>
+		<div class="cal-grid">
+			{days.map((cell) => {
+				const onDay = byDay.get(cell.date) ?? [];
+				return <div role="gridcell" class:list={['cal-day', !cell.inMonth && 'out', cell.date === today && 'today']} data-new-href={link({ new: cell.date, type: '' })}>
+					<span class="cal-n">{cell.day}</span>
+					<a class="cal-add" href={link({ new: cell.date, type: '' })} aria-label={`Add on ${cell.date}`}><Icon name="plus" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></a>
+					<div class="cal-evs">
+						{onDay.slice(0, 3).map((item) => (
+							<a class:list={['cal-ev', `ev-${item.type}`, item.type !== 'private_tour' && item.audience.length === 1 && item.audience[0] === 'staff' && 'ev-staff']} href={itemHref(item)} title={`${item.title}${item.allDay ? '' : ` · ${clock(item.start)}`} · ${audienceText(item.audience)}`}>
+								{!item.allDay && <span class="cal-t">{clock(item.start)}</span>} {item.title}
+							</a>
+						))}
+						{onDay.length > 3 && <a class="cal-more" href={link({ day: cell.date })}>+{onDay.length - 3} more</a>}
+					</div>
+					{onDay.length > 0 && <span class="cal-dots" aria-hidden="true">{onDay.slice(0, 3).map((item) => <i class={`dot-${item.type}`} />)}</span>}
+				</div>;
+			})}
+		</div>
+	</div>
+	<div class="cal-legend">{CALENDAR_TYPES.map((item) => <span><i class={`dot-${item.value}`} />{item.label}</span>)}<span><i class="dot-staff" />Staff only</span></div>
+	<section class="cal-month-list" id="month-list">
+		<h2 class="ev-h">This month</h2>
+		{monthItems.length === 0 ? <p class="mute">Nothing on the calendar in {monthLabel}. Click a day to add something.</p> : (
+			<ul class="ev-list ev-agenda">{agenda.map(({ date, runs }) => (
+				<li><span class:list={['ev-date', date === today && 'today']}><span>{weekday(date)}</span><strong>{Number(date.slice(8))}</strong></span>
+					<div class="ev-lines">{runs.map((run) => {
+						const first = run[0], signups = signupText(run);
+						return <a class="ev-line" href={run.length > 1 ? link({ day: date }) : itemHref(first)}>
+							<span class="ev-time">{runTime(run)}</span>
+							<span class="ev-name"><i class={`dot-${first.type}`} />{first.title}{run.length > 1 && <span class="ev-x">{run.length} times</span>}</span>
+							{signups && <span class:list={['ev-sign', first.taken > 0 || run.some((item) => item.taken > 0) ? 'on' : '']}>{signups}</span>}
+						</a>;
+					})}</div>
+				</li>
+			))}</ul>
+		)}
+	</section>
+
+	{dayOpen && <Sheet slot="overlay" openUrl={link({ day: dayOpen })} closeUrl={closeUrl} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': `Everything on ${eventDate(`${dayOpen}T17:00:00Z`)}` }}>
+		<SheetHeader closeHref={closeUrl}><div class="sh-tt"><h2 class="h2">{eventDate(`${dayOpen}T17:00:00Z`)}</h2><p class="mute">{dayItems.length} {dayItems.length === 1 ? 'thing' : 'things'} on the calendar</p></div></SheetHeader>
+		<SheetBody>
+			{dayItems.length === 0 ? <p class="mute">Nothing on this day.</p> : <ul class="ev-day-list">{dayItems.map((item) => (
+				<li><a class="ev-line" href={itemHref(item)}>
+					<span class="ev-time">{span(item)}</span>
+					<span class="ev-name"><i class={`dot-${item.type}`} />{item.title}</span>
+					{signupText([item]) && <span class:list={['ev-sign', item.taken > 0 && 'on']}>{signupText([item])}</span>}
+				</a></li>
+			))}</ul>}
+		</SheetBody>
+		<SheetFooter><span class="grow"></span><a class="btn btn-s btn-sm" href={link({ new: dayOpen })}>Add on this day</a></SheetFooter>
+	</Sheet>}
+	{sheetOpen && <Sheet slot="overlay" openUrl={link(editing ? { item: editing.key, ...(viewing ? {} : { edit: '1' }) } : { new: newDate })} closeUrl={closeUrl} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': editing ? editing.title : 'Add to the calendar' }}>
+		{viewing && editing ? <div class="cal-view">
+			<SheetHeader closeHref={closeUrl}><div class="sh-tt"><h2 class="h2">{editing.title}</h2><p class="mute">{eventDate(`${editing.date}T17:00:00Z`)}{editing.allDay ? ' · All day' : ` · ${clock(editing.start)}${editing.end ? `–${clock(editing.end)}` : ''}`}</p></div><a class="sh-ic sh-expand" href={itemPath(editing.key)} aria-label="Open full page" title="Open full page"><Icon name="expand" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></a></SheetHeader>
+			<SheetBody>
+				<section class="sh-sec">
+					<dl class="kv">
+						<div><dt>Type</dt><dd><span class:list={['cal-ev-dot', `dot-${editing.type}`]} />{typeLabel(editing.type)}</dd></div>
+						<div><dt>For</dt><dd>{requested ? 'One family, by request (not open to others)' : audienceText(editing.audience)}</dd></div>
+						{editing.seriesId && <div><dt>Repeats</dt><dd>{REPEAT_LABEL[form.repeats] ?? 'Yes'}</dd></div>}
+						{!requested && <div><dt>Sign-up</dt><dd>{editing.signup === 'booking' ? `${editing.taken} of ${editing.capacity} ${editing.capacityUnit === 'families' ? 'families' : 'places'} booked` : editing.signup === 'rsvp' ? `RSVPs${editing.capacity ? ` · limit ${editing.capacity}` : ''}` : 'None'}</dd></div>}
+						{editing.location && <div><dt>Where</dt><dd>{editing.location}</dd></div>}
+						{editing.source === 'tour' && !requested && <div><dt>Published</dt><dd>{editing.published ? 'Yes, families can book it' : 'No, staff only'}</dd></div>}
+						{editing.showPopup && <div><dt>Website</dt><dd>In the website banner</dd></div>}
+					</dl>
+					{editing.description && <p class="soft cal-view-d">{editing.description}</p>}
+				</section>
+				{editing.signup !== 'none' && <section class="sh-sec cal-view-ppl"><People item={editing} people={people} limit={8} moreHref={itemPath(editing.key)} csrf={csrf} /></section>}
+				{editing.seriesId && skipped.length > 0 && <section class="sh-sec"><SkippedDates csrf={csrf} seriesId={editing.seriesId} itemKey={editing.key} dates={skipped} /></section>}
+			</SheetBody>
+			<SheetFooter>
+				{requested ? <><span class="grow"></span><DeleteItem csrf={csrf} item={editing} part="button" requested /></> : <>
+				<DeleteItem csrf={csrf} item={editing} part="button" />
+				<span class="grow"></span>
+				<a class="btn btn-p btn-sm" href={link({ item: editing.key, edit: '1' })}>Edit</a></>}
+			</SheetFooter>
+		</div> : <form method="post" enctype="multipart/form-data" data-enhance class="cal-form">
+			<SheetHeader closeHref={closeUrl}><div class="sh-tt"><h2 class="h2">{editing ? editing.title : `Add on ${eventDate(`${/^\d{4}-\d{2}-\d{2}$/.test(form.date) ? form.date : newDate}T17:00:00Z`)}`}</h2>{editing && <p class="mute">{eventDate(`${editing.date}T17:00:00Z`)}{editing.allDay ? '' : ` · ${clock(editing.start)}${editing.end ? `–${clock(editing.end)}` : ''}`}</p>}</div>{editing && <a class="sh-ic sh-expand" href={itemPath(editing.key)} aria-label="Open full page" title="Open full page"><Icon name="expand" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" /></a>}</SheetHeader>
+			<SheetBody>
+				<ItemFields csrf={csrf} type={sheetType} form={form} editing={editing} error={error} typeHref={(type) => link({ new: form.date || newDate, type })} />
+			</SheetBody>
+			<SheetFooter>
+				{editing && <DeleteItem csrf={csrf} item={editing} part="button" />}
+				<span class="grow"></span>
+				<a class="btn btn-s btn-sm" href={editing ? link({ item: editing.key }) : closeUrl}>Cancel</a>
+				<button class="btn btn-p btn-sm" data-busy="Saving…">{editing ? 'Save' : 'Add'}</button>
+			</SheetFooter>
+		</form>}
+		{editing && <DeleteItem csrf={csrf} item={editing} part="form" requested={requested} />}
+	</Sheet>}
+</PortalLayout>
+
+<script>
+	// A click on a day's empty space adds something on that day.
+	document.addEventListener('click', (event) => {
+		const target = event.target as Element;
+		const cell = target.closest<HTMLElement>('.cal-admin .cal-day[data-new-href]');
+		if (!cell || target.closest('a, button')) return;
+		cell.querySelector<HTMLAnchorElement>('.cal-add')?.click();
+	});
+</script>

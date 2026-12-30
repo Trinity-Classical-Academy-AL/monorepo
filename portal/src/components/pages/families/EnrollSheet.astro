@@ -1,0 +1,51 @@
+---
+import Sheet from '../../ui/Sheet.astro';
+import SheetHeader from '../../ui/SheetHeader.astro';
+import SheetBody from '../../ui/SheetBody.astro';
+import SheetFooter from '../../ui/SheetFooter.astro';
+import type { EnrollDraftChild } from '@tca/school';
+
+/**
+ * Mark as enrolled, for a family already at the school (or done enrolling
+ * elsewhere): their children with grades, the school year, and one button.
+ * Posts `mark-enrolled` (markFamilyEnrolled). Nobody is emailed.
+ */
+interface Props {
+	familyId: string; name: string; csrf: string; error?: string; openUrl: string; closeUrl: string;
+	draft: { years: string[]; schoolYear: string; children: EnrollDraftChild[] };
+}
+const { familyId, name, csrf, error, openUrl, closeUrl, draft } = Astro.props;
+const GRADES = ['K', '1', '2', '3', '4', '5', '6', '7', '8'];
+const gradeLabel = (grade: string) => grade === 'K' ? 'Kindergarten' : `Grade ${grade}`;
+---
+<Sheet openUrl={openUrl} closeUrl={closeUrl} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Mark as enrolled' }}>
+	<form method="post" data-enhance class="enr-form">
+		<SheetHeader closeHref={closeUrl}><h2 class="h2">Mark {name} as enrolled</h2></SheetHeader>
+		<SheetBody>
+			{error && <p class="alert alert-err" role="alert">{error}</p>}
+			<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="mark-enrolled" /><input type="hidden" name="family" value={familyId} />
+			<label class="field"><span class="lbl">School year</span>
+				<select class="inp" name="year">{draft.years.map((year) => <option value={year} selected={year === draft.schoolYear}>{year}</option>)}</select>
+			</label>
+			<fieldset class="field field-reset">
+				<legend class="lbl">Children</legend>
+				{draft.children.length === 0 && <p class="hint">No children on file yet. Add one below.</p>}
+				<ul class="enr-kids">
+					{draft.children.map((child) => (
+						<li class="enr-kid">
+							<label class="chk"><input type="checkbox" name="child" value={child.id} checked /><span>{child.name}{child.enrolled && <span class="d">Already enrolled</span>}</span></label>
+							<select class="inp" name={`grade-${child.id}`} aria-label={`Grade for ${child.name}`}><option value="">Grade</option>{GRADES.map((grade) => <option value={grade} selected={grade === child.grade}>{gradeLabel(grade)}</option>)}</select>
+						</li>
+					))}
+					<li class="enr-kid">
+						<input class="inp" name="new-name" placeholder={draft.children.length ? 'Add another child (full name)' : 'Child’s full name'} aria-label="New child’s full name" maxlength="120" />
+						<select class="inp" name="new-grade" aria-label="New child’s grade"><option value="">Grade</option>{GRADES.map((grade) => <option value={grade}>{gradeLabel(grade)}</option>)}</select>
+					</li>
+				</ul>
+			</fieldset>
+			<p class="hint">They move to Enrolled and their children become students.</p>
+			<p class="hint"><strong>No email is sent to the family.</strong></p>
+		</SheetBody>
+		<SheetFooter><span class="grow"></span><a class="btn btn-s" href={closeUrl}>Cancel</a><button class="btn btn-p" data-busy="Saving…">Mark as enrolled</button></SheetFooter>
+	</form>
+</Sheet>

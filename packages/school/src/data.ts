@@ -1,8 +1,17 @@
+import { CAMPUS } from './campus.ts';
+import { flyerFromRow } from './announcement-flyers.ts';
+import { sendTemplate } from './email-catalog.ts';
+import { richTextToPlain, sanitizeRichText } from './rich-text.ts';
+import type { Result } from './result.ts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { db, dbReady } from './db.ts';
 import { likePattern } from './csv.ts';
 import { hashPassword, verifyPassword } from './passwords.ts';
 import { notifyStaff, portalOrigin, sendEmail } from './email.ts';
+import { createInquiry } from './inquiries.ts';
+import { mirrorPrimary, routeEmail, signInGoogleAccount, touchSignIn } from './accounts.ts';
+import { safeNext } from './safe-next.ts';
+import { writeAccountRsvp } from './guest-rsvps.ts';
 
 export type TourDateRow = {
 	date: string;
@@ -37,7 +46,7 @@ export type InterestRow = {
 	message: string;
 };
 
-export type PortalRole = 'prospect' | 'guardian' | 'admin';
+export type PortalRole = 'prospect' | 'guardian' | 'admin' | 'staff' | 'finance' | 'developer';
 
 export type FamilyRow = {
 	id: string;
@@ -49,6 +58,8 @@ export type FamilyRow = {
 	roles: PortalRole[];
 	emailVerifiedAt: string | null;
 	createdAt: string;
+	lastSignInAt: string | null;
+	passwordChangedAt: string | null;
 };
 
 export type BookingRow = {
@@ -77,8 +88,19 @@ export type EventRow = {
 	title: string;
 	description: string;
 	startsAt: string;
+	endsAt?: string;
 	location: string;
 	createdAt: string;
+	showOnWebsite?: boolean;
+	featurePopup?: boolean;
+	collectRsvp?: boolean;
+	rsvpUrl?: string;
+	flyerName?: string;
+	/** True when the event has a photo; served at /event-image/<id>. */
+	hasImage?: boolean;
+	type?: string;
+	audience?: string[];
+	allDay?: boolean;
 };
 
 export type RsvpRow = {
@@ -167,11 +189,12 @@ export async function saveTourDates(dates: TourDateRow[]): Promise<void> {
 	await dbReady();
 	await db().begin(async (tx) => {
 		await tx`delete from tour_dates`;
-		for (const date of dates) {
-			await tx`
-				insert into tour_dates (date, start_time, end_time, capacity, enabled)
-				values (${date.date}, ${date.startTime}, ${date.endTime}, ${date.capacity}, ${date.enabled})
-			`;
+		if (dates.length) {
+			const rows = dates.map((date) => ({
+				date: date.date, start_time: date.startTime, end_time: date.endTime,
+				capacity: date.capacity, enabled: date.enabled,
+			}));
+			await tx`insert into tour_dates ${tx(rows)}`;
 		}
 		await tx`
 			insert into settings (key, value) values ('tour_dates_configured', 'true'::jsonb)
@@ -235,6 +258,7 @@ export async function createWebsiteTourRequest(input: {
 	await notifyStaff(
 		'New tour request',
 		[`Name: ${input.parentName}`, `Email: ${input.email}`, `Phone: ${input.phone}`, `Tour: ${input.tourDate}`, `Grades: ${input.grades.join(', ') || '—'}`, `Message: ${input.message || '—'}`].join('\n'),
+		{ kind: 'staff.tour-request' },
 	);
 	return { ok: true, request };
 }
@@ -317,7 +341,7 @@ export async function createInterest(input: { name: string; email: string; phone
 		values (${id}, ${input.name}, ${input.email}, ${input.phone}, ${input.pagePath}, ${input.message})
 	`;
 	await logActivity('interest', `${input.name} left an interest note`);
-	await notifyStaff('New interest note', [`Name: ${input.name}`, `Email: ${input.email}`, `Phone: ${input.phone || '—'}`, `Page: ${input.pagePath}`, `Message: ${input.message || '—'}`].join('\n'));
+	await notifyStaff('New interest note', [`Name: ${input.name}`, `Email: ${input.email}`, `Phone: ${input.phone || '—'}`, `Page: ${input.pagePath}`, `Message: ${input.message || '—'}`].join('\n'), { kind: 'staff.interest-note' });
 	const rows = await listInterest('');
 	return rows.find((row) => row.id === id)!;
 }
@@ -334,12 +358,12 @@ function tokenHash(token: string): string {
 	return createHash('sha256').update(token).digest('hex');
 }
 
-async function issueToken(familyId: string, purpose: 'verify' | 'reset', hours: number): Promise<string> {
+export async function issueToken(familyId: string, purpose: 'verify' | 'reset', hours: number, email = '', next = ''): Promise<string> {
 	const token = randomBytes(32).toString('base64url');
 	const id = randomUUID();
 	await db()`
-		insert into email_tokens (id, family_id, purpose, token_hash, expires_at)
-		values (${id}, ${familyId}, ${purpose}, ${tokenHash(token)}, now() + make_interval(hours => ${hours}))
+		insert into email_tokens (id, family_id, purpose, token_hash, expires_at, email, return_path)
+		values (${id}, ${familyId}, ${purpose}, ${tokenHash(token)}, now() + make_interval(hours => ${hours}), ${email}, ${safeNext(next) || ''})
 	`;
 	return token;
 }
@@ -350,7 +374,7 @@ export async function signUpFamily(input: { name: string; email: string; phone: 
 > {
 	await dbReady();
 	const email = input.email.trim().toLowerCase();
-	const existing = await db()`select id from families where email = ${email}`;
+	const existing = await db()`select id from families where email = ${email} union select family_id from family_emails where email = ${email}`;
 	if (existing[0]) return { ok: false, code: 'email_taken' };
 	const id = randomUUID();
 	const passwordHash = await hashPassword(input.password);
@@ -360,11 +384,8 @@ export async function signUpFamily(input: { name: string; email: string; phone: 
 	`;
 	const token = await issueToken(id, 'verify', 48);
 	const verifyUrl = `${portalOrigin()}/verify?token=${encodeURIComponent(token)}`;
-	const emailResult = await sendEmail({
-		to: email,
-		subject: 'Confirm your Trinity family account',
-		text: `Hello ${input.name.trim()},\n\nConfirm your family account so you can book a tour and RSVP:\n${verifyUrl}\n\nThis link expires in two days.`,
-	});
+	const emailResult = await sendTemplate('account.verify', email, { name: input.name.trim(), link: verifyUrl });
+	await mirrorPrimary(id);
 	await logActivity('family', `${input.name.trim()} created a family account`);
 	return { ok: true, familyId: id, verifyUrl, email: emailResult };
 }
@@ -383,41 +404,60 @@ export async function verifyEmailToken(token: string): Promise<string | null> {
 	const familyId = rows[0]?.family_id ? String(rows[0].family_id) : '';
 	if (!familyId) return null;
 	await db()`update families set email_verified_at = coalesce(email_verified_at, now()) where id = ${familyId}`;
+	await db()`
+		update family_emails set verified_at = coalesce(verified_at, now())
+		where family_id = ${familyId} and is_primary
+	`;
 	return familyId;
 }
 
 export async function signInFamily(email: string, password: string): Promise<
-	| { ok: true; familyId: string }
+	| { ok: true; familyId: string; email: string }
 	| { ok: false; code: 'invalid' | 'unverified'; verifyUrl?: string; email?: Awaited<ReturnType<typeof sendEmail>> }
 > {
 	await dbReady();
-	const rows = await db()`select id, password_hash, email_verified_at, name, email from families where email = ${email.trim().toLowerCase()}`;
+	const address = email.trim().toLowerCase();
+	const linked = await db()`
+		select family_id, password_hash, verified_at from family_emails where email = ${address}
+	`;
+	if (linked[0]) {
+		if (!linked[0].password_hash || !(await verifyPassword(password, String(linked[0].password_hash)))) return { ok: false, code: 'invalid' };
+		if (!linked[0].verified_at) return { ok: false, code: 'invalid' };
+		await touchSignIn(String(linked[0].family_id));
+		return { ok: true, familyId: String(linked[0].family_id), email: address };
+	}
+	const rows = await db()`select id, password_hash, email_verified_at, name, email from families where email = ${address}`;
 	const family = rows[0];
 	if (!family || !(await verifyPassword(password, String(family.password_hash)))) return { ok: false, code: 'invalid' };
 	if (!family.email_verified_at) {
-		const token = await issueToken(String(family.id), 'verify', 48);
+		const token = await issueToken(String(family.id), 'verify', 48, address);
 		const verifyUrl = `${portalOrigin()}/verify?token=${encodeURIComponent(token)}`;
-		const emailResult = await sendEmail({
-			to: String(family.email),
-			subject: 'Confirm your Trinity family account',
-			text: `Hello ${family.name},\n\nConfirm your family account:\n${verifyUrl}\n\nThis link expires in two days.`,
-		});
+		const emailResult = await sendTemplate('account.verify', String(family.email), { name: String(family.name || ''), link: verifyUrl });
 		return { ok: false, code: 'unverified', verifyUrl, email: emailResult };
 	}
-	return { ok: true, familyId: String(family.id) };
+	await mirrorPrimary(String(family.id));
+	await touchSignIn(String(family.id));
+	return { ok: true, familyId: String(family.id), email: address };
 }
 
 export async function requestPasswordReset(email: string): Promise<{ verifyUrl: string | null; email: Awaited<ReturnType<typeof sendEmail>> | null }> {
 	await dbReady();
-	const rows = await db()`select id, name, email from families where email = ${email.trim().toLowerCase()}`;
+	const address = email.trim().toLowerCase();
+	const linked = await db()`
+		select e.family_id, e.email, f.name from family_emails e
+		join families f on f.id = e.family_id
+		where e.email = ${address} and e.verified_at is not null and e.child_id is null
+	`;
+	// A student's sign-in is managed by their parents, so it never gets a reset link.
+	const [student] = await db()`select 1 from family_emails where email = ${address} and child_id is not null`;
+	if (student) return { verifyUrl: null, email: null };
+	const rows = linked[0]
+		? linked
+		: await db()`select id as family_id, name, email from families where email = ${address}`;
 	if (!rows[0]) return { verifyUrl: null, email: null };
-	const token = await issueToken(String(rows[0].id), 'reset', 1);
+	const token = await issueToken(String(rows[0].family_id), 'reset', 1, address);
 	const resetUrl = `${portalOrigin()}/reset?token=${encodeURIComponent(token)}`;
-	const emailResult = await sendEmail({
-		to: String(rows[0].email),
-		subject: 'Reset your Trinity family password',
-		text: `Hello ${rows[0].name},\n\nSet a new password:\n${resetUrl}\n\nThis link expires in one hour. If you did not ask for this, you can ignore it.`,
-	});
+	const emailResult = await sendTemplate('account.reset', address, { name: String(rows[0].name || ''), link: resetUrl });
 	return { verifyUrl: resetUrl, email: emailResult };
 }
 
@@ -430,17 +470,37 @@ export async function resetPassword(token: string, password: string): Promise<bo
 			and purpose = 'reset'
 			and used_at is null
 			and expires_at > now()
-		returning family_id
+		returning family_id, email
 	`;
 	if (!rows[0]) return false;
 	const passwordHash = await hashPassword(password);
-	await db()`update families set password_hash = ${passwordHash} where id = ${rows[0].family_id}`;
+	const familyId = String(rows[0].family_id);
+	const address = String(rows[0].email || '');
+	if (address) {
+		// Following the emailed link proves the address, which is how invited guardians verify.
+		await db()`update family_emails set password_hash = ${passwordHash}, verified_at = coalesce(verified_at, now()) where family_id = ${familyId} and email = ${address}`;
+		await db()`update families set password_changed_at = now() where id = ${familyId}`;
+		await db()`update families set password_hash = ${passwordHash} where id = ${familyId} and lower(email) = ${address}`;
+		return true;
+	} else {
+		await db()`update family_emails set password_hash = ${passwordHash} where family_id = ${familyId} and password_hash is not null and child_id is null`;
+	}
+	await db()`update families set password_hash = ${passwordHash}, password_changed_at = now() where id = ${familyId}`;
 	return true;
 }
 
 export async function getFamily(id: string): Promise<FamilyRow | null> {
 	await dbReady();
-	const rows = await db()`select id, name, first_name, last_name, email, phone, roles, email_verified_at, created_at from families where id = ${id}`;
+	const rows = await db()`
+		select f.id, f.name, f.first_name, f.last_name, f.email, f.phone, f.roles,
+			f.email_verified_at, f.created_at, f.last_sign_in_at, f.password_changed_at,
+			exists (select 1 from family_emails e where e.family_id = f.id) as has_emails
+		from families f
+		-- A merged family resolves to the family it joined.
+		where f.id = (select coalesce(m.merged_into_id, m.id) from families m where m.id = ${id})
+	`;
+	// Preserve legacy account repair, but avoid two extra reads for migrated families.
+	if (rows[0] && !rows[0].has_emails) await mirrorPrimary(String(rows[0].id));
 	if (!rows[0]) return null;
 	return mapFamily(rows[0]);
 }
@@ -457,6 +517,8 @@ function mapFamily(row: Record<string, unknown>): FamilyRow {
 		roles: roles.length ? roles : ['prospect'],
 		emailVerifiedAt: row.email_verified_at ? iso(row.email_verified_at) : null,
 		createdAt: iso(row.created_at),
+		lastSignInAt: row.last_sign_in_at ? iso(row.last_sign_in_at) : null,
+		passwordChangedAt: row.password_changed_at ? iso(row.password_changed_at) : null,
 	};
 }
 
@@ -481,14 +543,23 @@ export async function recordAttempt(kind: string, key: string): Promise<void> {
 	await db()`insert into auth_attempts (kind, key) values (${kind}, ${key})`;
 }
 
-export async function beginPortalEmail(emailInput: string): Promise<
-	| { step: 'password' }
+export async function beginPortalEmail(emailInput: string, next = ''): Promise<
+	| { step: 'password'; googleOnly?: boolean }
+	| { step: 'pending' }
 	| { step: 'sent'; verifyUrl: string; delivered: boolean }
 > {
 	await dbReady();
 	const email = emailInput.trim().toLowerCase();
-	const existing = await db()`select id, password_hash from families where email = ${email}`;
-	if (existing[0]?.password_hash) return { step: 'password' };
+	const linked = await db()`
+		select family_id, password_hash, verified_at, is_primary from family_emails where email = ${email}
+	`;
+	if (linked[0]?.password_hash) return { step: 'password' };
+	if (linked[0]?.verified_at) return { step: 'password', googleOnly: true };
+	if (linked[0] && !linked[0].is_primary) return { step: 'pending' };
+	const existing = linked[0]
+		? [{ id: linked[0].family_id, password_hash: '' }]
+		: await db()`select id, password_hash from families where email = ${email}`;
+	if (!linked[0] && existing[0]?.password_hash) return { step: 'password' };
 	let familyId = existing[0] ? String(existing[0].id) : '';
 	if (!familyId) {
 		familyId = randomUUID();
@@ -499,13 +570,10 @@ export async function beginPortalEmail(emailInput: string): Promise<
 		`;
 		await logActivity('family', `${email} started a portal account`);
 	}
-	const token = await issueToken(familyId, 'verify', 24);
+	await mirrorPrimary(familyId);
+	const token = await issueToken(familyId, 'verify', 24, email, next);
 	const verifyUrl = `${portalOrigin()}/verify?token=${encodeURIComponent(token)}`;
-	const result = await sendEmail({
-		to: email,
-		subject: 'Finish creating your TCA Portal account',
-		text: `Open this link to finish creating your account. It expires in 24 hours.\n\n${verifyUrl}`,
-	});
+	const result = await sendTemplate('account.setup', email, { link: verifyUrl });
 	return { step: 'sent', verifyUrl, delivered: result.delivered };
 }
 
@@ -525,27 +593,37 @@ export async function finishPortalSetup(input: { token: string; firstName: strin
 			roles = ${roles}
 		where id = ${familyId}
 	`;
+	await db()`
+		update family_emails
+		set password_hash = ${passwordHash}, verified_at = coalesce(verified_at, now())
+		where family_id = ${familyId} and (email = ${email} or is_primary)
+	`;
+	await touchSignIn(familyId);
 	return getFamily(familyId);
 }
 
-export async function portalTokenLive(token: string): Promise<{ email: string } | null> {
+export async function portalTokenLive(token: string): Promise<{ email: string; next: string | null } | null> {
 	await dbReady();
 	const rows = await db()`
-		select f.email from email_tokens t
+		select f.email, t.return_path from email_tokens t
 		join families f on f.id = t.family_id
 		where t.token_hash = ${tokenHash(token)} and t.purpose = 'verify' and t.used_at is null and t.expires_at > now()
 	`;
-	return rows[0] ? { email: String(rows[0].email) } : null;
+	return rows[0] ? { email: String(rows[0].email), next: safeNext(String(rows[0].return_path)) } : null;
 }
 
 export async function subscribeUpdates(emailInput: string, source: string): Promise<void> {
 	await dbReady();
 	const email = emailInput.trim().toLowerCase();
-	await db()`
+	const inserted = await db()`
 		insert into updates_list (email, source) values (${email}, ${source})
 		on conflict (email) do nothing
+		returning email
 	`;
-	await logActivity('updates', `${email} asked for updates`);
+	if (inserted[0]) {
+		await createInquiry({ email, name: '', phone: '', grades: [], message: 'Asked for email updates only.', source, notify: false });
+		await logActivity('updates', `${email} asked for updates`);
+	}
 }
 
 export async function createTimeRequest(input: { familyId: string; note: string; headCount: number }): Promise<void> {
@@ -582,14 +660,33 @@ export async function setTimeRequestStatus(id: string, status: 'new' | 'confirme
 
 export async function listStudents(familyId: string) {
 	await dbReady();
-	const rows = await db()`select id, name, grade, teacher from students where family_id = ${familyId} order by name`;
+	const rows = await db()`select id, name, grade, teacher from children where kind = 'student' and family_id = ${familyId} order by name`;
 	return rows.map((row) => ({ id: String(row.id), name: String(row.name), grade: String(row.grade), teacher: String(row.teacher) }));
 }
 
-export async function listAnnouncements() {
+/** Published family announcements, newest first; with a reader (sign-in email), which ones they haven't opened. */
+export async function listAnnouncements(reader = '') {
 	await dbReady();
-	const rows = await db()`select id, title, body, created_at from announcements order by created_at desc`;
-	return rows.map((row) => ({ id: String(row.id), title: String(row.title), body: String(row.body), createdAt: iso(row.created_at) }));
+	const who = reader.trim().toLowerCase();
+	const rows = await db()`select a.id, a.title, a.body, a.created_at, a.sign_off, a.signed_by, a.flyer_key, a.flyer_name, a.flyer_type, a.flyer_size, a.flyer_alt, a.flyer_thumb_key,
+			(${who} <> '' and a.created_at > coalesce((select (value #>> '{}')::timestamptz from settings where key = 'announcement_reads_since'), now())
+				and not exists (select 1 from announcement_reads r where r.announcement_id = a.id and r.reader = ${who})) as unread
+		from announcements a where a.status = 'sent' and a.in_portal and a.audience not in ('prospective') order by a.created_at desc`;
+	// (announcementFlyerFile serves flyers by this same rule; keep the two in step.)
+	// body: safe rich text (older plain-text bodies become paragraphs); text: for previews.
+	return rows.map((row) => ({ id: String(row.id), title: String(row.title), body: sanitizeRichText(String(row.body)), text: richTextToPlain(String(row.body)), createdAt: iso(row.created_at), signOff: String(row.sign_off || 'Warmly,'), signedBy: String(row.signed_by || 'Trinity Classical Academy'), unread: Boolean(row.unread), flyer: flyerFromRow(row) }));
+}
+
+/** This person opened the announcement. */
+export async function markAnnouncementRead(id: string, reader: string): Promise<void> {
+	await dbReady();
+	if (!reader.trim()) return;
+	await db()`insert into announcement_reads (announcement_id, reader) select id, ${reader.trim().toLowerCase()} from announcements where id::text = ${id} on conflict do nothing`;
+}
+
+/** Announcements this person hasn't opened yet (for the sidebar badge). */
+export async function unreadAnnouncements(reader: string): Promise<number> {
+	return (await listAnnouncements(reader)).filter((item) => item.unread).length;
 }
 
 export async function grantRoles(familyId: string, roles: PortalRole[]): Promise<void> {
@@ -597,59 +694,46 @@ export async function grantRoles(familyId: string, roles: PortalRole[]): Promise
 	await db()`update families set roles = ${roles} where id = ${familyId}`;
 }
 
-export async function signInWithGoogle(profile: { sub: string; email: string; givenName: string; familyName: string }): Promise<FamilyRow> {
-	await dbReady();
-	const email = profile.email.trim().toLowerCase();
-	const existing = await db()`select id, roles from families where email = ${email} or google_sub = ${profile.sub}`;
-	const name = `${profile.givenName} ${profile.familyName}`.trim() || email;
-	const admin = adminEmails().includes(email);
-	if (existing[0]) {
-		const id = String(existing[0].id);
-		const current = await getFamily(id);
-		const roles = Array.from(new Set([...(current?.roles ?? ['prospect']), 'prospect', ...(admin ? (['admin'] as const) : [])]));
-		await db()`
-			update families
-			set google_sub = ${profile.sub}, email = ${email}, email_verified_at = coalesce(email_verified_at, now()),
-				first_name = case when first_name = '' then ${profile.givenName} else first_name end,
-				last_name = case when last_name = '' then ${profile.familyName} else last_name end,
-				name = case when name = '' then ${name} else name end,
-				roles = ${roles}
-			where id = ${id}
-		`;
-		const family = await getFamily(id);
-		if (!family) throw new Error('Account disappeared during Google sign-in.');
-		return family;
-	}
-	const id = randomUUID();
-	const roles = admin ? ['prospect', 'admin'] : ['prospect'];
-	await db()`
-		insert into families (id, name, first_name, last_name, email, phone, password_hash, roles, google_sub, email_verified_at)
-		values (${id}, ${name}, ${profile.givenName}, ${profile.familyName}, ${email}, ${''}, ${null}, ${roles}, ${profile.sub}, now())
-	`;
-	await logActivity('family', `${email} signed in with Google`);
-	const family = await getFamily(id);
-	if (!family) throw new Error('Could not create the Google account.');
-	return family;
+export async function signInWithGoogle(profile: { sub: string; email: string; givenName: string; familyName: string }): Promise<FamilyRow & { sessionEmail: string }> {
+	const signed = await signInGoogleAccount(profile);
+	const family = await getFamily(signed.id);
+	if (!family) throw new Error('Could not open the Google account.');
+	return Object.assign(family, { sessionEmail: signed.sessionEmail });
 }
 
 export async function inviteStaff(emailInput: string): Promise<'granted' | 'invited'> {
 	await dbReady();
 	const email = emailInput.trim().toLowerCase();
-	const existing = await db()`select id, roles from families where email = ${email}`;
+	const linked = await db()`select family_id from family_emails where email = ${email}`;
+	const existing = linked[0] ? [{ id: linked[0].family_id }] : await db()`select id from families where email = ${email}`;
 	if (existing[0]) {
 		const current = await getFamily(String(existing[0].id));
 		const roles = Array.from(new Set([...(current?.roles ?? []), 'admin'])) as PortalRole[];
 		await grantRoles(String(existing[0].id), roles);
+		await sendEmail({
+			to: email,
+			subject: 'Admin access on TCA Portal',
+			text: `Admin access was added to your TCA Portal account. Sign in to open Admin.\n\n${portalOrigin()}`,
+			template: 'access.admin-granted',
+		});
 		return 'granted';
 	}
+	const id = randomUUID();
 	await db()`
 		insert into families (id, name, email, phone, password_hash, roles)
-		values (${randomUUID()}, ${''}, ${email}, ${''}, ${''}, ${['prospect', 'admin']})
+		values (${id}, ${''}, ${email}, ${''}, ${''}, ${['prospect', 'admin']})
 	`;
+	await mirrorPrimary(id);
+	await sendEmail({
+		to: email,
+		subject: 'You’re invited to TCA Portal',
+		text: `You’re invited to TCA Portal. Sign in with this email to finish creating your account.\n\n${portalOrigin()}`,
+		template: 'access.admin-invited',
+	});
 	return 'invited';
 }
 
-export async function updateFamilyProfile(id: string, input: { name: string; phone: string; password?: string; currentPassword?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function updateFamilyProfile(id: string, input: { name: string; phone: string; password?: string; currentPassword?: string }): Promise<Result> {
 	const family = await db()`select password_hash from families where id = ${id}`;
 	if (!family[0]) return { ok: false, error: 'That account is not on file.' };
 	if (input.password) {
@@ -668,24 +752,14 @@ export async function listFamilies(query: string): Promise<FamilyRow[]> {
 	await dbReady();
 	const rows = query
 		? await db()`
-			select id, name, email, phone, email_verified_at, created_at from families
-			where name ilike ${likePattern(query)} escape '\\'
+			select id, name, first_name, last_name, email, phone, roles, email_verified_at, created_at, last_sign_in_at, password_changed_at from families
+			where merged_into_id is null and (name ilike ${likePattern(query)} escape '\\'
 				or email ilike ${likePattern(query)} escape '\\'
-				or phone ilike ${likePattern(query)} escape '\\'
+				or phone ilike ${likePattern(query)} escape '\\')
 			order by created_at desc
 		`
-		: await db()`select id, name, email, phone, email_verified_at, created_at from families order by created_at desc`;
-	return rows.map((row) => ({
-		id: String(row.id),
-		name: String(row.name),
-		firstName: '',
-		lastName: '',
-		email: String(row.email),
-		phone: String(row.phone ?? ''),
-		roles: ['prospect'] as PortalRole[],
-		emailVerifiedAt: row.email_verified_at ? iso(row.email_verified_at) : null,
-		createdAt: iso(row.created_at),
-	}));
+		: await db()`select id, name, first_name, last_name, email, phone, roles, email_verified_at, created_at, last_sign_in_at, password_changed_at from families where merged_into_id is null order by created_at desc`;
+	return rows.map(mapFamily);
 }
 
 export async function activeBooking(familyId: string): Promise<BookingRow | null> {
@@ -713,9 +787,10 @@ export async function bookTour(input: { familyId: string; familyName: string; em
 	await sendEmail({
 		to: input.email,
 		subject: 'Your Trinity tour is booked',
-		text: `Hello ${input.familyName},\n\nYou are booked for the campus tour on ${input.tourDate}, 9:00–10:00 AM, for ${input.headCount}.\n7160 Cahaba Valley Rd., Birmingham, AL 35242\n\nTo change plans, cancel the booking in the family portal and choose another date.`,
+		text: `Hello ${input.familyName},\n\nYou are booked for the campus tour on ${input.tourDate}, 9:00–10:00 AM, for ${input.headCount}.\n${CAMPUS}\n\nTo change plans, cancel the booking in the family portal and choose another date.`,
+		template: 'tour.booked-legacy',
 	});
-	await notifyStaff('New tour booking', `${input.familyName} (${input.email}) booked ${input.headCount} for ${input.tourDate}.`);
+	await notifyStaff('New tour booking', `${input.familyName} (${input.email}) booked ${input.headCount} for ${input.tourDate}.`, { kind: 'staff.tour-booking-legacy' });
 	return { ok: true };
 }
 
@@ -769,7 +844,7 @@ export async function askQuestion(familyId: string, familyName: string, email: s
 	await dbReady();
 	await db()`insert into questions (id, family_id, body) values (${randomUUID()}, ${familyId}, ${body})`;
 	await logActivity('question', `${familyName} asked a question`);
-	await notifyStaff('New family question', `${familyName} (${email}) asked:\n\n${body}`);
+	await notifyStaff('New family question', `${familyName} (${email}) asked:\n\n${body}`, { kind: 'staff.family-question' });
 }
 
 export async function listQuestions(query: string, familyId?: string): Promise<QuestionRow[]> {
@@ -807,35 +882,72 @@ export async function markQuestionReplied(id: string): Promise<boolean> {
 
 export async function listEvents(): Promise<EventRow[]> {
 	await dbReady();
-	const rows = await db()`select id, title, description, starts_at, location, created_at from events order by starts_at`;
+	const rows = await db()`select id, title, description, starts_at, ends_at, location, created_at, show_on_website, feature_popup, collect_rsvp, rsvp_url, flyer_name, image_key, type, audience, all_day from events order by starts_at`;
 	return rows.map((row) => ({
 		id: String(row.id),
 		title: String(row.title),
 		description: String(row.description ?? ''),
 		startsAt: iso(row.starts_at),
+		endsAt: row.ends_at ? iso(row.ends_at) : '',
 		location: String(row.location ?? ''),
 		createdAt: iso(row.created_at),
+		showOnWebsite: Boolean(row.show_on_website),
+		featurePopup: Boolean(row.feature_popup),
+		collectRsvp: Boolean(row.collect_rsvp),
+		rsvpUrl: String(row.rsvp_url ?? ''),
+		flyerName: String(row.flyer_name ?? ''),
+		hasImage: Boolean(row.image_key),
+		type: String(row.type || 'gathering'),
+		audience: (row.audience ?? []) as string[],
+		allDay: Boolean(row.all_day),
 	}));
 }
 
-export async function upcomingEvents(now = new Date()): Promise<EventRow[]> {
-	const events = await listEvents();
-	return events.filter((event) => new Date(event.startsAt).getTime() >= now.getTime() - 60 * 60 * 1000);
+/** Upcoming events a viewer may see: by audience; staff-only never shows to families. */
+export function canSee(event: Pick<EventRow, 'audience'>, viewer: 'prospective' | 'enrolled' | 'any'): boolean {
+	const audience = event.audience ?? [];
+	if (audience.includes('staff') && audience.length === 1) return false;
+	if (viewer === 'any') return true;
+	return audience.includes('public') || audience.includes(viewer);
 }
 
-export async function saveEvent(input: { id?: string; title: string; description: string; startsAt: string; location: string }): Promise<string> {
+/** The stored key for an event's photo, or '' when it has none. */
+export async function eventImageKey(id: string): Promise<string> {
+	await dbReady();
+	if (!/^[0-9a-f-]{36}$/i.test(id)) return '';
+	const [row] = await db()`select image_key from events where id = ${id}`;
+	return String(row?.image_key ?? '');
+}
+
+export async function upcomingEvents(now = new Date(), viewer: 'prospective' | 'enrolled' | 'any' = 'any'): Promise<EventRow[]> {
+	const events = await listEvents();
+	return events.filter((event) => new Date(event.startsAt).getTime() >= now.getTime() - 60 * 60 * 1000 && canSee(event, viewer));
+}
+
+export async function saveEvent(input: { id?: string; title: string; description: string; startsAt: string; location: string; endsAt?: string; showOnWebsite?: boolean; featurePopup?: boolean; collectRsvp?: boolean; rsvpUrl?: string; flyerKey?: string; flyerName?: string }): Promise<string> {
 	await dbReady();
 	const id = input.id || randomUUID();
+	const ends = input.endsAt || null;
+	const show = input.showOnWebsite === undefined ? null : input.showOnWebsite;
+	const popup = input.featurePopup === undefined ? null : input.featurePopup;
+	const rsvp = input.collectRsvp === undefined ? null : input.collectRsvp;
+	const rsvpUrl = input.rsvpUrl || '';
+	const flyerKey = input.flyerKey || '';
+	const flyerName = input.flyerName || '';
+	if (popup) await db()`update events set feature_popup = false where id <> ${id}`;
 	if (input.id) {
 		await db()`
-			update events set title = ${input.title}, description = ${input.description}, starts_at = ${input.startsAt}, location = ${input.location}
+			update events set title = ${input.title}, description = ${input.description}, starts_at = ${input.startsAt}, ends_at = coalesce(${ends}::timestamptz, ends_at), location = ${input.location},
+				show_on_website = coalesce(${show}::boolean, show_on_website), feature_popup = coalesce(${popup}::boolean, feature_popup), collect_rsvp = coalesce(${rsvp}::boolean, collect_rsvp), rsvp_url = case when ${input.rsvpUrl !== undefined} then ${rsvpUrl} else rsvp_url end,
+				flyer_key = case when ${flyerKey} = '' then flyer_key else ${flyerKey} end,
+				flyer_name = case when ${flyerName} = '' then flyer_name else ${flyerName} end
 			where id = ${id}
 		`;
 		await logActivity('event', `Updated event “${input.title}”`);
 	} else {
 		await db()`
-			insert into events (id, title, description, starts_at, location)
-			values (${id}, ${input.title}, ${input.description}, ${input.startsAt}, ${input.location})
+			insert into events (id, title, description, starts_at, ends_at, location, show_on_website, feature_popup, collect_rsvp, rsvp_url, flyer_key, flyer_name)
+			values (${id}, ${input.title}, ${input.description}, ${input.startsAt}, ${ends}, ${input.location}, ${Boolean(show)}, ${Boolean(popup)}, ${Boolean(rsvp)}, ${rsvpUrl}, ${flyerKey}, ${flyerName})
 		`;
 		await logActivity('event', `Created event “${input.title}”`);
 	}
@@ -844,8 +956,27 @@ export async function saveEvent(input: { id?: string; title: string; description
 
 export async function deleteEvent(id: string): Promise<void> {
 	await dbReady();
+	// Only an event that hasn't ended is "cancelled"; deleting a past one tells nobody.
+	const families = await db()`select f.id, f.email, e.title from rsvps r join families f on f.id = r.family_id join events e on e.id = r.event_id
+		where r.event_id = ${id} and coalesce(e.ends_at, e.starts_at + interval '3 hours') > now()`;
+	const guests = await db()`select g.email, e.title from event_guest_rsvps g join events e on e.id = g.event_id
+		where g.event_id = ${id} and coalesce(e.ends_at, e.starts_at + interval '3 hours') > now()`;
 	const rows = await db()`delete from events where id = ${id} returning title`;
-	if (rows[0]) await logActivity('event', `Deleted event “${rows[0].title}”`);
+	if (!rows[0]) return;
+	const sent = new Set<string>();
+	for (const family of families) {
+		const to = await routeEmail(String(family.id), 'tours', String(family.email));
+		if (sent.has(to.toLowerCase())) continue;
+		sent.add(to.toLowerCase());
+		await sendTemplate('event.cancelled', to, { event: String(family.title) });
+	}
+	for (const guest of guests) {
+		const to = String(guest.email).trim();
+		if (!to || sent.has(to.toLowerCase())) continue;
+		sent.add(to.toLowerCase());
+		await sendTemplate('event.cancelled', to, { event: String(guest.title) });
+	}
+	await logActivity('event', `Deleted event “${rows[0].title}”`);
 }
 
 export async function listRsvps(query: string): Promise<RsvpRow[]> {
@@ -880,24 +1011,19 @@ export async function listRsvps(query: string): Promise<RsvpRow[]> {
 	}));
 }
 
-export async function setRsvp(input: { eventId: string; familyId: string; familyName: string; email: string; eventTitle: string; headCount: number }): Promise<{ ok: true } | { ok: false; error: string }> {
-	if (!Number.isInteger(input.headCount) || input.headCount < 1 || input.headCount > 12) {
-		return { ok: false, error: 'Enter a head count from 1 to 12.' };
+export async function setRsvp(input: { eventId: string; familyId: string; familyName: string; email: string; eventTitle: string; headCount: number }): Promise<Result> {
+	// Omitting note preserves any note entered on the public RSVP page.
+	const result = await writeAccountRsvp(input);
+	if (!result.ok) return result;
+	// Email on the change, not on the save: a new RSVP confirms; a new head count only tells staff.
+	if (result.previous === null) {
+		await logActivity('rsvp', `${input.familyName} RSVPed ${input.headCount} for ${input.eventTitle}`);
+		await sendTemplate('event.rsvp', await routeEmail(input.familyId, 'tours', input.email), { name: input.familyName, people: input.headCount, event: input.eventTitle, link: `${portalOrigin()}/events` });
+		await notifyStaff('New RSVP', `${input.familyName} (${input.email}) RSVPed ${input.headCount} for ${input.eventTitle}.`, { kind: 'staff.rsvp-new' });
+	} else if (result.previous !== input.headCount) {
+		await logActivity('rsvp', `${input.familyName} changed their RSVP for ${input.eventTitle} from ${result.previous} to ${input.headCount}`);
+		await notifyStaff('RSVP changed', `${input.familyName} (${input.email}) changed their RSVP for ${input.eventTitle} from ${result.previous} to ${input.headCount}.`, { kind: 'staff.rsvp-changed' });
 	}
-	await dbReady();
-	const id = randomUUID();
-	await db()`
-		insert into rsvps (id, event_id, family_id, head_count)
-		values (${id}, ${input.eventId}, ${input.familyId}, ${input.headCount})
-		on conflict (event_id, family_id) do update set head_count = excluded.head_count, created_at = now()
-	`;
-	await logActivity('rsvp', `${input.familyName} RSVPed ${input.headCount} for ${input.eventTitle}`);
-	await sendEmail({
-		to: input.email,
-		subject: `RSVP confirmed: ${input.eventTitle}`,
-		text: `Hello ${input.familyName},\n\nYou are down for ${input.headCount} at ${input.eventTitle}.\n\nYou can change the head count in the family portal.`,
-	});
-	await notifyStaff('New RSVP', `${input.familyName} (${input.email}) RSVPed ${input.headCount} for ${input.eventTitle}.`);
 	return { ok: true };
 }
 

@@ -1,0 +1,108 @@
+---
+import SheetFooter from '../../../components/ui/SheetFooter.astro';
+import SheetBody from '../../../components/ui/SheetBody.astro';
+import SheetHeader from '../../../components/ui/SheetHeader.astro';
+import Sheet from '../../../components/ui/Sheet.astro';
+import ConfirmDialog from '../../../components/ui/ConfirmDialog.astro';
+import PageHeader from '../../../components/ui/PageHeader.astro';
+import EmptyState from '../../../components/ui/EmptyState.astro';
+import DataTable from '../../../components/ui/DataTable.astro';
+import Row from '../../../components/ui/Row.astro';
+import Toast from '../../../components/ui/Toast.astro';
+import { runActions, toastFrom } from '../../../lib/actions.ts';
+import PortalLayout from '../../../layouts/PortalLayout.astro';
+import { csrfToken } from '../../../lib/security.ts';
+import { formTracker, remindForm, trackerCsv } from '@tca/school';
+import { FilterSelect } from '../../../components/FilterSelect.tsx';
+
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+if (Astro.url.searchParams.get('export') === '1') {
+	const tracker = await formTracker(Astro.params.id || '');
+	if (!tracker) return Astro.redirect('/admin/forms');
+	return trackerCsv(tracker);
+}
+const secure = Astro.url.protocol === 'https:';
+const csrf = csrfToken(Astro.cookies, secure);
+const actionResult = await runActions(Astro, {
+	remind: async () => {
+		const count = await remindForm(Astro.params.id || '');
+		return { redirect: count < 0 ? `/admin/forms/${Astro.params.id}?limited=1` : `/admin/forms/${Astro.params.id}?reminded=${count}` };
+	},
+});
+if ('redirect' in actionResult) return Astro.redirect(actionResult.redirect, actionResult.status);
+const tracker = await formTracker(Astro.params.id || '');
+if (!tracker) return Astro.redirect('/admin/forms');
+const filter = Astro.url.searchParams.get('status') || 'all';
+// Answer filters: questions with a handful of answers (yes/no, choices, short repeats) can filter the list.
+const submittedRows = tracker.rows.filter((row) => row.status === 'submitted');
+const answerFilters = tracker.questions.map((question) => {
+	const counts = new Map<string, number>();
+	for (const row of submittedRows) { const value = String(row.answers[question.id] ?? '').trim(); if (value) counts.set(value, (counts.get(value) ?? 0) + 1); }
+	return { question, counts, param: `answer-${question.id}`, value: Astro.url.searchParams.get(`answer-${question.id}`) || '' };
+}).filter((item) => item.counts.size > 0 && (['yesno', 'choice'].includes(item.question.type) || item.counts.size <= 8));
+const activeAnswers = answerFilters.filter((item) => item.value);
+const rows = tracker.rows.filter((row) => filter === 'missing' ? row.status !== 'submitted' : filter === 'submitted' ? row.status === 'submitted' : true)
+	.filter((row) => activeAnswers.every((item) => String(row.answers[item.question.id] ?? '').trim() === item.value));
+const short = (label: string) => label.length > 28 ? `${label.slice(0, 26)}…` : label;
+const submitted = tracker.rows.filter((row) => row.status === 'submitted').length;
+const missing = tracker.rows.filter((row) => row.status === 'missing').length;
+const drafts = tracker.rows.filter((row) => row.status === 'draft').length;
+const openRow = tracker.rows.find((row) => row.id === Astro.url.searchParams.get('submission'));
+const toast = toastFrom(Astro.url, { reminded: count => `Reminder sent to ${count} ${count === '1' ? 'family' : 'families'}.`, saved: 'Form saved.' });
+const total = tracker.rows.length;
+const waiting = missing + drafts;
+const longDate = (day: string) => new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T12:00:00Z`));
+const shortDate = (iso: string) => iso ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Chicago' }).format(new Date(iso)) : '';
+
+---
+<PortalLayout title={`${tracker.title} — TCA Portal`} current="/admin/forms" roles={family.roles} name={family.name} email={family.email}>
+	{toast && <Toast>{toast}</Toast>}
+	{Astro.url.searchParams.get('limited') && <div class="alert alert-err" role="alert"><p class="at">Too many reminders. Wait 15 minutes.</p></div>}
+	<PageHeader actions={{ "class": "acts" }}><div><a class="back" href="/admin/forms">Forms</a><h1>{tracker.title}</h1></div>
+		<Fragment slot="actions"><a class="btn btn-s btn-sm" href={`/admin/forms?sheet=form&form=${tracker.id}&back=tracker`}>Edit form</a><a class="btn btn-s btn-sm" href={`/admin/forms/${tracker.id}?export=1`}>Export CSV</a>{waiting > 0 && <a class="btn btn-p btn-sm" href={`/admin/forms/${tracker.id}?remind=1`}>Remind {waiting}</a>}</Fragment>
+	</PageHeader>
+	<section class="ft-sum">
+		<div class="ft-progress">
+			<div class="ft-num"><strong>{submitted}</strong><span class="mute">of {total} submitted</span></div>
+			<div class="ft-bar" role="progressbar" aria-valuemin="0" aria-valuemax={total} aria-valuenow={submitted} aria-label="Submitted"><i style={`width:${total ? Math.round((submitted / total) * 100) : 0}%`} /></div>
+		</div>
+		<dl class="ft-meta">
+			<div><dt>For</dt><dd>{tracker.audience === 'grade' ? (tracker.grade === 'K' ? 'Kindergarten' : `Grade ${tracker.grade}`) : 'Every family'}</dd></div>
+			<div><dt>Due</dt><dd>{tracker.dueOn ? longDate(tracker.dueOn) : 'No due date'}</dd></div>
+			<div><dt>Questions</dt><dd>{tracker.questions.length}</dd></div>
+		</dl>
+	</section>
+	<div class="ft-bar-row">
+		<nav class="ft-tabs" aria-label="Filter">
+		{[['all', 'All', total], ['missing', 'Not submitted', waiting], ['submitted', 'Submitted', submitted]].map(([key, label, count]) => (
+			<a class:list={['seg', filter === key && 'on']} href={key === 'all' ? `/admin/forms/${tracker.id}` : `/admin/forms/${tracker.id}?status=${key}`}>{label} <span class="mute">{count}</span></a>
+		))}
+	</nav>
+		{answerFilters.length > 0 && <div class="filters">{answerFilters.map((item) => <FilterSelect client:idle param={item.param} label={short(item.question.label)} value={item.value} options={[{ value: '', label: 'Any answer' }, ...[...item.counts.entries()].sort((x, y) => y[1] - x[1]).map(([answer, count]) => ({ value: answer, label: `${answer} · ${count}` }))]} />)}</div>}
+	</div>
+	{rows.length === 0 ? <EmptyState><p class="h3">{activeAnswers.length ? 'No one gave that answer' : filter === 'submitted' ? 'Nothing submitted yet' : 'Everyone has submitted'}</p></EmptyState> : <DataTable columns={['Student', 'Family', 'Grade', ...activeAnswers.map((item) => short(item.question.label)), 'Status', 'Submitted']}>
+		{rows.map((row) => <Row href={row.status === 'submitted' ? `/admin/forms/${tracker.id}?submission=${row.id}` : undefined}>
+			<td><strong>{row.student}</strong></td>
+			<td>{row.family}</td>
+			<td>{row.grade === 'K' ? 'K' : row.grade || '—'}</td>
+			{activeAnswers.map((item) => <td>{row.answers[item.question.id] || '—'}</td>)}
+			<td><span class:list={['badge', row.status === 'submitted' ? 'b-green' : row.status === 'draft' ? 'b-gold' : 'b-gray']}>{row.status === 'submitted' ? 'Submitted' : row.status === 'draft' ? 'Started' : 'Not started'}</span></td>
+			<td>{row.status === 'submitted' ? shortDate(row.submittedAt) : <span class="mute">—</span>}</td>
+		</Row>)}
+	</DataTable>}
+	{(
+		<div slot="overlay"><ConfirmDialog overlay={{ "class": "ov", "hidden": Astro.url.searchParams.get('remind') !== '1' }} dialog={{ "class": "dlg", "role": "alertdialog", "aria-label": "Send reminder" }} openUrl={`/admin/forms/${tracker.id}?remind=1`} closeUrl={`/admin/forms/${tracker.id}`}><h2 class="h2">Remind {waiting} {waiting === 1 ? 'family' : 'families'}?</h2><p class="soft">Families who haven’t submitted “{tracker.title}” get an email with a link to it.</p><form method="post" data-enhance data-optimistic="close-sheet"><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="remind" /><div class="acts" style="justify-content:flex-end"><a class="btn btn-s" href={`/admin/forms/${tracker.id}`}>Cancel</a><button class="btn btn-p">Send reminder</button></div></form></ConfirmDialog></div>
+	)}
+	{openRow && (
+		<div slot="overlay"><Sheet overlay={{ "class": "ov ov-side", "hidden": false }} dialog={{ "class": "ssheet", "role": "dialog", "aria-modal": "true", "aria-label": "Submission" }} openUrl={`/admin/forms/${tracker.id}?submission=${openRow.id}`} closeUrl={`/admin/forms/${tracker.id}`}>
+			<SheetHeader closeHref={`/admin/forms/${tracker.id}`}><div class="sh-tt"><h2 class="h2">{openRow.student}</h2><p class="mute">{openRow.family} · submitted {shortDate(openRow.submittedAt)}</p></div></SheetHeader>
+			<SheetBody>
+				<dl class="ft-answers">{tracker.questions.map((question) => <div><dt>{question.label}</dt><dd>{!openRow.answers[question.id] ? <span class="mute">No answer</span> : question.type === 'file' ? <a href={`/form-file?a=${openRow.id}&q=${question.id}`} target="_blank" rel="noopener">{openRow.answers[question.id].split('|')[1] || 'Open file'}</a> : openRow.answers[question.id]}</dd></div>)}</dl>
+				<p class="ft-sig"><span class="mute">Signed electronically by</span> <strong>{openRow.signature || '—'}</strong></p>
+			</SheetBody>
+			<SheetFooter><span class="grow"></span><a class="btn btn-s" href={`/admin/forms/${tracker.id}`}>Close</a></SheetFooter>
+		</Sheet></div>
+	)}
+</PortalLayout>

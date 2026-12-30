@@ -1,0 +1,10 @@
+---
+/**
+ * Family documents moved to /documents (one page: the family's own files, then by category).
+ * Old links keep working: ?doc=<id> and ?q= carry over; the tabs and old categories don't.
+ */
+export const prerender = false;
+const next = new URLSearchParams();
+for (const key of ['doc', 'q']) { const value = Astro.url.searchParams.get(key); if (value) next.set(key, value); }
+return Astro.redirect(`/documents${next.size ? `?${next}` : ''}`, 301);
+---

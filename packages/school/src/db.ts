@@ -1,5 +1,8 @@
 import postgres from 'postgres';
-import { SCHEMA_SQL } from './schema.ts';
+import { createHash } from 'node:crypto';
+import { instrumentSql } from './db-timing.ts';
+import { SCHEMA_SQL, MIGRATION_SQL } from './schema.ts';
+import { incomingWritesAllowed } from './incoming/model.ts';
 
 let client: ReturnType<typeof postgres> | null = null;
 let ready: Promise<void> | null = null;
@@ -20,7 +23,7 @@ export function db() {
 	if (!client) {
 		const url = databaseUrl();
 		const local = /@(127\.0\.0\.1|localhost)[:/]/.test(url);
-		client = postgres(url, {
+		client = instrumentSql(postgres(url, {
 			ssl: local ? false : 'require',
 			onnotice: () => undefined,
 			max: 1,
@@ -34,18 +37,47 @@ export function db() {
 					parse: (value: string) => value,
 				},
 			},
-		});
+		}));
 	}
 	return client;
 }
 
-async function applySchema(): Promise<void> {
-	const statements = SCHEMA_SQL.split(';')
-		.map((statement) => statement.trim())
-		.filter(Boolean);
-	for (const statement of statements) {
-		await db().unsafe(statement);
+// Include every schema statement, compatibility migration and backfill in the marker.
+export const SCHEMA_VERSION = createHash('sha256').update(SCHEMA_SQL).update(MIGRATION_SQL).digest('hex');
+const SCHEMA_KEY = 'schema_version';
+
+async function schemaCurrent(sql: Sql): Promise<boolean> {
+	try {
+		const rows = await sql`select key, value from settings where key in (${SCHEMA_KEY}, 'incoming_backfill_v1')`;
+		if (rows.find(row => row.key === SCHEMA_KEY)?.value !== SCHEMA_VERSION) return false;
+		// A preview may apply DDL, but must leave the data backfill for production.
+		if (incomingWritesAllowed()) {
+			if (!rows.some(row => row.key === 'incoming_backfill_v1')) return false;
+		}
+		return true;
+	} catch (error) {
+		// An empty database has no settings table. Other failures must still surface.
+		if ((error as { code?: string }).code === '42P01') return false;
+		throw error;
 	}
+}
+
+async function applySchema(): Promise<void> {
+	if (await schemaCurrent(db())) return;
+	await db().begin(async (tx) => {
+		// Serialize cold functions, including first creation of the settings table.
+		await tx`select pg_advisory_xact_lock(1952670067, 1)`;
+		await tx.unsafe(SCHEMA_SQL.slice(0, SCHEMA_SQL.indexOf(';') + 1));
+		if (await schemaCurrent(tx as unknown as Sql)) return;
+		// Simple protocol preserves statement order in one round trip. The transaction
+		// keeps the marker and all existing migrations atomic if any statement fails.
+		await tx`select set_config('tca.incoming_writes', ${incomingWritesAllowed() ? 'on' : 'off'}, true)`;
+		await tx.unsafe(SCHEMA_SQL + MIGRATION_SQL).simple();
+		await tx`
+			insert into settings (key, value) values (${SCHEMA_KEY}, ${tx.json(SCHEMA_VERSION)})
+			on conflict (key) do update set value = excluded.value
+		`;
+	});
 }
 
 export function dbReady(): Promise<void> {
