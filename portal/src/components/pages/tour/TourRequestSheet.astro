@@ -29,7 +29,7 @@ const propose = state === 'proposed' || state === 'booked' ? 'Propose new time' 
 		<button hidden tabindex="-1" aria-hidden="true" name="mode" value="proposed"></button>{/* Enter proposes; booking is always a deliberate click. */}
 		<SheetHeader closeHref={closeUrl}><div class="sh-tt"><h2 class="h2">{request.name}</h2><p class="mute">{fresh ? 'No tour yet' : request.otherTime ? `Asked ${asked} for ${request.otherTime}` : `Booked ${asked}`}</p></div></SheetHeader>
 		<SheetBody>
-			{error && <p class="alert alert-err" role="alert">{error}</p>}
+			<div data-form-error style="display:contents">{error && <p class="alert alert-err" role="alert">{error}</p>}</div>
 			<section class="app-call tour-ask">
 				<div class="app-call-t">
 					{request.otherTime && <span class="sh-k">Would like to tour</span>}

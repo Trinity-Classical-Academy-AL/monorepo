@@ -213,7 +213,7 @@ export async function loadCalendar(Astro: AstroGlobal) {
 
 	const [items, signups] = await Promise.all([listCalendar(), listSignups()]);
 	// Tour requests still waiting for us to offer a time: a note atop the calendar, each opening its family's
-	// sheet with the tour form (Families, ?tour=1). Who's coming to an event is on the event itself.
+	// sheet with the tour form on that request (Families, ?tour=<id>). Who's coming to an event is on the event itself.
 	const toSchedule = signups.filter((row) => row.kind === 'request' && ['new', 'contacted'].includes(row.status))
 		.map((row) => ({ name: row.name, href: tourRequestHref(row) }));
 	const needReply = toSchedule.length;

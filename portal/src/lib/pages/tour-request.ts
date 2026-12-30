@@ -79,8 +79,11 @@ export function withParams(url: URL, changes: Record<string, string>): string {
 	return next.pathname + next.search;
 }
 
-/** Where a tour request is handled: its family's sheet with the tour form open (Families, ?tour=1); a request
- *  from someone with no portal account, on the old RSVPs URL, which still renders its tour sheet. */
-export function tourRequestHref(request: { id: string; familyId: string }) {
-	return request.familyId ? `/admin/families?family=${encodeURIComponent(request.familyId)}&tour=1` : `/admin/calendar/rsvps?reply=${encodeURIComponent(request.id)}`;
+/** Where a tour request is handled: its family's sheet with the tour form open. One still waiting on a time opens
+ *  itself (Families, ?tour=<id>), even when the family also has a booked tour; any other opens the family's current
+ *  tour (?tour=1). A request from someone with no portal account: the old RSVPs URL, which still renders its tour sheet. */
+export function tourRequestHref(request: { id: string; familyId: string; status: string }) {
+	if (!request.familyId) return `/admin/calendar/rsvps?reply=${encodeURIComponent(request.id)}`;
+	const tour = ['new', 'contacted'].includes(request.status) ? request.id : '1';
+	return `/admin/families?family=${encodeURIComponent(request.familyId)}&tour=${encodeURIComponent(tour)}`;
 }
