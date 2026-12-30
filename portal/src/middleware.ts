@@ -62,7 +62,7 @@ const handleRequest = defineMiddleware(async (context, next) => {
 	if (['/api/ingest/formaloo', '/api/ingest/netlify-forms', '/api/ingest/digest-preview'].includes(context.url.pathname)) return next();
 	// The website's API: no session, called cross-origin. It checks its own origin allowlist (lib/public-cors.ts).
 	if (context.url.pathname.startsWith('/api/public/')) return next();
-	// The Student Handbook's short address (also trinityclassical.academy/handbook, in netlify.toml and public/_redirects).
+	// The Student Handbook's short address (also trinityclassical.academy/handbook, in netlify.toml and railway/website/_redirects).
 	// 302 so it can move; the reader decides who may read it.
 	if (context.url.pathname.replace(/\/$/, '') === '/handbook' && context.request.method === 'GET') return context.redirect('/documents/student-handbook', 302);
 	if (context.request.method === 'POST' && !originOk(context.request)) {

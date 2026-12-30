@@ -15,9 +15,12 @@ for (const file of ['fonts.css', 'portal.css', 'responsive.css', 'app.css']) {
 }
 const cssVersion = cssHash.digest('hex').slice(0, 12);
 
-// Production is on Netlify until the Railway cutover (docs/railway-migration.md). Netlify's build sets
-// NETLIFY; everywhere else builds the standalone Node server. PORTAL_ADAPTER=netlify|node overrides.
-const useNetlify = process.env.PORTAL_ADAPTER === 'netlify' || (Boolean(process.env.NETLIFY) && process.env.PORTAL_ADAPTER !== 'node');
+// Production is on Netlify until the Railway cutover (docs/railway-migration.md), so Netlify is the default
+// even without the NETLIFY variable, which only its hosted builds are sure to set. The standalone Node server is
+// built when asked for (PORTAL_ADAPTER=node, as in build:node) or on Railway.
+const { PORTAL_ADAPTER, NETLIFY, RAILWAY_ENVIRONMENT, RAILWAY_PROJECT_ID, RAILWAY_SERVICE_ID } = process.env;
+const onRailway = !NETLIFY && Boolean(RAILWAY_ENVIRONMENT || RAILWAY_PROJECT_ID || RAILWAY_SERVICE_ID);
+const useNetlify = PORTAL_ADAPTER !== 'node' && (PORTAL_ADAPTER === 'netlify' || !onRailway);
 const site = 'https://portal.trinityclassical.academy';
 
 /**

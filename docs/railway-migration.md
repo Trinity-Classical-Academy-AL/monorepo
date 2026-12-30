@@ -70,7 +70,7 @@ Names only. Values are in Netlify today.
 ## Differences to know about
 
 - The Node server sends files from `portal/public` (`/css`, `/assets`) with `max-age=0`, so browsers recheck them on each load. `/_astro` files are still cached for a year. Those static files also lack the `X-Robots-Tag` header; pages have it.
-- Railway applies only the first `_headers` rule that matches, so `public/_headers` repeats the security headers in every block. `_redirects` and `_headers` are also read by Netlify, where they repeat `netlify.toml`.
+- Railway applies only the first `_headers` rule that matches, so `railway/website/_headers` repeats the security headers in every block. Netlify would read `_redirects` and `_headers` too, so `astro.config.mjs` copies them into `dist` only when a Railway variable is set and `NETLIFY` is not.
 - If the Netlify Forms dashboard emails someone on each submission, that stops at cutover. Messages appear in Families and in the weekday digest.
 
 ## Cutover

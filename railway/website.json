@@ -6,6 +6,7 @@
     "watchPatterns": [
       "/src/**",
       "/public/**",
+      "/railway/website/**",
       "/packages/**",
       "/scripts/bundle-functions.mjs",
       "/netlify/functions/**",

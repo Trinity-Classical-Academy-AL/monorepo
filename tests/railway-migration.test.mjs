@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -144,21 +145,38 @@ function headerRules(text) {
 	return rules;
 }
 
-test('public/_redirects matches netlify.toml', () => {
+test('railway/website/_redirects matches netlify.toml', () => {
 	const expected = parse(read('netlify.toml')).redirects.map((rule) => [rule.from, rule.to, `${rule.status}${rule.force ? '!' : ''}`]);
-	const actual = read('public/_redirects').split('\n').filter((line) => line && !line.startsWith('#')).map((line) => line.split(/\s+/));
+	const actual = read('railway/website/_redirects').split('\n').filter((line) => line && !line.startsWith('#')).map((line) => line.split(/\s+/));
 	assert.equal(expected.length, 25);
 	assert.deepEqual(actual, expected);
 	assert.deepEqual(actual.filter((rule) => rule[2].endsWith('!')).map((rule) => rule[0]), ['/tour', '/tour/', '/handbook', '/handbook/']);
 });
 
-test('public/_headers gives every path what netlify.toml gives it, when only the first match applies', () => {
+test('railway/website/_headers gives every path what netlify.toml gives it, when only the first match applies', () => {
 	const config = parse(read('netlify.toml')).headers;
 	const everywhere = config.find((rule) => rule.for === '/*').values;
-	const rules = headerRules(read('public/_headers'));
+	const rules = headerRules(read('railway/website/_headers'));
 	assert.deepEqual(rules.map((rule) => rule.for), config.map((rule) => rule.for));
 	assert.equal(rules.at(-1).for, '/*', 'the catch-all comes last');
 	for (const [index, rule] of rules.entries()) assert.deepEqual(rule.values, { ...config[index].values, ...everywhere }, rule.for);
+});
+
+test('_headers and _redirects reach dist on Railway builds only, never on Netlify', async (t) => {
+	for (const name of ['_headers', '_redirects']) assert.equal(existsSync(join(root, 'public', name)), false, name);
+	const { default: config } = await import('../astro.config.mjs');
+	const done = config.integrations.find((item) => item.name === 'railway-host-files').hooks['astro:build:done'];
+	const built = async (env) => {
+		withEnv(t, { ...NOT_DEPLOYED, NETLIFY: undefined, ...env });
+		const dir = mkdtempSync(join(tmpdir(), 'tca-dist-'));
+		t.after(() => rmSync(dir, { recursive: true, force: true }));
+		await done({ dir: pathToFileURL(`${dir}/`), logger: { info() {} } });
+		return readdirSync(dir).sort();
+	};
+	assert.deepEqual(await built({ NETLIFY: 'true' }), []);
+	assert.deepEqual(await built({}), []);
+	assert.deepEqual(await built({ NETLIFY: 'true', RAILWAY_PROJECT_ID: 'p' }), []);
+	assert.deepEqual(await built({ RAILWAY_PROJECT_ID: 'p' }), ['_headers', '_redirects']);
 });
 
 test('publicApiUrl: same origin by default, the portal when PUBLIC_API_ORIGIN is set', async () => {
@@ -346,13 +364,16 @@ test('backup names, retention and connection settings', async () => {
 	assert.equal(pgEnv('postgres://u:p@postgres.railway.internal/railway').PGSSLMODE, 'disable');
 });
 
-test('portal build picks its adapter: Netlify only on Netlify, or when asked', () => {
+test('portal build picks its adapter: Netlify unless asked for Node or on Railway', () => {
 	const adapter = (env) => {
 		const result = spawnSync(process.execPath, ['--input-type=module', '-e', `const { default: c } = await import(${JSON.stringify(pathToFileURL(join(root, 'portal/astro.config.mjs')).href)}); console.log(JSON.stringify([c.adapter.name, (c.security?.allowedDomains ?? []).map((d) => d.hostname)]))`], { cwd: join(root, 'portal'), env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env }, encoding: 'utf8', timeout: 30000 });
 		assert.equal(result.status, 0, result.stderr);
 		return JSON.parse(result.stdout.trim().split('\n').at(-1));
 	};
-	assert.deepEqual(adapter({ RAILWAY_PUBLIC_DOMAIN: 'p.up.railway.app' }), ['@astrojs/node', ['portal.trinityclassical.academy', 'p.up.railway.app', 'localhost', '127.0.0.1']]);
+	assert.deepEqual(adapter({ PORTAL_ADAPTER: 'node', RAILWAY_PUBLIC_DOMAIN: 'p.up.railway.app' }), ['@astrojs/node', ['portal.trinityclassical.academy', 'p.up.railway.app', 'localhost', '127.0.0.1']]);
+	assert.equal(adapter({ RAILWAY_PROJECT_ID: 'p' })[0], '@astrojs/node');
+	assert.deepEqual(adapter({}), ['@astrojs/netlify', []]);
+	assert.equal(adapter({ NETLIFY: 'true', RAILWAY_PROJECT_ID: 'p' })[0], '@astrojs/netlify');
 	assert.equal(adapter({ NETLIFY: 'true' })[0], '@astrojs/netlify');
 	assert.equal(adapter({ PORTAL_ADAPTER: 'netlify' })[0], '@astrojs/netlify');
 	assert.equal(adapter({ NETLIFY: 'true', PORTAL_ADAPTER: 'node' })[0], '@astrojs/node');

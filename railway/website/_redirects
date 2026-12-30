@@ -1,5 +1,5 @@
 # Railway copy of the redirects in netlify.toml. Keep the two in step until the Netlify files are removed
-# (tests/railway-migration.test.mjs compares them). "!" redirects even when a page exists at that path.
+# (tests/railway-migration.test.mjs compares them). astro.config.mjs adds it to dist on Railway builds only. "!" redirects even when a page exists at that path.
 
 /tour  /visit/  301!
 /tour/  /visit/  301!
