@@ -71,7 +71,7 @@ export { addTourSlot, ensureTourSlots, listTourSlotSummary, updateTourSlot, dele
 export { INTERESTS, createInquiry, listInquiries, setInquiryStatus, inquiriesCsv, type InquiryRow } from './inquiries.ts';
 export {
 	addGuardianEmail, audienceText, deleteAnnouncement, listAdminAnnouncements,
-	listUpdateSignups, listHiddenFamilies, hideFamilies, listProspectChildren, type ProspectChild, readHouseholdName, readStaffNote, removeStudent,
+	listUpdateSignups, hideFamilies, listProspectChildren, type ProspectChild, readHouseholdName, readStaffNote, removeStudent,
 	saveAnnouncement, ANNOUNCEMENT_AUDIENCES, announcementEmailPreview, sendAnnouncementPreview, announcementRecipients, audienceLabel, saveHouseholdName, saveProspectChildren, saveStaffNote, saveStudent,
 } from './portal-admin.ts';
 export type {
@@ -184,7 +184,7 @@ export { answerReenrollment, closeReenrollment, familyReenrollment, gradeHasRoom
 export { AUDIENCES, CALENDAR_TYPES, TYPE_DEFAULTS, calendarPeople, type CalendarPerson, listCalendar, listSignups, openTourRequestCount, type Signup, saveCalendarEvent, visibleTo, type Audience, type CalendarItem, type CalendarType } from './calendar.ts';
 export { enrollmentCounts, overdueForms } from './overview.ts';
 export { PERSON_ROLES, STAGE_LABELS, grantAccess, listAccess, listPeople, personEmails, sessionAccess, setAccess, setPersonAccess, staffRoster, type PersonRow, type FamilyStage, type PersonRole, type SessionAccess } from './access.ts';
-export { CONTACT_STATES, contactStateLabel, familyContact, inquiryContact, loadContactEvidence, noContactEvidence, withTrueContact, type ContactEvidence, type ContactState, type ContactStatus } from './contact-status.ts';
+export { CONTACT_STATES, contactStateLabel, familyContact, inquiryContact, loadContactEvidence, loadDirectoryHistory, noContactEvidence, withTrueContact, type ContactEvidence, type ContactState, type ContactStatus } from './contact-status.ts';
 export { EMAILS, EMAIL_STAGES, OFF_BY_DEFAULT, OUTREACH_TEMPLATES, emailEnabled, emailOverrides, emailSwitches, emailTemplate, fillTemplate, recentEmails, renderEmail, resetEmailOverride, saveEmailOverride, sendTemplate, setEmailEnabled, type EmailLogRow, type EmailOverride, type EmailTemplate } from './email-catalog.ts';
 export { isRichText, plainToRichText, richTextToPlain, sanitizeRichText } from './rich-text.ts';
 export * from './classroom.ts';

@@ -30,25 +30,47 @@ export type ContactEvidence = {
 };
 export const noContactEvidence = (): ContactEvidence => ({ inquiries: new Map(), families: new Map(), delivered: new Map() });
 
-export async function loadContactEvidence(): Promise<ContactEvidence> {
+export type DirectoryHistory = {
+	evidence: ContactEvidence;
+	/** Updates-list sign-ups, newest first (as listUpdateSignups). */
+	signups: { email: string; createdAt: string; source: string }[];
+	/** Removed families (soft delete): account id or lowercase email → when it was removed. */
+	hidden: Map<string, string>;
+};
+
+/**
+ * The Families list's small "who, when" lists in one round trip: contact history, updates-list sign-ups and
+ * removed families. One statement because the page has a query ceiling (tests/e2e/flows.playwright.mjs).
+ */
+export async function loadDirectoryHistory(): Promise<DirectoryHistory> {
 	await dbReady();
 	const sql = db();
-	const [activity, notes, emails] = await Promise.all([
-		sql`select inquiry_id, kind, at, by from inquiry_activity where kind in ('contacted', 'emailed')`,
-		sql`select family_id, at, by from family_activity where kind = 'note' and note ~ ${CONTACTED_NOTE_PATTERN}`,
-		sql`select lower(recipient) as email, max(at) as at from email_log where delivered and template in ${sql(OUTREACH_TEMPLATES)} group by lower(recipient)`,
-	]);
-	const mark = (row: Record<string, unknown>): Mark => ({ at: new Date(row.at as string).toISOString(), by: String(row.by ?? '') });
-	const evidence = noContactEvidence();
-	for (const row of activity) {
-		const id = String(row.inquiry_id), entry = evidence.inquiries.get(id) ?? { contacted: [], emailed: [] };
-		entry[row.kind as 'contacted' | 'emailed'].push(mark(row));
-		evidence.inquiries.set(id, entry);
+	const rows = await sql`
+		select kind as list, inquiry_id::text as key, at, by from inquiry_activity where kind in ('contacted', 'emailed')
+		union all
+		select 'note', family_id::text, at, by from family_activity where kind = 'note' and note ~ ${CONTACTED_NOTE_PATTERN}
+		union all
+		select 'delivered', lower(recipient), max(at), '' from email_log where delivered and template in ${sql(OUTREACH_TEMPLATES)} group by lower(recipient)
+		union all
+		select 'signup', email, created_at, source from updates_list
+		union all
+		select 'hidden', key, hidden_at, '' from family_hidden
+		order by at desc`;
+	const evidence = noContactEvidence(), signups: DirectoryHistory['signups'] = [], hidden = new Map<string, string>();
+	for (const row of rows) {
+		const key = String(row.key), at = new Date(row.at).toISOString(), by = String(row.by ?? '');
+		if (row.list === 'contacted' || row.list === 'emailed') {
+			const entry = evidence.inquiries.get(key) ?? { contacted: [], emailed: [] };
+			entry[row.list as 'contacted' | 'emailed'].push({ at, by });
+			evidence.inquiries.set(key, entry);
+		} else if (row.list === 'note') evidence.families.set(key, [...(evidence.families.get(key) ?? []), { at, by }]);
+		else if (row.list === 'delivered') evidence.delivered.set(key, at);
+		else if (row.list === 'signup') signups.push({ email: key, createdAt: at, source: by });
+		else hidden.set(key, at);
 	}
-	for (const row of notes) evidence.families.set(String(row.family_id), [...(evidence.families.get(String(row.family_id)) ?? []), mark(row)]);
-	for (const row of emails) evidence.delivered.set(String(row.email), new Date(row.at).toISOString());
-	return evidence;
+	return { evidence, signups, hidden };
 }
+export const loadContactEvidence = async (): Promise<ContactEvidence> => (await loadDirectoryHistory()).evidence;
 
 const NONE: ContactStatus = { state: 'none', at: null, by: '' };
 /** The latest of these; one with no date only wins when nothing has one. */

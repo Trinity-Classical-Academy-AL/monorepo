@@ -1,11 +1,11 @@
 import type { AstroGlobal } from 'astro';
 import {
 	addFamilyNote, addIncomingNote, deleteFamilyNote, deleteIncomingNote, editFamilyNote, editIncomingNote, mayChangeNote, type NoteActor, csvResponse, formatChicago, incomingActivity, incomingDate, listFamilyAccounts, listFamilyActivity, listIncoming, listJoinRequests,
-	listUpdateSignups, listHiddenFamilies, markContacted, markProspectEmailed, toCsv,
+	markContacted, markProspectEmailed, toCsv,
 	listApplications, syncApplications, type Application, type FamilyAccount, type IncomingRow,
 	createTeacherApplication, db, resendClassReachLink, setApplicationStatus, getTourRequest, markFamilyEnrolled,
 	enrollmentGrade, listProspectChildren, prospectChildYears, removeProspectChild, saveProspectChild, type ProspectChild, boardMemberName, contactedNote, CONTACTED_NOTE_PATTERN,
-	contactStateLabel, familyContact, isPlaceholderInquiry, loadContactEvidence, noContactEvidence, withTrueContact, type ContactStatus,
+	contactStateLabel, familyContact, isPlaceholderInquiry, loadDirectoryHistory, noContactEvidence, withTrueContact, type ContactStatus,
 } from '@tca/school';
 import { newTour, tourRequestActions, withParams } from './tour-request.ts';
 import { MILESTONES, canProposeTour, milestone, nextStep, type Milestone, type NextStep } from '../next-step.ts';
@@ -478,7 +478,7 @@ export async function loadFamilyDirectory(Astro: AstroGlobal, family: NonNullabl
 	if ('redirect' in result) return Astro.redirect(result.redirect, result.status);
 
 	await syncApplications();
-	const [accounts, inquiries, signups, requests, applications, hidden, evidence] = await Promise.all([listFamilyAccounts(), listIncoming(), listUpdateSignups(), listJoinRequests(), listApplications(), listHiddenFamilies(), loadContactEvidence()]);
+	const [accounts, inquiries, requests, applications, { signups, hidden, evidence }] = await Promise.all([listFamilyAccounts(), listIncoming(), listJoinRequests(), listApplications(), loadDirectoryHistory()]);
 	const joining = new Set(requests.flatMap((request) => [request.fromFamilyId, request.toFamilyId]));
 	const now = Date.now();
 	const rows = buildDirectory(accounts, inquiries, signups, now, applications, evidence).filter((row) => !isHidden(row, hidden));
