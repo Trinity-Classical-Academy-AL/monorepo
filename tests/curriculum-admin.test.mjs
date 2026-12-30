@@ -27,7 +27,15 @@ test('the public site has no /admin page; staff tools live in the portal', () =>
 	assert.match(read('src/layouts/Layout.astro'), /google-site-verification/);
 	assert.match(read('src/layouts/Layout.astro'), /PostHog/);
 	assert.match(read('src/lib/admissions/auth.ts'), /timingSafeEqual/);
-	assert.match(read('src/lib/admissions/defaults.ts'), /tca:banner:dismissed/);
+	assert.doesNotMatch(read('src/lib/admissions/defaults.ts'), /tca:banner:dismissed/);
+});
+
+test('the public announcement banner cannot be dismissed and ignores stored dismissals', () => {
+	const script = read('src/scripts/banner.ts');
+	const markup = read('src/components/AnnouncementBanner.astro');
+	assert.doesNotMatch(script, /localStorage|sessionStorage|document\.cookie|dismiss/i);
+	assert.doesNotMatch(markup, /data-banner-dismiss|Dismiss announcement|localStorage/);
+	assert.match(markup, /data-banner-close/, 'the detail dialog keeps its close buttons');
 });
 
 test('curriculum content endpoint uses Netlify Blobs and bearer-token protected writes', () => {

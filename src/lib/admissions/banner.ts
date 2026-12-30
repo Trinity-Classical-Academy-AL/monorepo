@@ -71,7 +71,7 @@ export function emptyBannerDocument(): BannerDocument {
 	return { current: emptyBanner(), history: [] };
 }
 
-/** Changes when the visitor-facing banner content changes. Dismissal stores this. */
+/** Changes when the visitor-facing banner content changes. */
 export function bannerVersion(banner: Banner): string {
 	const payload = JSON.stringify({
 		text: banner.text,
