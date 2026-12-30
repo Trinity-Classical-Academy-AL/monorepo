@@ -1,4 +1,3 @@
-import { TOUR_DEFAULTS } from '../lib/admissions/defaults.ts';
 import { publicApiUrl } from '../lib/publicApi.ts';
 
 type PublicBanner = {
@@ -62,10 +61,9 @@ export function initAnnouncementBanner() {
 	if (!root) return;
 	const bar = root.querySelector<HTMLElement>('[data-banner-bar]');
 	const trigger = root.querySelector<HTMLElement>('[data-banner-trigger]');
-	const dismiss = root.querySelector<HTMLButtonElement>('[data-banner-dismiss]');
 	const dialog = root.querySelector<HTMLElement>('[data-banner-modal]');
 	const closers = [...root.querySelectorAll<HTMLButtonElement>('[data-banner-close]')];
-	if (!bar || !trigger || !dismiss || !dialog || closers.length === 0) return;
+	if (!bar || !trigger || !dialog || closers.length === 0) return;
 
 	const params = new URLSearchParams(location.search);
 	const previewKind = document.documentElement.dataset.previewStates === 'true' ? params.get('banner') : null;
@@ -77,14 +75,6 @@ export function initAnnouncementBanner() {
 		if (!next.active || !next.version || !next.text) {
 			root.remove();
 			return;
-		}
-		try {
-			if (localStorage.getItem(TOUR_DEFAULTS.dismissalStorageKey) === next.version) {
-				root.remove();
-				return;
-			}
-		} catch {
-			/* private mode can throw; still show the banner */
 		}
 
 		const label = trigger.querySelector<HTMLElement>('[data-banner-text]');
@@ -177,16 +167,6 @@ export function initAnnouncementBanner() {
 			event.preventDefault();
 			open();
 		}
-	});
-	dismiss.addEventListener('click', () => {
-		if (!banner?.version) return;
-		try {
-			localStorage.setItem(TOUR_DEFAULTS.dismissalStorageKey, banner.version);
-		} catch {
-			/* still hide it for this view */
-		}
-		shut();
-		root.remove();
 	});
 	closers.forEach((button) => button.addEventListener('click', shut));
 	dialog.addEventListener('click', (event) => {

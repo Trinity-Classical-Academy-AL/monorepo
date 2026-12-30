@@ -21,16 +21,6 @@ const isHomePage = currentPath === '/';
 			Trinity Classical Academy
 		</a>
 
-		<!-- Family portal: sign in or create a TCA account, on every page. -->
-		<a
-			href={PORTAL_URL}
-			data-ph-event="portal_signin_click"
-			data-ph-location="header"
-			class="header-signin whitespace-nowrap rounded-pill border border-ink/20 bg-white/90 px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-eyebrow text-ink transition hover:border-forest hover:text-forest"
-		>
-			Family sign in
-		</a>
-
 		{!isHomePage && (
 			<a
 				href="/"
@@ -129,6 +119,18 @@ const isHomePage = currentPath === '/';
 						</div>
 					</li>
 				))}
+				<!-- Portal sign-in: direct link, not a dropdown. -->
+				<li class="relative flex h-5 items-center gap-3">
+					<span class="w-6 font-mono text-[10px] leading-none text-ink-mute">V.</span>
+					<a
+						href={PORTAL_URL}
+						data-ph-event="portal_signin_click"
+						data-ph-location="nav"
+						class="font-sans text-[15px] leading-none text-ink transition hover:text-forest"
+					>
+						Portal sign-in
+					</a>
+				</li>
 			</ol>
 
 			<!-- Mobile: accordion category list -->
@@ -194,6 +196,18 @@ const isHomePage = currentPath === '/';
 						</div>
 					</div>
 				))}
+				<!-- Portal sign-in: its own row, a direct link (no accordion). -->
+				<div class="border-b border-ink/10 last:border-0">
+					<a
+						href={PORTAL_URL}
+						data-ph-event="portal_signin_click"
+						data-ph-location="nav-mobile"
+						class="flex w-full items-center justify-between px-5 py-3 font-sans text-sm font-medium text-ink transition-colors hover:text-forest"
+						data-nav-link
+					>
+						Portal sign-in
+					</a>
+				</div>
 			</div>
 		</nav>
 
@@ -228,13 +242,15 @@ const isHomePage = currentPath === '/';
 	:global(.site-header) .site-header-inner > div > a,
 	:global(.site-header) [data-nav-toggle],
 	:global(.site-header) .nav-categories > li > button,
+	:global(.site-header) .nav-categories > li > a,
 	:global(.site-header) .nav-categories > li > span:first-child,
 	:global(.site-header) .header-emblem {
 		transition: color 200ms ease-out, filter 200ms ease-out;
 	}
-	:global(html:not(.is-scrolled)) .site-header[data-home='true'] .site-header-inner > div > a:not(.header-signin),
+	:global(html:not(.is-scrolled)) .site-header[data-home='true'] .site-header-inner > div > a,
 	:global(html:not(.is-scrolled)) .site-header[data-home='true'] [data-nav-toggle],
-	:global(html:not(.is-scrolled)) .site-header[data-home='true'] .nav-categories > li > button {
+	:global(html:not(.is-scrolled)) .site-header[data-home='true'] .nav-categories > li > button,
+	:global(html:not(.is-scrolled)) .site-header[data-home='true'] .nav-categories > li > a {
 		color: white;
 	}
 	:global(html:not(.is-scrolled)) .site-header[data-home='true'] .nav-categories > li > span:first-child {

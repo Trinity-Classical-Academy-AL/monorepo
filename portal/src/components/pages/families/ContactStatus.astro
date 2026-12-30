@@ -1,0 +1,14 @@
+---
+import { contactStateLabel } from '@tca/school';
+import { contactDetail, type DirectoryFamily } from '../../../lib/pages/families.ts';
+/**
+ * Has anyone contacted this family: the words always say it (the color only repeats them), then the
+ * date and who, when known. `data-contact-for` lets a mailto click show "Email opened…" at once (ContactEmail.astro).
+ * `plain`: one quiet line for a Details row ("Contacted · 12/28/2026 · Office"), styled like the rows around it.
+ */
+interface Props { row: Pick<DirectoryFamily, 'key' | 'contact'>; plain?: boolean }
+const { row: { key, contact }, plain = false } = Astro.props;
+---
+{plain
+	? <span class="ctq" data-contact-for={key} data-contact-state={contact.state}><span data-contact-label>{contactStateLabel(contact.state)}</span><span class="ctq-d"> · <span data-contact-detail>{contactDetail(contact)}</span></span></span>
+	: <span class="ct" data-contact-for={key} data-contact-state={contact.state}><span class="ct-l" data-contact-label>{contactStateLabel(contact.state)}</span><span class="ct-d" data-contact-detail>{contactDetail(contact)}</span></span>}
