@@ -97,7 +97,7 @@ const handleRequest = defineMiddleware(async (context, next) => {
 		return context.redirect(signInRedirect(context.url));
 	}
 	// A student's own sign-in opens only their pages (/s) and signing out.
-	if (context.locals.access?.studentId && !studentPathAllowed(path)) return path === '/setup' ? leaveSetup(new URL('/s', context.url)) : context.redirect('/s');
+	if (context.locals.access?.studentId && !studentPathAllowed(path)) return ['/verify', '/setup', '/reset'].includes(path) ? leaveSetup(new URL('/s', context.url)) : context.redirect('/s');
 	if ((path === '/s' || path.startsWith('/s/')) && !context.locals.access?.studentId) return context.redirect('/no-access');
 	if (family && (path === '/' || path === '/signup' || path === '/password' || path === '/setup') && context.request.method === 'GET') {
 		const landing = new URL(landingAfterAuth(context.cookies, family.roles, context.locals.sessionEmail), context.url.origin);

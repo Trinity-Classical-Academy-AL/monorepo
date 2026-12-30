@@ -115,8 +115,14 @@ test('every way off /setup avoids a redirect that would carry the token', () => 
 	assert.match(setup, /if \(landing === '\/home'\) url\.searchParams\.set\('welcome', '1'\);\s*return leaveSetup\(url\)/);
 	// Already signed in: the middleware answers before the page does.
 	const middleware = read('portal/src/middleware.ts');
-	assert.match(middleware, /path === '\/setup' \? leaveSetup\(new URL\('\/s', context\.url\)\)/);
+	assert.match(middleware, /\['\/verify', '\/setup', '\/reset'\]\.includes\(path\) \? leaveSetup\(new URL\('\/s', context\.url\)\)/);
 	assert.match(middleware, /path === '\/setup' \? leaveSetup\(landing\)/);
+});
+
+test('/verify and /reset only redirect to /setup, with the token in its own query', () => {
+	assert.doesNotMatch(read('portal/src/pages/reset.astro'), /redirect\(/);
+	const verify = read('portal/src/pages/verify.ts');
+	assert.deepEqual(verify.match(/redirect\(.*/g), ['redirect(`/setup?token=${encodeURIComponent(token)}`);']);
 });
 
 test('the public site does not read TCA_ADMIN_TOKEN', () => {

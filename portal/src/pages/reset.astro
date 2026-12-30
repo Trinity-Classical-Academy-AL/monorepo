@@ -3,10 +3,11 @@ import SignLayout from '../layouts/SignLayout.astro';
 import { PasswordField } from '../components/PasswordField.tsx';
 import { resetPassword, recordAttempt, tooManyAttempts } from '@tca/school';
 import { clientKey, csrfOk, csrfToken } from '../lib/security.ts';
+import { leaveSetup } from '../lib/leave-setup.ts';
 
 export const prerender = false;
 const token = Astro.url.searchParams.get('token') || '';
-if (!token) return Astro.redirect('/reset-expired');
+if (!token) return leaveSetup(new URL('/reset-expired', Astro.url));
 const secure = Astro.url.protocol === 'https:';
 const csrf = csrfToken(Astro.cookies, secure);
 let error = '';
@@ -20,7 +21,7 @@ if (Astro.request.method === 'POST') {
 	else if (password.length < 10) error = 'Use at least 10 characters.';
 	else {
 		await recordAttempt('reset-save', key);
-		if (!(await resetPassword(String(form.get('token') ?? ''), password))) return Astro.redirect('/reset-expired');
+		if (!(await resetPassword(String(form.get('token') ?? ''), password))) return leaveSetup(new URL('/reset-expired', Astro.url));
 		done = true;
 	}
 }
