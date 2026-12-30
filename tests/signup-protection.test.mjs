@@ -288,6 +288,28 @@ test('label: self-started and unfinished, staff-created, and finished accounts',
 	assert.match(read('portal/src/components/pages/families/FamilySheet.astro'), /accountEntry\(/);
 });
 
+test('label and Contact status together: the setup email is no contact, and an opened email leaves the label alone', async (t) => {
+	if (skip(t)) return;
+	const { beginPortalEmail, listFamilyAccounts, listIncoming, loadContactEvidence, box, sql, at } = await mailbox(t);
+	const { buildDirectory } = await import('../portal/src/lib/pages/families.ts');
+	const { nextStep } = await import('../portal/src/lib/next-step.ts');
+	const { markProspectEmailed } = await import('../packages/school/src/incoming/repository.ts');
+	const email = at('both');
+	t.after(() => sql`delete from inquiries where email = ${email}`);
+	const show = async () => {
+		const row = buildDirectory(await listFamilyAccounts(), await listIncoming(), [], Date.now(), [], await loadContactEvidence()).find((item) => item.emails.includes(email));
+		const step = nextStep(row);
+		return [step.title, step.key, row.contact.state];
+	};
+	await beginPortalEmail(email, '', { ip: '' });
+	assert.deepEqual(box.sent, [email]);
+	assert.deepEqual(await show(), ['Sign-up not finished', 'none', 'none']);
+	// The click is kept on a placeholder inquiry: the family still hasn't inquired or finished signing up.
+	const [family] = await sql`select id from families where email = ${email}`;
+	await markProspectEmailed(String(family.id), 'office@example.com', { env: { DEV_LOCAL: '1', DATABASE_URL: process.env.DATABASE_URL } });
+	assert.deepEqual(await show(), ['Sign-up not finished', 'none', 'opened']);
+});
+
 // ---- Board daily summary ----
 
 test('board summary: a self-started account counts from the day its setup is finished, once', async (t) => {
