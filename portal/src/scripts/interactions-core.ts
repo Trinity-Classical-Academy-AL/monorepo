@@ -27,6 +27,16 @@ export function optimisticUpdate(form: HTMLFormElement, data: FormData): () => v
 			undo.push(() => { node.textContent = before; });
 			node.textContent = form.dataset.contactedLabel || 'Contacted';
 		}
+		// A mailto click (ContactEmail.astro): a family not yet contacted shows the email was opened. Contacted never steps back.
+		if (mode === 'email-opened') for (const node of root.querySelectorAll<HTMLElement>('[data-contact-state="none"]')) {
+			if (node.dataset.contactFor !== target) continue;
+			const label = node.querySelector<HTMLElement>('[data-contact-label]'), detail = node.querySelector<HTMLElement>('[data-contact-detail]');
+			const before = [label?.textContent ?? '', detail?.textContent ?? ''];
+			undo.push(() => { node.dataset.contactState = 'none'; if (label) label.textContent = before[0]; if (detail) detail.textContent = before[1]; });
+			node.dataset.contactState = 'opened';
+			if (label) label.textContent = 'Email opened, not confirmed sent';
+			if (detail) detail.textContent = form.dataset.contactedLabel || '';
+		}
 		if (mode === 'toggle') for (const row of rows) for (const node of row.querySelectorAll<HTMLInputElement>('[data-toggle]')) {
 			const checked = node.checked;
 			const pressed = node.getAttribute('aria-pressed');
