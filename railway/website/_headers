@@ -1,0 +1,45 @@
+# Railway copy of the headers in netlify.toml. Keep the two in step until the Netlify files are removed
+# (tests/railway-migration.test.mjs compares them). astro.config.mjs adds it to dist on Railway builds only:
+# Netlify reads dist/_headers too, and would apply these repeated rules on top of its own.
+# Railway applies only the first rule that matches, so each path repeats the security headers from /*.
+
+/_astro/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Frame-Options: SAMEORIGIN
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/videos/*
+  Cache-Control: public, max-age=31536000, immutable
+  X-Frame-Options: SAMEORIGIN
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/*.html
+  Cache-Control: public, max-age=0, must-revalidate
+  X-Frame-Options: SAMEORIGIN
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/sitemap-*.xml
+  Cache-Control: public, max-age=3600
+  X-Frame-Options: SAMEORIGIN
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/robots.txt
+  Cache-Control: public, max-age=3600
+  X-Frame-Options: SAMEORIGIN
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/*
+  X-Frame-Options: SAMEORIGIN
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

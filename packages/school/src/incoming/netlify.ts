@@ -33,3 +33,9 @@ export function parseNetlifySubmission(value: unknown): IncomingInput | null {
   status: TOUR_STATUSES.NEW, priorYear: false, alreadyFamily: false, contactedAt: null, contactedBy: null,
  };
 }
+/** The same two website forms posted straight to the portal (/api/public/forms), without Netlify Forms in between. */
+export function parseWebsiteSubmission(value: unknown, externalId: string, now = new Date()): IncomingInput | null {
+ const data = object(value);
+ const parsed = parseNetlifySubmission({ form_name: data.formName || data['form-name'], id: externalId, created_at: now.toISOString(), data });
+ return parsed && { ...parsed, externalSource: 'website-form' };
+}

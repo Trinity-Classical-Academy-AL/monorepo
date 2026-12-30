@@ -1,6 +1,7 @@
 // @ts-check
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { defineConfig } from 'astro/config';
 import tailwindcss from '@tailwindcss/vite';
@@ -104,11 +105,33 @@ function nodeRequestToFetch(req) {
   });
 }
 
+/**
+ * Railway reads redirects and headers from files in dist. Netlify would read them too, on top of
+ * netlify.toml, so they are added on Railway builds only (docs/railway-migration.md).
+ * @returns {import('astro').AstroIntegration}
+ */
+function railwayHostFiles() {
+  return {
+    name: 'railway-host-files',
+    hooks: {
+      'astro:build:done': async ({ dir, logger }) => {
+        const { NETLIFY, RAILWAY_ENVIRONMENT, RAILWAY_PROJECT_ID, RAILWAY_SERVICE_ID } = process.env;
+        if (NETLIFY || !(RAILWAY_ENVIRONMENT || RAILWAY_PROJECT_ID || RAILWAY_SERVICE_ID)) return;
+        for (const name of ['_headers', '_redirects']) {
+          await copyFile(new URL(`./railway/website/${name}`, import.meta.url), new URL(name, dir));
+        }
+        logger.info('Added _headers and _redirects for Railway');
+      },
+    },
+  };
+}
+
 export default defineConfig({
   // Astro 7 defaults to "jsx" whitespace handling, which drops the space between inline tags and following text (e.g. "Academyis"). Keep Astro 6 behavior.
   compressHTML: true,
   site: 'https://trinityclassical.academy',
   integrations: [
+    railwayHostFiles(),
     sitemap({
       filter: (page) =>
         !page.includes('/brand-guide') &&

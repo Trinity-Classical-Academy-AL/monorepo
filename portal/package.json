@@ -5,11 +5,15 @@
   "scripts": {
     "dev": "astro dev --host 127.0.0.1 --port 4323",
     "build": "astro build",
+    "build:node": "PORTAL_ADAPTER=node astro build",
+    "build:netlify": "PORTAL_ADAPTER=netlify astro build",
+    "start": "node ./dist/server/entry.mjs",
     "preview": "astro preview --host 127.0.0.1 --port 4323"
   },
   "dependencies": {
     "@ark-ui/react": "^5.40.0",
     "@astrojs/netlify": "^8.2.11",
+    "@astrojs/node": "~11.1.15",
     "@astrojs/react": "^7.1.2",
     "@tailwindcss/vite": "^4.2.2",
     "@tca/school": "*",

@@ -6,6 +6,7 @@ import InterestForm from '../components/InterestForm.astro';
 import { Image } from 'astro:assets';
 import emblemGreen from '../assets/images/emblem-green.svg';
 import { INTERVIEW_URL } from '../lib/links';
+import { publicFormEndpoint } from '../lib/publicApi.ts';
 
 const title = 'Contact — Trinity Classical Academy';
 const description =
@@ -129,6 +130,7 @@ const description =
 						data-netlify="true"
 						netlify-honeypot="bot-field"
 						data-contact-form
+						data-form-endpoint={publicFormEndpoint()}
 						class="flex flex-col"
 					>
 						<!-- Netlify Forms: hidden inputs so the static build registers
@@ -340,7 +342,8 @@ const description =
 	 * and records the submission. On success we show an inline thank-you
 	 * message instead of navigating away. If JavaScript is disabled the
 	 * form submits natively, Netlify catches it, and the user lands on
-	 * Netlify's default success page.
+	 * Netlify's default success page. When the site is built with
+	 * PUBLIC_API_ORIGIN, the script posts JSON to the portal instead.
 	 */
 	(() => {
 		const form = document.querySelector('[data-contact-form]');
@@ -386,12 +389,21 @@ const description =
 			}
 
 			try {
-				const response = await fetch('/', {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-					body: encode(payload),
-				});
-				if (!response.ok) throw new Error('Netlify returned ' + response.status);
+				// With an external API (Railway) the portal takes the form as JSON; otherwise Netlify Forms does.
+				const endpoint = form.dataset.formEndpoint;
+				const { 'form-name': formName, ...fields } = payload;
+				const response = endpoint
+					? await fetch(endpoint, {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+						body: JSON.stringify({ formName, ...fields }),
+					})
+					: await fetch('/', {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+						body: encode(payload),
+					});
+				if (!response.ok) throw new Error('Form submit returned ' + response.status);
 				if (typeof posthog !== 'undefined' && posthog.capture) {
 					posthog.capture('contact_form_submitted', {
 						page_path: location.pathname,

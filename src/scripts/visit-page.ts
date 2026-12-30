@@ -1,5 +1,6 @@
 import { TOUR_DEFAULTS, TOUR_FIELD_ORDER } from '../lib/admissions/defaults.ts';
 import { errorSummary, givenName, validateTourRequest } from '../lib/admissions/validation.ts';
+import { publicApiUrl } from '../lib/publicApi.ts';
 import { capture } from './analytics.ts';
 
 type PublicDate = {
@@ -196,7 +197,7 @@ function showServerError(form: HTMLFormElement, message: string) {
 }
 
 async function loadSchedule(): Promise<Schedule> {
-	const response = await fetch('/api/tours', { headers: { accept: 'application/json' } });
+	const response = await fetch(publicApiUrl('/api/tours'), { headers: { accept: 'application/json' } });
 	if (!response.ok) throw new Error('load failed');
 	return (await response.json()) as Schedule;
 }
@@ -352,7 +353,7 @@ export function initVisitPage() {
 		clearErrors(form);
 		setBusy(form, true);
 		try {
-			const response = await fetch('/api/tour-requests', {
+			const response = await fetch(publicApiUrl('/api/tour-requests'), {
 				method: 'POST',
 				headers: { 'content-type': 'application/json', accept: 'application/json' },
 				body: JSON.stringify(input),

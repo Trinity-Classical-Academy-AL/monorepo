@@ -1,0 +1,18 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "RAILPACK",
+    "buildCommand": "echo 'No build step: the cron script runs from source'",
+    "watchPatterns": [
+      "/scripts/cron/**",
+      "/packages/**",
+      "/package.json",
+      "/package-lock.json"
+    ]
+  },
+  "deploy": {
+    "startCommand": "node --experimental-strip-types scripts/cron/formaloo-catchup.mjs",
+    "cronSchedule": "30 11,12 * * *",
+    "restartPolicyType": "NEVER"
+  }
+}

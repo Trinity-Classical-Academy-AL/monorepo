@@ -1,5 +1,6 @@
 import { INTEREST_FIELD_ORDER, TOUR_DEFAULTS } from '../lib/admissions/defaults.ts';
 import { errorSummary, validateInterest } from '../lib/admissions/validation.ts';
+import { publicApiUrl } from '../lib/publicApi.ts';
 import { capture } from './analytics.ts';
 
 function clearErrors(form: HTMLFormElement) {
@@ -101,7 +102,7 @@ export function initInterestForms() {
 			}
 			form.setAttribute('aria-busy', 'true');
 			try {
-				const response = await fetch('/api/interest', {
+				const response = await fetch(publicApiUrl('/api/interest'), {
 					method: 'POST',
 					headers: { 'content-type': 'application/json', accept: 'application/json' },
 					body: JSON.stringify(input),

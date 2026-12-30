@@ -1,3 +1,5 @@
+import { publicApiUrl } from '../lib/publicApi.ts';
+
 type PublicBanner = {
 	active: boolean;
 	version?: string;
@@ -131,12 +133,12 @@ export function initAnnouncementBanner() {
 			if (next.flyer?.contentType === 'application/pdf') {
 				const frame = document.createElement('iframe');
 				frame.title = next.modal?.title || 'Event flyer';
-				frame.src = previewKind === 'pdf' ? '' : '/api/banner/flyer';
+				frame.src = previewKind === 'pdf' ? '' : publicApiUrl('/api/banner/flyer');
 				media.append(frame);
 			} else if (next.flyer) {
 				const image = document.createElement('img');
 				image.alt = next.modal?.title || 'Event flyer';
-				image.src = previewKind === 'sample' ? '' : '/api/banner/flyer';
+				image.src = previewKind === 'sample' ? '' : publicApiUrl('/api/banner/flyer');
 				media.append(image);
 			}
 		}
@@ -212,7 +214,7 @@ export function initAnnouncementBanner() {
 		return;
 	}
 
-	fetch('/api/banner', { headers: { accept: 'application/json' } })
+	fetch(publicApiUrl('/api/banner'), { headers: { accept: 'application/json' } })
 		.then((response) => (response.ok ? response.json() : { active: false }))
 		.then((payload: PublicBanner) => {
 			render(payload);
