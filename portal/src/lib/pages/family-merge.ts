@@ -2,7 +2,7 @@ import type { AstroGlobal } from 'astro';
 import { runActions } from '../actions.ts';
 import { csrfToken } from '../security.ts';
 import {
-	attachEmailsToFamily, combineChildEntries, listChildEntries, listFamilyAccounts, listIncoming, listUpdateSignups, mergeFamilies,
+	attachEmailsToFamily, combineChildEntries, listChildEntries, listFamilyAccounts, listIncoming, listUpdateSignups, loadContactEvidence, mergeFamilies,
 	type ChildEntry,
 } from '@tca/school';
 import { FOLLOW_UPS, STAGES, buildDirectory, findFamily, type DirectoryFamily, type FollowUp } from './families.ts';
@@ -29,8 +29,8 @@ export async function loadFamilyMerge(Astro: AstroGlobal, staff: NonNullable<Ast
 	const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
 	const by = Astro.locals.sessionEmail || staff.email || staff.name;
 	const params = Astro.url.searchParams;
-	const [accounts, inquiries, signups] = await Promise.all([listFamilyAccounts(), listIncoming(), listUpdateSignups()]);
-	const directory = buildDirectory(accounts, inquiries, signups);
+	const [accounts, inquiries, signups, evidence] = await Promise.all([listFamilyAccounts(), listIncoming(), listUpdateSignups(), loadContactEvidence()]);
+	const directory = buildDirectory(accounts, inquiries, signups, Date.now(), [], evidence);
 	const ids = list(params.get('ids'));
 	const families = [...new Map(ids.map((id) => findFamily(directory, id)).filter((row): row is DirectoryFamily => !!row).map((row) => [row.key, row])).values()];
 	const withAccount = families.filter((row) => row.account);

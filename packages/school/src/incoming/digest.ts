@@ -1,7 +1,7 @@
 import { db, dbReady, type Sql } from '../db.ts';
 import { sendEmail, staffNotifyEmail, portalOrigin } from '../email.ts';
 import { CHICAGO, chicagoToday, isoToChicagoInput } from '../time.ts';
-import { incomingDate, incomingWritesAllowed, type IncomingEnv, type IncomingRow } from './model.ts';
+import { incomingDate, incomingWritesAllowed, isPlaceholderInquiry, type IncomingEnv, type IncomingRow } from './model.ts';
 import { queryIncoming } from './repository.ts';
 
 export function digestDue(now = new Date(), weekdaysOnly = true): boolean {
@@ -14,7 +14,7 @@ export function buildDigest(rows: IncomingRow[], lastSent: string | null, now = 
  const eligible = rows.filter(row => !row.priorYear && !row.alreadyFamily && row.contactType !== 'newsletter');
  const since = lastSent ? Date.parse(lastSent) : now.getTime() - 86400000;
  const newRows = eligible.filter(row => Date.parse(row.createdAt) > since && Date.parse(row.createdAt) <= now.getTime());
- const overdue = eligible.filter(row => row.status === 'new' && !row.contactedAt && now.getTime()-Date.parse(row.createdAt) >= 14*86400000 && now.getTime()-Date.parse(row.createdAt) <= 60*86400000);
+ const overdue = eligible.filter(row => row.status === 'new' && !row.contactedAt && !isPlaceholderInquiry(row) && now.getTime()-Date.parse(row.createdAt) >= 14*86400000 && now.getTime()-Date.parse(row.createdAt) <= 60*86400000);
  if (!newRows.length && !overdue.length) return null;
  const line = (row: IncomingRow) => `${row.name || row.email} · ${row.contactType} · ${incomingDate(row.createdAt)} · ${origin}/admin/families?family=${row.id}`;
  const newsletter = rows.filter(row => row.contactType === 'newsletter' && !row.priorYear && !row.alreadyFamily && Date.parse(row.createdAt) > since && Date.parse(row.createdAt) <= now.getTime()).length;
