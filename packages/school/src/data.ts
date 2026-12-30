@@ -12,6 +12,8 @@ import { createInquiry } from './inquiries.ts';
 import { mirrorPrimary, routeEmail, signInGoogleAccount, touchSignIn } from './accounts.ts';
 import { safeNext } from './safe-next.ts';
 import { writeAccountRsvp } from './guest-rsvps.ts';
+import { reserveEmail, type EmailCaller } from './email-limits.ts';
+import { STARTED_ACCOUNT } from './account-origin.ts';
 
 export type TourDateRow = {
 	date: string;
@@ -440,7 +442,8 @@ export async function signInFamily(email: string, password: string): Promise<
 	return { ok: true, familyId: String(family.id), email: address };
 }
 
-export async function requestPasswordReset(email: string): Promise<{ verifyUrl: string | null; email: Awaited<ReturnType<typeof sendEmail>> | null }> {
+/** Past the email limits (email-limits.ts), given the `caller`, it answers as it does for an unknown address. */
+export async function requestPasswordReset(email: string, caller: EmailCaller = {}): Promise<{ verifyUrl: string | null; email: Awaited<ReturnType<typeof sendEmail>> | null }> {
 	await dbReady();
 	const address = email.trim().toLowerCase();
 	const linked = await db()`
@@ -455,9 +458,16 @@ export async function requestPasswordReset(email: string): Promise<{ verifyUrl: 
 		? linked
 		: await db()`select id as family_id, name, email from families where email = ${address}`;
 	if (!rows[0]) return { verifyUrl: null, email: null };
+	const place = await reserveEmail('reset', address, caller);
+	if (!place) return { verifyUrl: null, email: null };
 	const token = await issueToken(String(rows[0].family_id), 'reset', 1, address);
 	const resetUrl = `${portalOrigin()}/reset?token=${encodeURIComponent(token)}`;
-	const emailResult = await sendTemplate('account.reset', address, { name: String(rows[0].name || ''), link: resetUrl });
+	let emailResult: Awaited<ReturnType<typeof sendEmail>> | null = null;
+	try {
+		emailResult = await sendTemplate('account.reset', address, { name: String(rows[0].name || ''), link: resetUrl });
+	} finally {
+		await place.settle(emailResult);
+	}
 	return { verifyUrl: resetUrl, email: emailResult };
 }
 
@@ -543,7 +553,12 @@ export async function recordAttempt(kind: string, key: string): Promise<void> {
 	await db()`insert into auth_attempts (kind, key) values (${kind}, ${key})`;
 }
 
-export async function beginPortalEmail(emailInput: string, next = ''): Promise<
+/**
+ * Email a setup link to someone with no password yet, starting their account if needed. Past the
+ * email limits (email-limits.ts), given the `caller`, nothing is created or sent and the answer
+ * is still 'sent' (with no link), so the page says the same thing either way.
+ */
+export async function beginPortalEmail(emailInput: string, next = '', caller: EmailCaller = {}): Promise<
 	| { step: 'password'; googleOnly?: boolean }
 	| { step: 'pending' }
 	| { step: 'sent'; verifyUrl: string; delivered: boolean }
@@ -560,6 +575,8 @@ export async function beginPortalEmail(emailInput: string, next = ''): Promise<
 		? [{ id: linked[0].family_id, password_hash: '' }]
 		: await db()`select id, password_hash from families where email = ${email}`;
 	if (!linked[0] && existing[0]?.password_hash) return { step: 'password' };
+	const place = await reserveEmail('signin', email, caller);
+	if (!place) return { step: 'sent', verifyUrl: '', delivered: false };
 	let familyId = existing[0] ? String(existing[0].id) : '';
 	if (!familyId) {
 		familyId = randomUUID();
@@ -568,12 +585,17 @@ export async function beginPortalEmail(emailInput: string, next = ''): Promise<
 			insert into families (id, name, email, phone, password_hash, roles)
 			values (${familyId}, ${''}, ${email}, ${''}, ${''}, ${roles})
 		`;
-		await logActivity('family', `${email} started a portal account`);
+		await logActivity('family', `${email}${STARTED_ACCOUNT}`);
 	}
 	await mirrorPrimary(familyId);
 	const token = await issueToken(familyId, 'verify', 24, email, next);
 	const verifyUrl = `${portalOrigin()}/verify?token=${encodeURIComponent(token)}`;
-	const result = await sendTemplate('account.setup', email, { link: verifyUrl });
+	let result: Awaited<ReturnType<typeof sendEmail>> | null = null;
+	try {
+		result = await sendTemplate('account.setup', email, { link: verifyUrl });
+	} finally {
+		await place.settle(result);
+	}
 	return { step: 'sent', verifyUrl, delivered: result.delivered };
 }
 

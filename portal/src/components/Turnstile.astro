@@ -1,0 +1,10 @@
+---
+import { turnstileSiteKey } from '../lib/turnstile.ts';
+/** The Cloudflare check, inside a public form. Nothing when it's off (lib/turnstile.ts, which also checks its answer). */
+const siteKey = turnstileSiteKey();
+---
+{siteKey && <>
+	<div class="ts-check" data-turnstile={siteKey}></div>
+	<noscript><p class="small">Turn on JavaScript to complete the security check.</p></noscript>
+	<script>import '../scripts/turnstile';</script>
+</>}

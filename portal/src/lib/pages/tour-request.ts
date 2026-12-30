@@ -59,7 +59,7 @@ export type NewTour = Omit<OpenTourRequest, 'state' | 'status'> & { state: 'new'
 export async function newTour(row: DirectoryFamily): Promise<NewTour> {
 	return {
 		id: '', familyKey: row.key, familyId: row.account?.id ?? '', name: row.name || row.emails[0], email: row.emails[0], phone: row.phone,
-		headCount: 1, note: '', otherTime: '', createdAt: '', status: 'new', state: 'new', proposed: null, booked: null, time: await defaultTourTime(),
+		headCount: 1, note: '', otherTime: '', createdAt: '', status: 'new', state: 'new', days: [], dayParts: [], earliest: null, grades: [], proposed: null, booked: null, time: await defaultTourTime(),
 	};
 }
 
@@ -77,4 +77,13 @@ export function withParams(url: URL, changes: Record<string, string>): string {
 	const next = new URL(url);
 	for (const [key, value] of Object.entries(changes)) value ? next.searchParams.set(key, value) : next.searchParams.delete(key);
 	return next.pathname + next.search;
+}
+
+/** Where a tour request is handled: its family's sheet with the tour form open. One still waiting on a time opens
+ *  itself (Families, ?tour=<id>), even when the family also has a booked tour; any other opens the family's current
+ *  tour (?tour=1). A request from someone with no portal account: the old RSVPs URL, which still renders its tour sheet. */
+export function tourRequestHref(request: { id: string; familyId: string; status: string }) {
+	if (!request.familyId) return `/admin/calendar/rsvps?reply=${encodeURIComponent(request.id)}`;
+	const tour = ['new', 'contacted'].includes(request.status) ? request.id : '1';
+	return `/admin/families?family=${encodeURIComponent(request.familyId)}&tour=${encodeURIComponent(tour)}`;
 }

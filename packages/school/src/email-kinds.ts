@@ -27,6 +27,7 @@ export const STAFF_ALERTS = {
 export type StaffAlertKind = keyof typeof STAFF_ALERTS;
 
 export const DIRECT_EMAILS = {
+	'feedback.new': 'New portal feedback (to the portal’s owner)',
 	'staff.digest': 'Incoming contacts digest',
 	'board.oncall-interview': 'Interview request (to the on-call board member)',
 	'board.daily-summary': 'Daily summary (to the on-call board member)',

@@ -1,4 +1,5 @@
 import type { TransitionBeforePreparationEvent } from 'astro:transitions/client';
+import { isDialogKey } from '../lib/dialogs.ts';
 
 /**
  * Links on a page are rendered for the URL the server saw. Local search and
@@ -16,6 +17,9 @@ export function withClientState(target: URL, current = new URL(location.href), b
 	const keys = new Set([...current.searchParams.keys(), ...base.searchParams.keys()]);
 	let next: URL | undefined;
 	for (const key of keys) {
+		// Which sheet is open is never typed state. Back and Forward show a rendered sheet as soon as the address
+		// changes, before the swap records it below; carrying its key here would undo an Escape in that moment.
+		if (isDialogKey(key)) continue;
 		const now = current.searchParams.get(key), then = base.searchParams.get(key);
 		// Unchanged since render, or the link chose its own value: leave it.
 		if (now === then || target.searchParams.get(key) !== then) continue;

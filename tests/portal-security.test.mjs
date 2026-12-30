@@ -85,13 +85,38 @@ test('the public site sends visitors to the portal instead of the old forms', ()
 	assert.match(read('src/components/InterestForm.astro'), /create your TCA account/);
 });
 
-test('account setup does not carry the email token into the next address', () => {
+test('leaving account setup is a page, not a redirect, and keeps only the destination’s own query', async () => {
+	const { leaveSetup } = await import('../portal/src/lib/leave-setup.ts');
+	const unescape = (value) => value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+	const hostile = new URL('https://portal.test/events');
+	// A URL that skips the parser's own encoding, so the escaping here is what is tested.
+	Object.defineProperty(hostile, 'href', { value: 'https://portal.test/events?a=1&b="\'></script><script>alert(1)</script>' });
+	for (const destination of [new URL('https://portal.test/reset-expired'), new URL('https://portal.test/home?welcome=1'), new URL('https://portal.test/events?view=list&from=link'), hostile]) {
+		const response = leaveSetup(destination);
+		// Netlify copies the request query (the token) onto a Location header, so there must not be one.
+		assert.equal(response.status, 200);
+		assert.equal(response.headers.get('location'), null);
+		assert.equal(response.headers.get('cache-control'), 'no-store');
+		assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+		assert.match(response.headers.get('content-type'), /text\/html/);
+		const html = await response.text();
+		assert.equal(unescape(html.match(/http-equiv="refresh" content="0;url=([^"]*)"/)[1]), destination.href);
+		assert.equal(unescape(html.match(/<a href="([^"]*)"/)[1]), destination.href);
+		assert.equal(JSON.parse(html.match(/<script>location\.replace\((.*?)\)<\/script>/)[1]), destination.href);
+		assert.equal(html.match(/<script/g).length, 1);
+	}
+});
+
+test('every way off /setup avoids a redirect that would carry the token', () => {
 	const setup = read('portal/src/pages/setup.astro');
 	assert.match(setup, /action="\/setup"/);
 	assert.match(setup, /name="token"/);
-	assert.match(setup, /Astro\.redirect\(url\.href, 303\)/);
-	assert.match(setup, /url\.search = ''/);
-	assert.doesNotMatch(setup, /redirect\(roleHome/);
+	assert.doesNotMatch(setup, /redirect\(/);
+	assert.match(setup, /if \(landing === '\/home'\) url\.searchParams\.set\('welcome', '1'\);\s*return leaveSetup\(url\)/);
+	// Already signed in: the middleware answers before the page does.
+	const middleware = read('portal/src/middleware.ts');
+	assert.match(middleware, /path === '\/setup' \? leaveSetup\(new URL\('\/s', context\.url\)\)/);
+	assert.match(middleware, /path === '\/setup' \? leaveSetup\(landing\)/);
 });
 
 test('the public site does not read TCA_ADMIN_TOKEN', () => {

@@ -1,6 +1,7 @@
 import { defineMiddleware } from 'astro:middleware';
 import { getFamily, publicDocExists, publicFileExists, publicPastDocExists, readFamilySession, sessionAccess, withDatabaseTiming } from '@tca/school';
 import { originOk, rememberNext, landingAfterAuth, signInRedirect, studentPathAllowed, wantsTour } from './lib/security.ts';
+import { leaveSetup } from './lib/leave-setup.ts';
 import { boardAllows, boardOnly } from './lib/board-access.ts';
 
 /**
@@ -20,7 +21,7 @@ async function publicDocumentPath(path: string): Promise<boolean> {
 	return false;
 }
 
-const OPEN = new Set(['/', '/signup', '/password', '/sent', '/verify', '/setup', '/forgot', '/reset', '/reset-expired', '/google-unavailable', '/sign-out', '/interested', '/interview', '/teach', '/health', '/classreach/ingest', '/auth/google', '/auth/google/callback']);
+const OPEN = new Set(['/', '/signup', '/password', '/sent', '/verify', '/setup', '/forgot', '/reset', '/reset-expired', '/google-unavailable', '/sign-out', '/interested', '/interview', '/teach', '/health', '/classreach/ingest', '/api/feedback', '/auth/google', '/auth/google/callback']);
 
 export const onRequest = defineMiddleware((context, next) => withDatabaseTiming(async (metrics) => {
 	const started = performance.now();
@@ -72,10 +73,11 @@ const handleRequest = defineMiddleware(async (context, next) => {
 		return context.redirect(signInRedirect(context.url));
 	}
 	// A student's own sign-in opens only their pages (/s) and signing out.
-	if (context.locals.access?.studentId && !studentPathAllowed(path)) return context.redirect('/s');
+	if (context.locals.access?.studentId && !studentPathAllowed(path)) return path === '/setup' ? leaveSetup(new URL('/s', context.url)) : context.redirect('/s');
 	if ((path === '/s' || path.startsWith('/s/')) && !context.locals.access?.studentId) return context.redirect('/no-access');
 	if (family && (path === '/' || path === '/signup' || path === '/password' || path === '/setup') && context.request.method === 'GET') {
-		return context.redirect(new URL(landingAfterAuth(context.cookies, family.roles, context.locals.sessionEmail), context.url.origin).href, 303);
+		const landing = new URL(landingAfterAuth(context.cookies, family.roles, context.locals.sessionEmail), context.url.origin);
+		return path === '/setup' ? leaveSetup(landing) : context.redirect(landing.href, 303);
 	}
 	// Access is the role alone: which email someone signed in with doesn't matter.
 	const adminSession = context.locals.roles.includes('admin');
@@ -97,6 +99,8 @@ const handleRequest = defineMiddleware(async (context, next) => {
 		}
 	}
 	// Board reaches here only for what boardAllows let through above.
+	// Data requests get a plain 403; pages go to the no-access page.
+	if (path.startsWith('/admin/api/') && !adminSession) return Response.json({ error: 'You don’t have access to this.' }, { status: 403 });
 	if (path.startsWith('/admin') && !adminSession && !(boardSession && adminPath)) return context.redirect('/no-access');
 	// People (everyone's access) and Hiring are for super admins only.
 	const superOnly = ['/admin/people', '/admin/staff', '/admin/hiring'].some((root) => path === root || path.startsWith(`${root}/`) || path.startsWith(`${root}-`));
