@@ -1,0 +1,35 @@
+---
+import Field from '../../ui/Field.astro';
+import type { ChildSheetView } from '../../../lib/pages/families.ts';
+
+/**
+ * Add child / Edit child's fields, shared by ChildSheet (the family page) and ChildForm (inline in the
+ * Families sheet's Children row). part="fields" goes inside the caller's form, which posts `child`
+ * (saveProspectChild); part="remove" is the separate `remove-child` form its Remove button submits
+ * (data-submit-action), outside the caller's form since forms can't nest. Nobody is emailed.
+ * status (the Families sheet): a Prospective / Enrolled choice that picks the action, `child` or
+ * `enroll-child` (enrollChildFrom); grade and school year serve both.
+ */
+interface Props { child: ChildSheetView; familyId: string; csrf: string; part: 'fields' | 'remove'; status?: 'prospective' | 'enrolled' }
+const { child, familyId, csrf, part, status } = Astro.props;
+const GRADES = ['K', '1', '2', '3', '4', '5', '6', '7', '8'];
+---
+{part === 'fields' && <>
+	<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="family" value={familyId} />
+	{status ? <fieldset class="field field-reset child-status"><legend class="lbl">Status</legend>
+		<div class="att-opts">
+			<label class="att-opt"><input type="radio" name="action" value="child" checked={status === 'prospective'} />Prospective</label>
+			<label class="att-opt"><input type="radio" name="action" value="enroll-child" checked={status === 'enrolled'} />Enrolled</label>
+		</div>
+	</fieldset> : <input type="hidden" name="action" value="child" />}
+	{child.id && <input type="hidden" name="id" value={child.id} />}
+	<div class="f2">
+		<Field label="First name" labelFor="child-first" input={{ id: 'child-first', name: 'first', class: 'inp', value: child.first, maxlength: 60, required: true, autofocus: !child.id }} />
+		<Field label="Last name" labelFor="child-last" input={{ id: 'child-last', name: 'last', class: 'inp', value: child.last, maxlength: 60 }} />
+	</div>
+	<div class="f2">
+		<Field label="Grade that school year" labelFor="child-grade"><select id="child-grade" name="grade" class="inp" required><option value="">Choose one</option>{GRADES.map((grade) => <option value={grade} selected={child.grade === grade}>{grade === 'K' ? 'Kindergarten' : `Grade ${grade}`}</option>)}</select></Field>
+		<Field label="School year" labelFor="child-year"><select id="child-year" name="year" class="inp">{child.years.map((year) => <option value={year} selected={year === child.schoolYear}>{year}</option>)}</select></Field>
+	</div>
+</>}
+{part === 'remove' && child.id && <form data-action-form="remove-child" method="post" data-enhance data-confirm={`Remove ${child.name} from this family? No email is sent.`} data-confirm-yes="Remove" data-confirm-danger><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="remove-child" /><input type="hidden" name="family" value={familyId} /><input type="hidden" name="id" value={child.id} /></form>}

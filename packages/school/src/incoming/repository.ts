@@ -77,17 +77,23 @@ export async function incomingImportCounts(rows: IncomingInput[]) {
  const wouldUpdate = [...unique.keys()].filter(key => keys.has(key)).length;
  return {rows:rows.length,wouldInsert:unique.size-wouldUpdate,wouldUpdate};
 }
+/**
+ * 'contacted': staff say they reached them. 'emailed': they clicked a mailto link, which shows an email
+ * was opened, not sent, so only the history entry is written. A confirmed or cancelled visit keeps its status.
+ */
 export async function markContacted(id: string, by: string, kind: 'contacted' | 'emailed' = 'contacted', options: WriteOptions = {}) {
  if (!incomingWritesAllowed(options.env)) return {skipped:'not-production'};
  if (!/^[\da-f-]{36}$/i.test(id)) return {error:'Contact not found.'};
  await dbReady();
  return db().begin(async tx => {
-  const rows = await tx`update inquiries set status='contacted', contacted_at=now(), contacted_by=${by.slice(0,254)} where id=${id} returning id`;
+  const rows = kind === 'emailed' ? await tx`select id from inquiries where id=${id}`
+   : await tx`update inquiries set status=case when status in ('confirmed','cancelled') then status else 'contacted' end, contacted_at=now(), contacted_by=${by.slice(0,254)} where id=${id} returning id`;
   if (!rows.length) return {error:'Contact not found.'};
   await tx`insert into inquiry_activity(id,inquiry_id,by,kind,note) values(${randomUUID()},${id},${by.slice(0,254)},${kind},${kind === 'emailed' ? 'Opened email' : 'Marked contacted'})`;
   return {ok:true};
  });
 }
+/** A mailto click on a family with an account: its placeholder inquiry (made once, status new) holds the 'emailed' entry. */
 export async function markProspectEmailed(id: string, by: string, options: WriteOptions = {}) {
  if (!incomingWritesAllowed(options.env)) return {skipped:'not-production'};
  if (!/^[\da-f-]{36}$/i.test(id)) return {error:'Prospect not found.'};

@@ -61,7 +61,7 @@ dbtest('uploads accept Public and Staff only; other choices drop a stray grade o
 });
 
 dbtest('signed-out readers: only published Public documents and files, never drafts', async (t) => {
-	const { db, createDoc, saveDocSection, publishDocVersion, startDocDraft, publicDocExists, publicFileExists, publishedDoc, readDocumentBytes, saveSchoolDocument, setDocAudience } = await school();
+	const { db, createDoc, saveDocDraft, publishDocVersion, startDocDraft, publicDocExists, publicFileExists, publishedDoc, readDocumentBytes, saveSchoolDocument, setDocAudience } = await school();
 	const sql = db();
 	const slugs = [], files = [];
 	t.after(async () => {
@@ -71,7 +71,7 @@ dbtest('signed-out readers: only published Public documents and files, never dra
 	const make = async (title, audience, publish = true) => {
 		const doc = await createDoc({ title, audience, by: 'a' });
 		assert.ok(doc.ok); slugs.push(doc.slug);
-		await saveDocSection({ versionId: doc.versionId, title: 'One', body: `${title} body`, by: 'a' });
+		await saveDocDraft({ versionId: doc.versionId, body: `# One\n\n${title} body`, by: 'a' });
 		if (publish) assert.ok((await publishDocVersion(doc.versionId, 'a')).ok);
 		return doc;
 	};
@@ -85,9 +85,9 @@ dbtest('signed-out readers: only published Public documents and files, never dra
 	// A new draft of a public document: readers still get the published version only.
 	const next = await startDocDraft(pub.id, 'a');
 	assert.ok(next.ok);
-	await saveDocSection({ versionId: next.id, title: 'Draft only', body: 'Not yet', by: 'a' });
+	await saveDocDraft({ versionId: next.id, body: '# Draft only\n\nNot yet', by: 'a' });
 	const found = await publishedDoc(pub.slug);
-	assert.deepEqual(found.sections.map((section) => section.title), ['One']);
+	assert.match(found.version.body, /^# One\n/);
 	// Visibility is a standing property: changing it closes the door right away.
 	assert.ok((await setDocAudience(pub.id, 'families')).ok);
 	assert.equal(await publicDocExists(pub.slug), false);
@@ -154,6 +154,7 @@ dbtest('email only when ticked at publish, to exactly the counted people', async
 	const gradeTitle = `P2 grade ${stamp}`;
 	const mailed = await notifyDocument({ kind: 'file', audience: 'grade', grade: '2', title: gradeTitle, link: 'x' });
 	assert.deepEqual(mailed, counts.grade['2']);
+
 });
 
 test('nothing emails on its own: not the schema, seeds, saves or visibility changes', () => {
@@ -174,7 +175,7 @@ test('nothing emails on its own: not the schema, seeds, saves or visibility chan
 test('readers never load comments; signed-out readers get a plain public page', () => {
 	const docs = read('packages/school/src/school-docs.ts');
 	const reader = docs.slice(docs.indexOf('export async function publishedDoc('), docs.indexOf('export async function publicDocExists('));
-	assert.doesNotMatch(reader, /document_comments|docThreads|docSections\(/, 'the reader query never touches comments');
+	assert.doesNotMatch(reader, /document_comments|docThreads/, 'the reader query never touches comments');
 	const page = read('portal/src/pages/documents/[slug].astro');
 	assert.doesNotMatch(page, /CommentRail|docThreads|thread/i);
 	assert.match(page, /if \(!found \|\| !isPublic\(found\.doc\)\) return Astro\.redirect\(signInRedirect\(Astro\.url\)\)/, 'signed out: anything not Public goes to sign-in, saying nothing about it');

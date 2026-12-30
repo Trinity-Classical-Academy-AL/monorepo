@@ -1,8 +1,12 @@
 ---
 import { cssHref } from '../lib/assets';
+import { csrfToken } from '../lib/security.ts';
 import FontHead from '../components/FontHead.astro';
+import FeedbackWidget from '../components/FeedbackWidget.astro';
 interface Props { title: string }
 const { title } = Astro.props;
+// Before anything awaits: the cookie has to be set while the response headers are still open.
+const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
 const content = await Astro.slots.render('default');
 const mobileContent = (content ?? '').replace(/\b(id|for)="([^"]+)"/g, '$1="$2-m"');
 ---
@@ -40,6 +44,7 @@ const mobileContent = (content ?? '').replace(/\b(id|for)="([^"]+)"/g, '$1="$2-m
 				</div>
 			</div>
 		</div>
+		<FeedbackWidget csrf={csrf} />
 		<div class="interaction-toasts" data-interaction-toasts aria-live="polite" aria-atomic="true"></div>
 		<script>import '../scripts/interactions';</script>
 	</body>

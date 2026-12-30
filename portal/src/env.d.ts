@@ -9,6 +9,8 @@ declare namespace App {
 		/** Set by the middleware when it shows /no-access for a refused page (Board): the page answers 403. */
 		denied?: boolean;
 		access: import('@tca/school').SessionAccess | null;
+		/** Local dev only (dev/login.ts): the role switcher's markup, shown in the account menu. */
+		devMenu?: string;
 	}
 }
 

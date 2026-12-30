@@ -5,6 +5,8 @@ import type { StaffAlertKind } from './email-kinds.ts';
 import { notifyTargets, type NotifyTarget } from './notify-address.ts';
 
 export type EmailResult = { delivered: boolean; reason?: string };
+/** A file sent with an email. With a contentId the HTML can show it in place: <img src="cid:<contentId>">. The type comes from the file name. */
+export type EmailAttachment = { filename: string; content: Buffer; contentId?: string };
 
 function fromAddress(): string {
 	return process.env.EMAIL_FROM || 'Trinity Classical Academy <noreply@trinityclassical.academy>';
@@ -20,6 +22,11 @@ export function siteOrigin(): string {
 
 export function staffNotifyEmail(): string {
 	return process.env.STAFF_NOTIFY_EMAIL || 'michelle.taylor@trinityclassical.academy';
+}
+
+/** Who hears about new portal feedback (feedback-notify.ts): a staff inbox, never a family's. Several may be separated by commas. */
+export function feedbackNotifyEmail(): string {
+	return process.env.FEEDBACK_NOTIFY_EMAIL?.trim() || 'bryant.brock@trinityclassical.academy';
 }
 
 /** Formaloo application. Updates come from Formaloo, not this app. */
@@ -74,7 +81,7 @@ async function sentJustNow(to: string, fingerprint: string): Promise<boolean> {
  * Send one email through Resend and log it. `template` names what this email is (a catalog key
  * or a key from email-kinds.ts) so the audit log can label and count it; it is required.
  */
-export async function sendEmail(input: { to: string; subject: string; text: string; html?: string; replyTo?: string; template: string; signal?: AbortSignal }): Promise<EmailResult> {
+export async function sendEmail(input: { to: string; subject: string; text: string; html?: string; replyTo?: string; template: string; signal?: AbortSignal; attachments?: EmailAttachment[] }): Promise<EmailResult> {
 	const fingerprint = createHash('sha256').update(`${input.subject}\n${input.text}`).digest('hex').slice(0, 32);
 	if (!input.template) console.warn('[email] sendEmail called without a template key', input.subject);
 	const { resendId, ...result } = await deliver(input, fingerprint);
@@ -181,7 +188,7 @@ async function postWithRetry(post: () => Promise<Response>, signal?: AbortSignal
 	}
 }
 
-async function deliver(input: { to: string; subject: string; text: string; html?: string; replyTo?: string; signal?: AbortSignal }, fingerprint: string): Promise<EmailResult & { resendId?: string }> {
+async function deliver(input: { to: string; subject: string; text: string; html?: string; replyTo?: string; signal?: AbortSignal; attachments?: EmailAttachment[] }, fingerprint: string): Promise<EmailResult & { resendId?: string }> {
 	if (!input.to.trim()) return { delivered: false, reason: 'no-recipient' };
 	if (await sentJustNow(input.to, fingerprint)) return { delivered: false, reason: 'duplicate' };
 	if (isLocalDev()) {
@@ -201,6 +208,7 @@ async function deliver(input: { to: string; subject: string; text: string; html?
 		text: input.text,
 		...(input.html ? { html: input.html } : {}),
 		...(input.replyTo ? { reply_to: input.replyTo } : {}),
+		...(input.attachments?.length ? { attachments: input.attachments.map((file) => ({ filename: file.filename, content: file.content.toString('base64'), ...(file.contentId ? { content_id: file.contentId } : {}) })) } : {}),
 	});
 	// One key for this send, the same on every retry, so Resend never delivers it twice.
 	const idempotencyKey = randomUUID();

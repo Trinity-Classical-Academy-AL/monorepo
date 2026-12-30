@@ -52,16 +52,14 @@ async function fresh(t) {
 
 dbtest('previous years come from the versions model; past versions open only while the document is published, to its audience', async (t) => {
 	await fresh(t);
-	const { createDoc, saveDocSection, publishDocVersion, startDocDraft, setDocVersionLabel, docSections, docPreviousYears, pastDoc, publicPastDocExists, setDocAudience, publishedDoc } = await school();
+	const { createDoc, saveDocDraft, publishDocVersion, startDocDraft, setDocVersionLabel, docPreviousYears, pastDoc, publicPastDocExists, setDocAudience, publishedDoc } = await school();
 	const doc = await createDoc({ title: 'Student Handbook', audience: 'families', by: 'a' });
 	assert.ok(doc.ok);
 	assert.equal(doc.slug, 'student-handbook');
-	await saveDocSection({ versionId: doc.versionId, title: 'Welcome', body: 'Year one.', by: 'a' });
 	// v1 2024–25, v2 2025–26, v3 2025–26 (a fix), v4 2026–27 (current), v5 draft.
 	const publish = async (versionId, label, body) => {
 		await setDocVersionLabel(versionId, label);
-		const [section] = await docSections(versionId);
-		assert.ok((await saveDocSection({ versionId, id: section.id, title: 'Welcome', body, by: 'a' })).ok);
+		assert.ok((await saveDocDraft({ versionId, body: `# Welcome\n\n${body}`, by: 'a' })).ok);
 		assert.ok((await publishDocVersion(versionId, 'a')).ok);
 	};
 	await publish(doc.versionId, '2024–25 School Year', 'Year one.');
@@ -82,8 +80,7 @@ dbtest('previous years come from the versions model; past versions open only whi
 	const past = await pastDoc('student-handbook', 3);
 	assert.equal(past.version.number, 3);
 	assert.equal(past.current.number, 4);
-	assert.equal(past.sections[0].body, 'Year two, fixed.');
-	assert.equal(past.sections[0].updatedBy, '', 'readers never get who edited');
+	assert.equal(past.version.body, '# Welcome\n\nYear two, fixed.');
 	assert.ok(await pastDoc('student-handbook', 2), 'a superseded version of a year still opens at its address');
 	assert.equal(await pastDoc('student-handbook', 4), null, 'the current version reads at /documents/<slug>, not as a past one');
 	assert.equal(await pastDoc('student-handbook', 5), null, 'a draft never opens');
@@ -116,7 +113,7 @@ test('the past-version page checks the shared rule, never loads comments or draf
 	assert.match(reader, /See the current one\./);
 	const docs = read('packages/school/src/school-docs.ts');
 	const past = docs.slice(docs.indexOf('export async function pastDoc('), docs.indexOf('export async function publicPastDocExists('));
-	assert.doesNotMatch(past, /document_comments|docSections\(/, 'the past reader never touches comments');
+	assert.doesNotMatch(past, /document_comments|docThreads\(/, 'the past reader never touches comments');
 	const middleware = read('portal/src/middleware.ts');
 	assert.match(middleware, /publicPastDocExists\(decodeURIComponent\(past\[1\]\), Number\(past\[2\]\)\)/);
 });

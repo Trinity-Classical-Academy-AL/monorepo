@@ -16,7 +16,7 @@ const rsvpSummary = (id: string) => {
 };
 ---
 {events.length === 0 ? <section class="card"><EmptyState><p class="h3">No upcoming events</p><p class="mute">Add open houses, info nights and school events. Choose which show on the website.</p><a class="btn btn-p btn-sm" href="/admin/events?sheet=new">New event</a></EmptyState></section> : (
-		<DataTable class="ev-t" columns={['Event', 'Date', 'Location', 'Shown', 'RSVPs']}>
-			{events.map((event) => <Row href={`/admin/events?event=${event.id}`} data-row={event.id} class:list={[event.id === saved?.id && 'hl']}><td class="trunc ev-title" title={event.title}><strong>{event.title}</strong></td><td data-label="Date">{formatChicago(event.startsAt)}</td><td class="trunc" data-label="Location" title={event.location || undefined}>{event.location || '—'}</td><td data-label="Shown">{event.showOnWebsite ? 'On website' : 'Families only'}{event.featurePopup ? ' · Website popup' : ''}</td><td data-label="RSVPs" data-sort={String(totals.find((row) => row.id === event.id)?.heads || 0)}>{rsvpSummary(event.id)}</td></Row>)}
+		<DataTable class="evt-t" columns={['Event', 'Date', 'Location', 'Shown', 'RSVPs']}>
+			{events.map((event) => <Row href={`/admin/events?event=${event.id}`} data-row={event.id} class:list={[event.id === saved?.id && 'hl']}><td class="trunc evt-title" title={event.title}><strong>{event.title}</strong></td><td data-label="Date">{formatChicago(event.startsAt)}</td><td class="trunc" data-label="Location" title={event.location || undefined}>{event.location || '—'}</td><td data-label="Shown">{event.showOnWebsite ? 'On website' : 'Families only'}{event.featurePopup ? ' · Website popup' : ''}</td><td data-label="RSVPs" data-sort={String(totals.find((row) => row.id === event.id)?.heads || 0)}>{rsvpSummary(event.id)}</td></Row>)}
 		</DataTable>
 	)}

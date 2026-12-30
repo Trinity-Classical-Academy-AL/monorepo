@@ -1,11 +1,12 @@
 import type { APIRoute } from 'astro';
 import { portalTokenLive, recordAttempt, tooManyAttempts } from '@tca/school';
+import { clientKey } from '../lib/security.ts';
 
 export const prerender = false;
 
 export const GET: APIRoute = async ({ url, redirect, request }) => {
 	const token = url.searchParams.get('token') || '';
-	const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+	const ip = clientKey(request);
 	if (await tooManyAttempts('verify', ip, 20)) return redirect('/reset-expired');
 	await recordAttempt('verify', ip);
 	const live = token ? await portalTokenLive(token) : null;

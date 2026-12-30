@@ -1,22 +1,25 @@
 ---
 import { runActions } from '../lib/actions.ts';
 import SignLayout from '../layouts/SignLayout.astro';
+import Turnstile from '../components/Turnstile.astro';
 import { GRADE_OPTIONS } from '../../../src/lib/admissions/defaults.ts';
 import { INTERESTS, createInquiry, recordAttempt, tooManyAttempts } from '@tca/school';
 import { clientKey, csrfToken } from '../lib/security.ts';
+import { turnstileError } from '../lib/turnstile.ts';
 
 export const prerender = false;
 const secure = Astro.url.protocol === 'https:';
 const csrf = csrfToken(Astro.cookies, secure);
 let error = '';
 let sent = false;
+let form = new FormData();
 const actionResult = await runActions(Astro, {}, {
 	fallback: async (form) => {
 		const email = String(form.get('email') ?? '');
 		const key = `${clientKey(Astro.request)}:${email.trim().toLowerCase()}`;
 		if (String(form.get('website') ?? '')) sent = true;
 		else if (await tooManyAttempts('inquiry', key)) error = 'Too many tries. Wait 15 minutes and try again.';
-		else {
+		else if (!(error = await turnstileError(form))) {
 			await recordAttempt('inquiry', key);
 			const result = await createInquiry({
 				email,
@@ -34,9 +37,12 @@ const actionResult = await runActions(Astro, {}, {
 
 		return { error };
 	},
+	draftFrom: (posted) => { form = posted; return posted; },
 });
 if ('redirect' in actionResult) return Astro.redirect(actionResult.redirect, actionResult.status);
 error = actionResult.error;
+// What they typed, kept when the form comes back with an error.
+const value = (key: string) => String(form.get(key) ?? '');
 ---
 <SignLayout title="Interested in Trinity? — TCA Portal">
 	<div class="si">
@@ -48,22 +54,23 @@ error = actionResult.error;
 				<form class="form" method="post" data-astro-reload>
 					<input type="hidden" name="csrf" value={csrf} />
 					<div hidden aria-hidden="true"><label for="website">Website</label><input id="website" name="website" tabindex="-1" autocomplete="off" /></div>
-					<div class="field"><label class="lbl" for="email">Email</label><input id="email" name="email" class="inp" type="email" placeholder="name@example.com" autocomplete="email" required /></div>
-					<div class="field"><label class="lbl" for="name">Name</label><input id="name" name="name" class="inp" autocomplete="name" /></div>
+					<div class="field"><label class="lbl" for="email">Email</label><input id="email" name="email" class="inp" type="email" value={value('email')} placeholder="name@example.com" autocomplete="email" required /></div>
+					<div class="field"><label class="lbl" for="name">Name</label><input id="name" name="name" class="inp" value={value('name')} autocomplete="name" /></div>
 					<fieldset class="field field-reset"><legend class="lbl">I’m interested in</legend>
-						<div class="chips" style="margin-top:8px">{INTERESTS.map((item, index) => <label class="chip"><input type="radio" name="interest" value={item.value} checked={index === 0} />{item.label}</label>)}</div>
+						<div class="chips" style="margin-top:8px">{INTERESTS.map((item, index) => <label class="chip"><input type="radio" name="interest" value={item.value} checked={value('interest') ? value('interest') === item.value : index === 0} />{item.label}</label>)}</div>
 						<p class="mute small interest-teach">Applying to teach? <a href="/teach">Start your application here</a>.</p>
 					</fieldset>
-					<div class="field"><label class="lbl" for="phone">Phone <span class="opt">(optional)</span></label><input id="phone" name="phone" class="inp" autocomplete="tel" /></div>
+					<div class="field"><label class="lbl" for="phone">Phone <span class="opt">(optional)</span></label><input id="phone" name="phone" class="inp" value={value('phone')} autocomplete="tel" /></div>
 					<div class="field grades-field">
 						<span class="lbl">Children’s grades <span class="opt">(optional)</span></span>
 						<div class="chips" style="margin-top:8px">
 							{GRADE_OPTIONS.map((grade) => (
-								<label class="chip"><input type="checkbox" name="grades" value={grade.value} />{grade.label}</label>
+								<label class="chip"><input type="checkbox" name="grades" value={grade.value} checked={form.getAll('grades').includes(grade.value)} />{grade.label}</label>
 							))}
 						</div>
 					</div>
-					<div class="field"><label class="lbl" for="message">Message <span class="opt">(optional)</span></label><textarea id="message" name="message" class="inp" rows="4"></textarea></div>
+					<div class="field"><label class="lbl" for="message">Message <span class="opt">(optional)</span></label><textarea id="message" name="message" class="inp" rows="4">{value('message')}</textarea></div>
+					<Turnstile />
 					{error && <p class="alert alert-err" role="alert">{error}</p>}
 					<button class="btn btn-p btn-pill btn-block">Send</button>
 				</form>

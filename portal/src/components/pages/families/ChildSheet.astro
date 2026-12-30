@@ -3,19 +3,18 @@ import Sheet from '../../ui/Sheet.astro';
 import SheetHeader from '../../ui/SheetHeader.astro';
 import SheetBody from '../../ui/SheetBody.astro';
 import SheetFooter from '../../ui/SheetFooter.astro';
-import Field from '../../ui/Field.astro';
+import ChildFields from './ChildFields.astro';
 import type { ChildSheetView } from '../../../lib/pages/families.ts';
 
 /**
- * Add child / Edit child, for a prospective family (the family page and the
- * Families sheet). Posts `child` (saveProspectChild) and `remove-child`
+ * Add child / Edit child, for a prospective family on the family page (the Families sheet edits
+ * in place: ChildForm.astro). Posts `child` (saveProspectChild) and `remove-child`
  * (removeProspectChild). Nobody is emailed. Mark as enrolled picks these up.
  */
 interface Props {
 	child: ChildSheetView; familyId: string; name: string; csrf: string; error?: string; openUrl: string; closeUrl: string;
 }
 const { child, familyId, name, csrf, error, openUrl, closeUrl } = Astro.props;
-const GRADES = ['K', '1', '2', '3', '4', '5', '6', '7', '8'];
 const title = child.id ? 'Edit child' : 'Add child';
 ---
 <Sheet openUrl={openUrl} closeUrl={closeUrl} dialog={{ role: 'dialog', 'aria-modal': 'true', 'aria-label': title }}>
@@ -23,19 +22,10 @@ const title = child.id ? 'Edit child' : 'Add child';
 		<SheetHeader closeHref={closeUrl}><div class="sh-tt"><h2 class="h2">{title}</h2><p class="mute">{name}</p></div></SheetHeader>
 		<SheetBody>
 			{error && <p class="alert alert-err" role="alert">{error}</p>}
-			<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="child" /><input type="hidden" name="family" value={familyId} />
-			{child.id && <input type="hidden" name="id" value={child.id} />}
-			<div class="f2">
-				<Field label="First name" labelFor="child-first" input={{ id: 'child-first', name: 'first', class: 'inp', value: child.first, maxlength: 60, required: true, autofocus: !child.id }} />
-				<Field label="Last name" labelFor="child-last" input={{ id: 'child-last', name: 'last', class: 'inp', value: child.last, maxlength: 60 }} />
-			</div>
-			<div class="f2">
-				<Field label="Grade that school year" labelFor="child-grade"><select id="child-grade" name="grade" class="inp" required><option value="">Choose one</option>{GRADES.map((grade) => <option value={grade} selected={child.grade === grade}>{grade === 'K' ? 'Kindergarten' : `Grade ${grade}`}</option>)}</select></Field>
-				<Field label="School year" labelFor="child-year"><select id="child-year" name="year" class="inp">{child.years.map((year) => <option value={year} selected={year === child.schoolYear}>{year}</option>)}</select></Field>
-			</div>
+			<ChildFields part="fields" child={child} familyId={familyId} csrf={csrf} />
 			<p class="hint">This records a prospective child on the family. It does not enroll them or send any email.</p>
 		</SheetBody>
 		<SheetFooter>{child.id && <button class="btn btn-gd" type="button" data-submit-action="remove-child">Remove</button>}<span class="grow"></span><a class="btn btn-s" href={closeUrl}>Cancel</a><button class="btn btn-p" data-busy="Saving…">Save</button></SheetFooter>
 	</form>
-	{child.id && <form data-action-form="remove-child" method="post" data-enhance data-confirm={`Remove ${child.name} from this family? No email is sent.`} data-confirm-yes="Remove" data-confirm-danger><input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="remove-child" /><input type="hidden" name="family" value={familyId} /><input type="hidden" name="id" value={child.id} /></form>}
+	<ChildFields part="remove" child={child} familyId={familyId} csrf={csrf} />
 </Sheet>

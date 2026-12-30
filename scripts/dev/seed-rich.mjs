@@ -48,7 +48,7 @@ export async function seedRich({ empty = false, ifEmpty = false } = {}) {
   ]) await writeFile(resolve(process.env.ADMISSIONS_DATA_DIR, key.replace('/', '__') + '.json'), JSON.stringify({base64: bytes.toString('base64'), metadata: {name, contentType: type}}));
   await sql.begin(async tx => {
     // Explicit application tables only. Never drop a schema or alter migrations.
-    await tx.unsafe(`truncate table teacher_applicant_notes, teacher_applicants, finance_entries, finance_plans, applications, family_join_requests, family_activity, family_people, children, enrollments, families, email_tokens, tour_dates, tour_requests, interest_notes,
+    await tx.unsafe(`truncate table portal_feedback, teacher_applicant_notes, teacher_applicants, finance_entries, finance_plans, applications, family_join_requests, family_activity, family_people, children, enrollments, families, email_tokens, tour_dates, tour_requests, interest_notes,
       tour_bookings, questions, events, rsvps, event_guest_rsvps, activity, auth_attempts, updates_list,
       time_requests, announcements, tour_slots, tour_holds, inquiry_activity, inquiries, family_emails,
       email_codes, notification_routes, schedule_series, school_documents, school_forms,

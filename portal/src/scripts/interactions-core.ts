@@ -27,6 +27,16 @@ export function optimisticUpdate(form: HTMLFormElement, data: FormData): () => v
 			undo.push(() => { node.textContent = before; });
 			node.textContent = form.dataset.contactedLabel || 'Contacted';
 		}
+		// A mailto click (ContactEmail.astro): a family not yet contacted shows the email was opened. Contacted never steps back.
+		if (mode === 'email-opened') for (const node of root.querySelectorAll<HTMLElement>('[data-contact-state="none"]')) {
+			if (node.dataset.contactFor !== target) continue;
+			const label = node.querySelector<HTMLElement>('[data-contact-label]'), detail = node.querySelector<HTMLElement>('[data-contact-detail]');
+			const before = [label?.textContent ?? '', detail?.textContent ?? ''];
+			undo.push(() => { node.dataset.contactState = 'none'; if (label) label.textContent = before[0]; if (detail) detail.textContent = before[1]; });
+			node.dataset.contactState = 'opened';
+			if (label) label.textContent = 'Email opened, not confirmed sent';
+			if (detail) detail.textContent = form.dataset.contactedLabel || '';
+		}
 		if (mode === 'toggle') for (const row of rows) for (const node of row.querySelectorAll<HTMLInputElement>('[data-toggle]')) {
 			const checked = node.checked;
 			const pressed = node.getAttribute('aria-pressed');
@@ -37,7 +47,10 @@ export function optimisticUpdate(form: HTMLFormElement, data: FormData): () => v
 		if (mode === 'remove') rows.forEach(rememberHidden);
 		if (mode === 'append-note') {
 			// Show the note at the top of the sheet's activity (both responsive copies) and clear the box.
-			const note = String(data.get('note') || '').trim();
+			// Mark contacted (action contacted-note) leads with the contact stamp; an empty Add note shows nothing (the server refuses it).
+			const text = String(data.get('note') || '').trim(), stamp = data.get('action') === 'contacted-note' ? form.dataset.contactStamp || 'Contacted' : '';
+			const note = stamp ? (text ? `${stamp} · ${text}` : stamp) : text;
+			if (!note) continue;
 			const field = form.querySelector<HTMLTextAreaElement>('textarea[name="note"]');
 			const typed = field?.value ?? '';
 			if (field) { field.value = ''; undo.push(() => { field.value = typed; }); }
@@ -91,6 +104,13 @@ export function searchURL(form: HTMLFormElement, location: string): URL {
 
 /** Retain the typed draft while applying the server's field-specific validation. */
 export function applyValidation(form: HTMLFormElement, doc: Document) {
+	// A form with a place for its error (data-form-error) shows the server's there, as a full page load would.
+	const slot = form.querySelector('[data-form-error]');
+	if (slot) {
+		const alert = form.ownerDocument.createElement('p');
+		alert.className = 'alert alert-err'; alert.setAttribute('role', 'alert'); alert.textContent = responseError(doc);
+		slot.replaceChildren(alert);
+	}
 	const key = (form: HTMLFormElement, name: string) => form.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.value || '';
 	const incoming = Array.from(doc.querySelectorAll<HTMLFormElement>('form')).find(candidate => key(candidate, 'action') === key(form, 'action') && key(candidate, 'id') === key(form, 'id'));
 	if (!incoming) return;

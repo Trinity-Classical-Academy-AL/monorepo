@@ -16,6 +16,7 @@ const { name, email, initials, csrf, showAdmin, applyToTeach = false } = Astro.p
       {applyToTeach && <a role="menuitem" href="/teaching" data-astro-prefetch="tap"><Icon name="application" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />Interested in teaching?</a>}
       <a role="menuitem" href="https://trinityclassical.academy" target="_blank" rel="noopener"><Icon name="external" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />School website</a>
     </div>
+    {Astro.locals.devMenu && <div class="ap-l" set:html={Astro.locals.devMenu} />}
     <div class="ap-l ap-out">
       <form method="post" action="/sign-out">
         <input type="hidden" name="csrf" value={csrf} />

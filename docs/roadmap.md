@@ -88,12 +88,12 @@ See `docs/deployment.md` for the full step-by-step guide. Owner steps:
 ## Phase 5 — Resources & policies (needs owner input) 🟡
 
 Lower priority because the content is primarily for families who already
-applied. Embeds existing Issuu flipbooks for now; can replace with native
-rendering later.
+applied. Uniform still uses the Issuu flipbook; tuition is the
+self-hosted 2027-2028 PDF.
 
 - [ ] **Resources index** (`/resources`) — landing page linking to tuition,
   uniforms, FAQ, calendar, etc.
-- [ ] **Tuition & Fee Policy** (`/resources/tuition`) — Issuu flipbook embed
+- [x] **Tuition & Fee Policy** (`/resources/tuition`) — self-hosted 2027-2028 PDF
 - [ ] **Uniform Policy** (`/resources/uniform`) — Issuu flipbook embed
 - [ ] **FAQ page** (`/faq` or `/resources/faq`) — expandable Q&A, pulled
   from existing site

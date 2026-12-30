@@ -170,14 +170,30 @@ try {
 	await page.reload({ waitUntil: 'networkidle' });
 	assert.equal(await page.locator(`a[href*="${oneOffId}"]`).count(), 0);
 	assert.equal((await db()`select id from tour_slots where id = ${oneOffId}`).length, 0);
-	// Time requests are answered from Calendar → RSVPs; the old Requests tab redirects there.
+	// Time requests are listed atop the Calendar and answered on the family's sheet; the old Requests tab redirects there.
 	await page.goto(base + '/admin/tours?tab=requests', { waitUntil: 'networkidle' });
-	assert.equal(new URL(page.url()).pathname, '/admin/calendar/rsvps');
-	await page.getByRole('columnheader', { name: 'For', exact: true }).waitFor();
+	assert.equal(new URL(page.url()).pathname, '/admin/calendar');
+	const asks = page.locator('.cal-ask:visible');
+	await asks.getByText(/tour requests? needs? a time:/).waitFor();
 	await capture(page, 'admin-requests');
-	await page.locator(`[data-href*="reply=${seed.tourRequest}"]:visible strong`).first().click();
-	await page.getByRole('dialog', { name: 'Reply to tour request' }).waitFor();
-	assert.match(await page.locator('.ssheet:visible .sh-tt').innerText(), /Asked .* for/);
+	// Each opens its own request, though this family also booked a tour above.
+	const ask = asks.locator(`a[href="/admin/families?family=${seed.pat.id}&tour=${otherRequestId}"]`).first();
+	await ask.click();
+	await page.waitForURL(url => url.pathname === '/admin/families' && url.searchParams.get('family') === seed.pat.id);
+	const tourForm = page.locator('.ssheet-stack:visible .tt-form');
+	await tourForm.getByText(/^They asked for Wednesday/).waitFor();
+	assert.equal(await tourForm.locator('[name=id]').inputValue(), otherRequestId);
+	// The family's own tour link (?tour=1) edits their current tour: the one they booked, ahead of their open requests.
+	await page.goto(`${base}/admin/families?family=${seed.pat.id}&tour=1`, { waitUntil: 'networkidle' });
+	await tourForm.locator('.tt-now').getByText(/^Booked for /).waitFor();
+	const [booking] = await db()`select id from tour_holds where slot_id = ${bookedId} and family_id = ${seed.pat.id}`;
+	assert.equal(await tourForm.locator('[name=id]').inputValue(), booking.id);
+	// Without a booking it answers their newest open request: the one sent from /tour above.
+	await db()`delete from tour_holds where id = ${booking.id}`;
+	await page.goto(`${base}/admin/families?family=${seed.pat.id}&tour=1`, { waitUntil: 'networkidle' });
+	await tourForm.getByText(/^They asked for Wednesday/).waitFor();
+	assert.equal(await tourForm.locator('[name=id]').inputValue(), otherRequestId);
+	await tourForm.getByRole('button', { name: 'Propose time', exact: true }).waitFor();
 	// Serve the built website from disk through the same local browser origin.
 	const site = await context(''), root = resolve('dist');
 	const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2' };
