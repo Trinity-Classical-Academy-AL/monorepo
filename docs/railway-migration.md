@@ -48,6 +48,8 @@ Names only. Values are in Netlify today.
 - `PUBLIC_API_ALLOWED_ORIGINS`: optional, comma-separated. Extra website addresses that may call the API, such as the website's Railway domain while testing.
 - Bucket: `BUCKET`, `ENDPOINT`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION`. Set `S3_FORCE_PATH_STYLE` = `true` only if the bucket's Credentials tab says to use path-style addresses.
 - Email: `RESEND_API_KEY`, `EMAIL_FROM`, `STAFF_NOTIFY_EMAIL`, `INQUIRY_AUTOREPLY`, `BOARD_EMAILS`
+- `FEEDBACK_NOTIFY_EMAIL`: optional, who hears about new portal feedback. **Set it on staging**, or its feedback goes to the production default inbox.
+- `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`: the bot check on the public forms. Set both or neither; with only one, those forms are refused. The Cloudflare widget must list the hostname the portal is opened on, so add the Railway domain or leave both blank there.
 - `PORTAL_ADMIN_EMAILS`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_PLACES_API_KEY`
 - `FORMALOO_API_KEY`, `FORMALOO_API_SECRET`, `FORMALOO_WEBHOOK_TOKEN`, `CLASSREACH_INGEST_TOKEN`
 - `SCHOOL_NOTIFY_WEBHOOK_URL`, `SCHOOL_NOTIFY_WEBHOOK_TOKEN`: optional
@@ -72,6 +74,7 @@ Names only. Values are in Netlify today.
 - The Node server sends files from `portal/public` (`/css`, `/assets`) with `max-age=0`, so browsers recheck them on each load. `/_astro` files are still cached for a year. Those static files also lack the `X-Robots-Tag` header; pages have it.
 - Railway applies only the first `_headers` rule that matches, so `railway/website/_headers` repeats the security headers in every block. Netlify would read `_redirects` and `_headers` too, so `astro.config.mjs` copies them into `dist` only when a Railway variable is set and `NETLIFY` is not.
 - If the Netlify Forms dashboard emails someone on each submission, that stops at cutover. Messages appear in Families and in the weekday digest.
+- Per-IP limits use Railway's `X-Real-IP`, trusted only when `RAILWAY_ENVIRONMENT` is set. Railway gives no visitor country, so everyone gets the standard email limits, not the lower ones for visitors abroad.
 
 ## Cutover
 
