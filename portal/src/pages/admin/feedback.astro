@@ -1,0 +1,161 @@
+---
+import Badge from '../../components/ui/Badge.astro';
+import EmptyState from '../../components/ui/EmptyState.astro';
+import Icon from '../../components/ui/Icon.astro';
+import PageHeader from '../../components/ui/PageHeader.astro';
+import PortalLayout from '../../layouts/PortalLayout.astro';
+import { FieldSelect } from '../../components/FieldSelect.tsx';
+import { RouteTabs } from '../../components/RouteTabs.tsx';
+import { runActions } from '../../lib/actions.ts';
+import { withScreenshotUrl } from '../../lib/feedback-admin.ts';
+import { csrfToken } from '../../lib/security.ts';
+import { FEEDBACK_STATUS_LABELS, FEEDBACK_STATUSES, countPortalFeedback, feedbackDevice, formatChicago, getPortalFeedback, isFeedbackStatus, listPortalFeedback, updatePortalFeedbackStatus, type FeedbackStatus } from '@tca/school';
+
+/**
+ * Admin → Feedback: what people sent from the feedback button, newest first, with the picture of
+ * the page they were on. ?status= filters. ?id=<report> (the link in the notification email) or
+ * #feedback-<report> brings one into view and marks it. How reports are worked is in
+ * docs/feedback-pipeline.md.
+ */
+export const prerender = false;
+const family = Astro.locals.family;
+if (!family) return Astro.redirect('/');
+// The middleware already keeps everyone else (Board too) out of here.
+if (!Astro.locals.roles.includes('admin')) return Astro.redirect('/no-access');
+const csrf = csrfToken(Astro.cookies, Astro.url.protocol === 'https:');
+const params = Astro.url.searchParams;
+const result = await runActions(Astro, {
+	status: async (form) => {
+		const status = form.get('status');
+		if (!isFeedbackStatus(status)) return { error: 'Choose a status from the list.' };
+		const item = await updatePortalFeedbackStatus(String(form.get('id') ?? ''), { status });
+		return item ? { redirect: Astro.url.pathname + Astro.url.search } : { error: 'That report is no longer here.' };
+	},
+});
+if ('redirect' in result) return Astro.redirect(result.redirect, result.status);
+
+const asked = params.get('status');
+const status = isFeedbackStatus(asked) ? asked : undefined;
+const PAGE = 50, MOST = 200;
+const limit = Math.min(MOST, Math.max(PAGE, Math.trunc(Number(params.get('limit'))) || PAGE));
+const focusId = params.get('id') ?? '';
+const [listed, counts] = await Promise.all([listPortalFeedback({ status, limit }), countPortalFeedback()]);
+// A link to one report always shows it, even an older one past the end of the list.
+const linked = focusId && !listed.some((item) => item.id === focusId) ? await getPortalFeedback(focusId) : null;
+const items = (linked ? [linked, ...listed] : listed).map(withScreenshotUrl);
+const total = status ? counts[status] : Object.values(counts).reduce((sum, count) => sum + count, 0);
+
+const href = (to?: FeedbackStatus, more?: number) => {
+	const query = new URLSearchParams({ ...(to ? { status: to } : {}), ...(more ? { limit: String(more) } : {}) }).toString();
+	return `/admin/feedback${query ? `?${query}` : ''}`;
+};
+const tabs = [
+	{ href: href(), label: `All ${Object.values(counts).reduce((sum, count) => sum + count, 0)}`, current: !status },
+	...FEEDBACK_STATUSES.map((value) => ({ href: href(value), label: `${FEEDBACK_STATUS_LABELS[value]} ${counts[value]}`, current: status === value })),
+];
+const TONES: Record<FeedbackStatus, string> = { new: 'b-gold', in_progress: 'b-green', shipped: 'b-green', needs_review: 'b-red', wont_fix: 'b-gray' };
+const options = FEEDBACK_STATUSES.map((value) => ({ value, label: FEEDBACK_STATUS_LABELS[value] }));
+const ic = { 'aria-hidden': 'true', width: '16', height: '16', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.75', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const;
+---
+<PortalLayout title="Feedback — TCA Portal" current="/admin/feedback" roles={family.roles} name={family.name} email={family.email}>
+	<PageHeader>
+		<h1>Feedback</h1>
+		<RouteTabs slot="tabs" client:load label="Feedback status" tabs={tabs} />
+	</PageHeader>
+	{result.error && <p class="alert alert-err" role="alert">{result.error}</p>}
+	{items.length === 0 ? (
+		<EmptyState><p class="h3">{status ? `Nothing marked ${FEEDBACK_STATUS_LABELS[status].toLowerCase()}` : 'No feedback yet'}</p><p class="mute">Notes people send from the feedback button show up here.</p></EmptyState>
+	) : (
+		<ol class="fbk-list">
+			{items.map((item) => (
+				<li>
+					<article id={`feedback-${item.id}`} class:list={['card', 'fbk', item.id === focusId && 'is-linked']} data-report={item.id} tabindex="-1" aria-label={`Feedback from ${item.submitterName || item.submitterEmail || 'someone signed out'}, ${formatChicago(item.createdAt)}`}>
+						<div class="fbk-main">
+							<div class="fbk-top">
+								<Badge class={`badge ${TONES[item.status]}`}>{FEEDBACK_STATUS_LABELS[item.status]}</Badge>
+								<time class="mute" datetime={item.createdAt}>{formatChicago(item.createdAt)}</time>
+							</div>
+							<p class="fbk-msg">{item.message}</p>
+							{item.voiceTranscript && <div class="fbk-voice"><span class="mute">Spoken part</span><p>{item.voiceTranscript}</p></div>}
+							<dl class="kv fbk-kv">
+								<div><dt>From</dt><dd class="kv-wrap">{item.submitterEmail
+									? <>{item.submitterName && <strong>{item.submitterName}</strong>} <a href={`mailto:${item.submitterEmail}`}>{item.submitterEmail}</a><span class="mute fbk-roles">{item.submitterRoles.join(', ').replace(/_/g, ' ')}</span></>
+									: 'Signed out'}</dd></div>
+								<div><dt>Page</dt><dd class="kv-wrap"><a href={item.pageUrl} target="_blank" rel="noopener">{item.pageTitle || item.pagePath}</a>{item.pageTitle && <span class="mute fbk-path">{item.pagePath}</span>}</dd></div>
+								<div><dt>Device</dt><dd class="kv-wrap">{feedbackDevice(item.metadata) || <span class="mute">Unknown</span>}</dd></div>
+								{item.triageNotes && <div><dt>Notes</dt><dd class="kv-wrap fbk-notes">{item.triageNotes}</dd></div>}
+							</dl>
+							<form method="post" class="fbk-status" data-enhance data-success="Status saved.">
+								<input type="hidden" name="csrf" value={csrf} /><input type="hidden" name="action" value="status" /><input type="hidden" name="id" value={item.id} />
+								<span class="lbl" aria-hidden="true">Status</span>
+								<FieldSelect client:idle name="status" label="Status" value={item.status} submit options={options} />
+							</form>
+						</div>
+						{item.screenshotUrl ? (
+							<a class="fbk-shot" href={item.screenshotUrl} target="_blank" rel="noopener" data-astro-prefetch="false" data-shot-open aria-haspopup="dialog">
+								<img src={item.screenshotUrl} alt="The page when they sent this" loading="lazy" decoding="async" />
+								<span class="fbk-zoom"><Icon name="expand" {...ic} />Enlarge</span>
+							</a>
+						) : (
+							<div class="fbk-shot fbk-noshot"><span>No screenshot</span>{item.screenshotError && <span class="mute">{item.screenshotError}</span>}</div>
+						)}
+					</article>
+				</li>
+			))}
+		</ol>
+	)}
+	{items.length > 0 && <div class="fbk-more">
+		<span class="mute">Showing {listed.length} of {total} · Times are Central</span>
+		{total > listed.length && limit < MOST && <a class="btn btn-s btn-sm" href={href(status, limit + PAGE)} data-astro-prefetch="false">Show more</a>}
+	</div>}
+</PortalLayout>
+
+<script>
+	// One picture viewer for the page. Without script, the link opens the picture in a new tab.
+	let opener: HTMLElement | null = null;
+	const icon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+	function viewer(): HTMLDialogElement {
+		const found = document.querySelector<HTMLDialogElement>('[data-shot-viewer]');
+		if (found) return found;
+		const root = document.createElement('div');
+		root.className = 'root';
+		root.innerHTML = `<dialog class="lf-lb fbk-lb" data-shot-viewer aria-label="Screenshot"><div class="lf-lb-bar"><span class="lf-lb-t">Screenshot</span><a class="btn btn-s btn-sm" target="_blank" rel="noopener">Open in a new tab</a><button type="button" class="btn btn-s btn-sm" data-shot-close aria-label="Close">${icon}</button></div><img alt="The page when they sent this"></dialog>`;
+		document.body.append(root);
+		return root.querySelector('dialog')!;
+	}
+	document.addEventListener('click', (event) => {
+		if (!(event.target instanceof Element)) return;
+		const open = event.target.closest<HTMLAnchorElement>('a[data-shot-open]');
+		if (open && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+			event.preventDefault();
+			opener = open;
+			const dialog = viewer();
+			dialog.querySelector('img')!.src = open.href;
+			dialog.querySelector('a')!.href = open.href;
+			dialog.showModal();
+		} else if (event.target.closest('[data-shot-close]') || event.target.matches('[data-shot-viewer]')) event.target.closest('dialog')?.close();
+	});
+	document.addEventListener('close', (event) => {
+		if (!(event.target instanceof Element) || !event.target.matches('[data-shot-viewer]')) return;
+		if (opener?.isConnected) opener.focus({ preventScroll: true });
+		opener = null;
+	}, true);
+
+	// A link to one report (?id= or #feedback-) brings it into view, in whichever copy of the page is
+	// showing. Once per link: saving its status must not scroll the page again.
+	let shown = '';
+	function showLinked() {
+		if (location.pathname.replace(/\/$/, '') !== '/admin/feedback') { shown = ''; return; }
+		const id = /^#feedback-([0-9a-f-]{36})/i.exec(location.hash)?.[1] ?? new URLSearchParams(location.search).get('id') ?? '';
+		const copies = [...document.querySelectorAll<HTMLElement>('[data-report]')];
+		for (const node of copies) node.classList.toggle('is-linked', !!id && node.dataset.report === id);
+		const visible = copies.find((node) => node.dataset.report === id && node.getClientRects().length > 0);
+		if (!id || id === shown || !visible) { if (!id) shown = ''; return; }
+		shown = id;
+		visible.scrollIntoView({ block: 'start' });
+		visible.focus({ preventScroll: true });
+	}
+	document.addEventListener('astro:page-load', showLinked);
+	window.addEventListener('hashchange', showLinked);
+	showLinked();
+</script>

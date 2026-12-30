@@ -1,6 +1,7 @@
 import { defineMiddleware } from 'astro:middleware';
 import { getFamily, publicDocExists, publicFileExists, publicPastDocExists, readFamilySession, sessionAccess, withDatabaseTiming } from '@tca/school';
 import { originOk, rememberNext, landingAfterAuth, signInRedirect, studentPathAllowed, wantsTour } from './lib/security.ts';
+import { leaveSetup } from './lib/leave-setup.ts';
 import { boardAllows, boardOnly } from './lib/board-access.ts';
 
 /**
@@ -96,10 +97,11 @@ const handleRequest = defineMiddleware(async (context, next) => {
 		return context.redirect(signInRedirect(context.url));
 	}
 	// A student's own sign-in opens only their pages (/s) and signing out.
-	if (context.locals.access?.studentId && !studentPathAllowed(path)) return context.redirect('/s');
+	if (context.locals.access?.studentId && !studentPathAllowed(path)) return path === '/setup' ? leaveSetup(new URL('/s', context.url)) : context.redirect('/s');
 	if ((path === '/s' || path.startsWith('/s/')) && !context.locals.access?.studentId) return context.redirect('/no-access');
 	if (family && (path === '/' || path === '/signup' || path === '/password' || path === '/setup') && context.request.method === 'GET') {
-		return context.redirect(new URL(landingAfterAuth(context.cookies, family.roles, context.locals.sessionEmail), context.url.origin).href, 303);
+		const landing = new URL(landingAfterAuth(context.cookies, family.roles, context.locals.sessionEmail), context.url.origin);
+		return path === '/setup' ? leaveSetup(landing) : context.redirect(landing.href, 303);
 	}
 	// Access is the role alone: which email someone signed in with doesn't matter.
 	const adminSession = context.locals.roles.includes('admin');

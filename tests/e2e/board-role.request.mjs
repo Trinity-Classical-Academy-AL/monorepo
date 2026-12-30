@@ -372,8 +372,10 @@ test('sign-in landing (finish account setup): board-only on Families, admin on A
 		await form.text();
 		assert.ok(csrf, `${key}: setup form`);
 		const done = await fetch(`${base}/setup`, { method: 'POST', redirect: 'manual', headers: { cookie: `tca_csrf=${csrf}` }, body: new URLSearchParams({ token, csrf, firstName: 'Pat', lastName: key, password: `pw-${stamp}-long-enough` }) });
-		await done.text();
-		assert.equal(done.status, 303, key);
-		assert.equal(new URL(done.headers.get('location'), base).pathname, landing, key);
+		// A page that navigates, not a Location header: Netlify would copy the token onto one.
+		const page = await done.text();
+		assert.equal(done.status, 200, key);
+		assert.equal(done.headers.get('location'), null, key);
+		assert.equal(new URL(page.match(/<a href="([^"]*)"/)[1]).pathname, landing, key);
 	}
 });

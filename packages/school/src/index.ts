@@ -105,7 +105,7 @@ export {
 	verifyEmailCode,
 } from './accounts.ts';
 export type { NotificationCategory, SignInEmail } from './accounts.ts';
-export { EMAIL_BODY_CAP, FORMALOO_APPLY_URL, interviewRequestUrl, notifyStaff, portalOrigin, recordEmail, sendEmail, siteOrigin, staffNotifyEmail } from './email.ts';
+export { EMAIL_BODY_CAP, FORMALOO_APPLY_URL, feedbackNotifyEmail, interviewRequestUrl, notifyStaff, portalOrigin, recordEmail, sendEmail, siteOrigin, staffNotifyEmail, type EmailAttachment } from './email.ts';
 export { DIRECT_EMAILS, STAFF_ALERTS, TEST_PREFIX, UNLABELED, directEmailKeys, type DirectEmailKind, type StaffAlertKind } from './email-kinds.ts';
 export { AUDIT_MAX, AUDIT_PAGE, AUDIT_RANGES, AUDIT_RESULTS, UNLABELED_FILTER, auditResult, auditResultInfo, emailLabel, emailLogSummary, getEmailLogEntry, listEmailLog, loggedTemplates, parseAuditFilters, reasonLabel, resendDashboardUrl, resendStatus, templateVolume, type AuditEntry, type AuditFilters, type AuditRow, type AuditSummary } from './email-audit.ts';
 export { UPLOAD_MAX_BYTES, deleteFlyerBytes, getS3Config, readFlyerBytes, readLegacyJson, saveFlyerBytes, storageBackend } from './flyers.ts';
@@ -207,4 +207,6 @@ export { renderMarkdown, docRevision, markdownToPlain, slugify, docPlainText, fi
 export {
 	FEEDBACK_MESSAGE_MAX, FEEDBACK_SCREENSHOT_MAX, FEEDBACK_STATUSES, createPortalFeedback, getPortalFeedback, getPortalFeedbackScreenshot, isFeedbackStatus, listPortalFeedback, readFeedbackScreenshot,
 	sanitizeFeedbackMetadata, sanitizeFeedbackUrl, updatePortalFeedbackStatus, type FeedbackDbOptions, type FeedbackScreenshotStatus, type FeedbackStatus, type NewPortalFeedback, type PortalFeedback,
+	FEEDBACK_STATUS_LABELS, countPortalFeedback, feedbackDevice,
 } from './feedback.ts';
+export { feedbackEmail, feedbackLink, notifyFeedback } from './feedback-notify.ts';

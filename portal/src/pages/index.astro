@@ -1,24 +1,27 @@
 ---
 import SignLayout from '../layouts/SignLayout.astro';
+import Turnstile from '../components/Turnstile.astro';
 import RsvpReturnNotice from '../components/RsvpReturnNotice.astro';
 import { beginPortalEmail, recordAttempt, tooManyAttempts } from '@tca/school';
-import { clientKey, csrfOk, csrfToken, pendingNext } from '../lib/security.ts';
+import { clientCountry, clientKey, csrfOk, csrfToken, pendingNext } from '../lib/security.ts';
+import { turnstileError } from '../lib/turnstile.ts';
 
 export const prerender = false;
 const secure = Astro.url.protocol === 'https:';
 const csrf = csrfToken(Astro.cookies, secure);
 let error = '';
 let devLink = '';
+let email = '';
 if (Astro.request.method === 'POST') {
 	const form = await Astro.request.formData();
-	const email = String(form.get('email') ?? '').trim().toLowerCase();
+	email = String(form.get('email') ?? '').trim().toLowerCase();
 	const key = `${clientKey(Astro.request)}:${email}`;
 	if (!csrfOk(Astro.cookies, form)) error = 'That request expired. Try again.';
 	else if (await tooManyAttempts('email', key)) error = 'Too many tries. Wait 15 minutes and try again.';
 	else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) error = 'Enter an email address like name@example.com.';
-	else {
+	else if (!(error = await turnstileError(form))) {
 		await recordAttempt('email', key);
-		const result = await beginPortalEmail(email, pendingNext(Astro.cookies) || '');
+		const result = await beginPortalEmail(email, pendingNext(Astro.cookies) || '', { ip: clientKey(Astro.request), country: clientCountry(Astro.locals) });
 		if (result.step === 'password' && result.googleOnly) {
 			const google = new URL('/auth/google', Astro.url);
 			google.searchParams.set('login_hint', email);
@@ -53,7 +56,8 @@ if (Astro.request.method === 'POST') {
 			<div class="or">or</div>
 			<form class="form" method="post" data-astro-reload>
 				<input type="hidden" name="csrf" value={csrf} />
-				<div class="field"><label class="lbl" for="email">Email</label><input id="email" name="email" class="inp" type="email" placeholder="name@example.com" autocomplete="email" /></div>
+				<div class="field"><label class="lbl" for="email">Email</label><input id="email" name="email" class="inp" type="email" value={email} placeholder="name@example.com" autocomplete="email" /></div>
+				<Turnstile />
 				{error && <p class="alert alert-err" role="alert">{error}</p>}
 				<button class="btn btn-p btn-pill btn-block" data-busy="Continue">Continue</button>
 			</form>

@@ -117,6 +117,65 @@ try {
 		await page.context().close(); await auth.context().close();
 	}
 
+	// Phones: the button is on a strip of its own at the bottom edge, nothing of the page shows through or
+	// under it, and the end of every kind of page (portal, sign-in, plain) scrolls clear of it.
+	for (const [path, signedIn] of [['/admin/documents', true], ['/admin/families', true], ['/interview', false], ['/interested', false]]) {
+		const page = await openPage(path, { mobile: true, signedIn });
+		const look = () => page.evaluate(() => {
+			const strip = document.querySelector('.fb'), box = document.querySelector('[data-feedback-toggle]').getBoundingClientRect(), top = box.top - 6;
+			const ends = [...document.querySelectorAll('main *, .mauth-main *, .si *')].filter((node) => node.matches('a, button, input, select, textarea, td, p') && node.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && !node.closest('[data-scope]:not(button), .selbar') && node.getBoundingClientRect().height > 1).map((node) => node.getBoundingClientRect().bottom);
+			const across = [4, innerWidth / 3, innerWidth / 2, innerWidth - 4].flatMap((x) => [top + 2, innerHeight - 2].map((y) => document.elementFromPoint(x, y)));
+			return { size: [box.width, box.height], shown: box.bottom <= innerHeight && box.top > 0, own: across.every((node) => strip.contains(node)), top, last: Math.max(...ends), label: document.querySelector('[data-feedback-toggle]').getAttribute('aria-label') };
+		});
+		const start = await look();
+		assert.ok(start.shown && start.own, `${path}: a strip of its own when the page opens ${JSON.stringify(start)}`);
+		assert.deepEqual([...start.size, start.label], [44, 44, 'Feedback']);
+		const length = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+		if (length > 200) {
+			await page.evaluate(() => scrollTo(0, 90));
+			await page.waitForFunction(() => document.querySelector('[data-feedback-toggle]').getBoundingClientRect().top >= innerHeight);
+			await page.evaluate(() => scrollTo(0, 40));
+			await page.waitForFunction(() => document.querySelector('[data-feedback-toggle]').getBoundingClientRect().bottom <= innerHeight);
+		}
+		await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+		await page.waitForTimeout(300);
+		const end = await look();
+		assert.ok(end.shown && end.own, `${path}: back at the end of the page`);
+		assert.ok(end.last <= end.top, `${path}: the last content is clear of it (${end.last} <= ${end.top})`);
+		await shot(page, `phone-end${path.replace(/\W/g, '-')}`);
+		if (path === '/admin/families') {
+			await page.locator('.shell-m .selbox input').last().check();
+			await page.waitForTimeout(350);
+			const [bar, button] = [await page.locator('.shell-m .selbar').boundingBox(), await page.locator('[data-feedback-toggle]').boundingBox()];
+			assert.ok(bar.y + bar.height <= button.y, 'the selection bar sits above the button');
+		}
+		await page.context().close();
+	}
+
+	// Admin → Feedback: linked, enlarged, filtered and moved along, on both sizes.
+	for (const mobile of [false, true]) {
+		const [item] = (await listPortalFeedback({ limit: 200 })).filter((entry) => entry.message.includes(marker) && entry.screenshotStatus === 'captured' && entry.status === 'new').slice(-1);
+		const page = await openPage(`/admin/feedback?id=${item.id}`, { mobile, signedIn: true });
+		const card = page.locator(`[data-report="${item.id}"]:visible`);
+		assert.match(await card.getAttribute('class'), /is-linked/);
+		await page.waitForFunction((target) => { const node = [...document.querySelectorAll(`[data-report="${target}"]`)].find((copy) => copy.getClientRects().length); const box = node.getBoundingClientRect(); return box.top >= -1 && box.top < innerHeight; }, item.id);
+		await card.locator('[data-shot-open]').click();
+		await page.waitForFunction(() => document.querySelector('dialog[data-shot-viewer][open] img')?.naturalWidth > 0);
+		await page.keyboard.press('Escape');
+		assert.equal(await page.locator('dialog[data-shot-viewer][open]').count(), 0);
+		await card.locator('button[aria-label="Status"]').click();
+		await page.getByRole('option', { name: 'Needs review' }).locator('visible=true').click();
+		await page.locator('.toast', { hasText: 'Status saved.' }).waitFor();
+		assert.equal((await listPortalFeedback({ status: 'needs_review', limit: 200 })).some((entry) => entry.id === item.id), true);
+		await card.locator('.badge', { hasText: 'Needs review' }).waitFor();
+		await page.goto(`${base}/admin/feedback?status=needs_review`, { waitUntil: 'networkidle' });
+		assert.equal(await card.count(), 1);
+		await page.goto(`${base}/admin/feedback?status=wont_fix#feedback-${item.id}`, { waitUntil: 'networkidle' });
+		assert.equal(await card.count(), 0, 'filtered out');
+		assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the side');
+		await page.context().close();
+	}
+
 	// Passwords never reach the picture, hidden or shown.
 	for (const type of ['password', 'text']) {
 		const page = await openPage('/');
@@ -163,6 +222,7 @@ try {
 	console.log('Feedback button: all checks passed.');
 } finally {
 	await browser.close();
+	await sql`delete from email_log where template = 'feedback.new' and body_text like ${`%${marker}%`}`;
 	await sql`delete from portal_feedback where message like ${`%${marker}%`}`;
 	await sql`delete from family_emails where family_id = ${id}`;
 	await sql`delete from families where id = ${id}`;

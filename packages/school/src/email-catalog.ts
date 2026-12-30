@@ -255,9 +255,9 @@ export async function resetEmailOverride(key: string): Promise<void> {
 	await db()`insert into settings (key, value) values (${OVERRIDES}, ${db().json(all)}) on conflict (key) do update set value = excluded.value`;
 }
 
-const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const SERIF = "Georgia,'Times New Roman',serif";
-const SANS = "-apple-system,'Segoe UI',Helvetica,Arial,sans-serif";
+export const SANS = "-apple-system,'Segoe UI',Helvetica,Arial,sans-serif";
 
 /** Plain text to email-safe HTML paragraphs: a paragraph that's only a link becomes a button. */
 function paragraphsHtml(text: string): string {
@@ -276,7 +276,7 @@ function paragraphsHtml(text: string): string {
  * white card, and a short footer. Announcements read as a letter (title,
  * greeting, sign-off). Plain text always goes alongside it.
  */
-export function emailHtml(input: { subject: string; text: string; letter?: { title: string; body: string; html?: string; signOff?: string; signedBy?: string }; origin: string }): string {
+export function emailHtml(input: { subject: string; text: string; letter?: { title: string; body: string; html?: string; signOff?: string; signedBy?: string }; contentHtml?: string; origin: string }): string {
 	const logo = `${input.origin}/assets/img/emblem-green.png`;
 	const content = input.letter
 		? `<h1 style="margin:0 0 20px;font:400 28px/1.25 ${SERIF};color:#1a1a18">${escapeHtml(input.letter.title)}</h1>
@@ -284,7 +284,7 @@ export function emailHtml(input: { subject: string; text: string; letter?: { tit
 			<div style="font:400 17px/1.65 ${SERIF};color:#2b2b27">${input.letter.html ? richTextEmailHtml(input.letter.html, `400 17px/1.65 ${SERIF}`) : paragraphsHtml(input.letter.body)}</div>
 			<p style="margin:28px 0 4px;font:400 17px/1.5 ${SERIF}">${escapeHtml(input.letter.signOff || 'Warmly,')}</p>
 			<p style="margin:0;font:400 19px/1.4 ${SERIF};color:#1d5527">${escapeHtml(input.letter.signedBy || 'Trinity Classical Academy').replace(/\n/g, '<br>')}</p>`
-		: `<div style="font:400 16px/1.6 ${SANS};color:#2b2b27">${paragraphsHtml(input.text)}</div>`;
+		: `<div style="font:400 16px/1.6 ${SANS};color:#2b2b27">${input.contentHtml ?? paragraphsHtml(input.text)}</div>`;
 	return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(input.subject)}</title></head>
 <body style="margin:0;padding:0;background:#f4f2ea">
 <span style="display:none;max-height:0;overflow:hidden">${escapeHtml(input.text.replace(/\s+/g, ' ').slice(0, 120))}</span>

@@ -260,5 +260,17 @@ document.addEventListener('keydown', (event) => {
 	}
 }, true);
 
+// --- Phones: scrolling down slides the button's strip away (FeedbackWidget.astro); scrolling up, or reaching either end, brings it back.
+let lastScroll = scrollY;
+const setAside = (on: boolean) => root()?.toggleAttribute('data-aside', on);
+window.addEventListener('scroll', () => {
+	const end = document.documentElement.scrollHeight - innerHeight;
+	const atEnd = scrollY <= 8 || scrollY >= end - 8;
+	if (!atEnd && Math.abs(scrollY - lastScroll) < 8) return;
+	setAside(!atEnd && !isOpen() && scrollY > lastScroll);
+	lastScroll = scrollY;
+}, { passive: true });
+document.addEventListener('astro:after-swap', () => { lastScroll = scrollY; setAside(false); });
+
 // A new page stops the microphone. The note itself stays (the panel persists).
 document.addEventListener('astro:before-swap', stopListening);
