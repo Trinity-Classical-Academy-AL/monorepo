@@ -14,7 +14,7 @@ One Railway project, all services from this repository, root directory `/`.
 
 | Service | Settings | What it runs |
 | --- | --- | --- |
-| Website | `railway/website.json` | Static Website. Build `npm run build`, output directory `dist`. No start command. |
+| Website | `railway/website.json` | Static files behind a small Node server. Build `npm run build`, start `node railway/website/serve.mjs`, health check `/health`. |
 | Portal | `railway/portal.json` | Astro on Node. Build `npm run build:node --workspace=portal`, start `npm run start --workspace=portal`, health check `/health`. |
 | Board summary | `railway/cron-board-summary.json` | `0 12,13 * * *` |
 | ClassReach sync | `railway/cron-classreach.json` | `17 * * * *` |
@@ -72,7 +72,9 @@ Names only. Values are in Netlify today.
 ## Differences to know about
 
 - The Node server sends files from `portal/public` (`/css`, `/assets`) with `max-age=0`, so browsers recheck them on each load. `/_astro` files are still cached for a year. Those static files also lack the `X-Robots-Tag` header; pages have it.
-- Railway applies only the first `_headers` rule that matches, so `railway/website/_headers` repeats the security headers in every block. Netlify would read `_redirects` and `_headers` too, so `astro.config.mjs` copies them into `dist` only when a Railway variable is set and `NETLIFY` is not.
+- **The website runs `railway/website/serve.mjs`, not Railway's static hosting.** Railpack would serve an Astro site with Caddy, which ignores `_redirects` and answers unknown paths with the homepage and a 200. It leaves Caddy out when it finds a start command on the service or a `start` script in the root `package.json`; both are set. `RAILPACK_SPA_OUTPUT_DIR` must stay unset, because it forces Caddy back on. The server answers as Netlify does: redirects with their query strings, `/contact` to `/contact/`, and `404.html` with a 404. It refuses to start on a `_redirects` rule it cannot apply (wildcards, rewrites).
+- Netlify also sends `www` to the bare domain and adds `Strict-Transport-Security`. Neither is in `netlify.toml`, and the Railway website does neither. Settle both with the apex question below.
+- The website server applies only the first `_headers` rule that matches, so `railway/website/_headers` repeats the security headers in every block. Netlify would read `_redirects` and `_headers` too, so `astro.config.mjs` copies them into `dist` only when a Railway variable is set and `NETLIFY` is not.
 - If the Netlify Forms dashboard emails someone on each submission, that stops at cutover. Messages appear in Families and in the weekday digest.
 - Per-IP limits use Railway's `X-Real-IP`, trusted only when `RAILWAY_ENVIRONMENT` is set. Railway gives no visitor country, so everyone gets the standard email limits, not the lower ones for visitors abroad.
 
