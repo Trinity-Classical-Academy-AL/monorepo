@@ -1,7 +1,10 @@
 import { incomingWritesAllowed } from '../../../packages/school/src/incoming/model.ts';
 import { formalooCatchupDue } from '../../../packages/school/src/incoming/digest.ts';
 import { syncFormaloo } from '../../../packages/school/src/incoming/formaloo.ts';
+import { netlifyScheduledOff } from '../../../packages/school/src/netlify-scheduled.ts';
 export default async function formalooCatchup() {
+ const off = netlifyScheduledOff('formaloo-catchup');
+ if (off) return off;
  if (!incomingWritesAllowed()) return Response.json({skipped:'not-production'});
  if (!formalooCatchupDue()) return Response.json({skipped:'outside-schedule'});
  try {
