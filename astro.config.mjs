@@ -106,7 +106,7 @@ function nodeRequestToFetch(req) {
 }
 
 /**
- * Railway reads redirects and headers from files in dist. Netlify would read them too, on top of
+ * The website's server on Railway (railway/website/serve.mjs) reads redirects and headers from files in dist. Netlify would read them too, on top of
  * netlify.toml, so they are added on Railway builds only (docs/railway-migration.md).
  * @returns {import('astro').AstroIntegration}
  */
