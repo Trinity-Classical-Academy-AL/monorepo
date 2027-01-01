@@ -11,7 +11,10 @@
 // Each invocation (both hours) also sweeps the outbox: sends queued rows a crash left behind (still at
 // most once) and marks sends interrupted mid-flight as failed (never resent).
 import { boardSummaryDue, runBoardDailySummary, sweepBoardOutbox } from '../../../packages/school/src/board.ts';
+import { netlifyScheduledOff } from '../../../packages/school/src/netlify-scheduled.ts';
 export default async function boardDailySummary() {
+ const off = netlifyScheduledOff('board-daily-summary');
+ if (off) return off;
  let swept = {};
  try { swept = await sweepBoardOutbox(); }
  catch (error) { console.error('[board] outbox sweep failed', error); }

@@ -85,7 +85,7 @@ Names only. Values are in Netlify today.
 5. Lower DNS TTLs. Settle the apex question above.
 6. Copy every `flyer/` and `doc/` object from the website's Netlify Blobs store (`admissions`) into the bucket under the same keys. Metadata: `name` (URI-encoded) and `contenttype`. There is no script for this yet. **Until it is done, existing flyers and documents are missing on Railway.**
 7. Pause staff uploads and edits. Copy the database if it is moving. Copy any new files.
-8. Turn off the Netlify scheduled functions, then turn on the Railway cron services. Both running at once can send duplicate email if the databases differ.
+8. Turn off the Netlify scheduled functions: set `NETLIFY_SCHEDULED_OFF` = `1` on the portal's Netlify site and redeploy it, so each one logs that it was skipped and does nothing. Then turn on the Railway cron services, which ignore this variable. Both running at once can send duplicate email if the databases differ.
 9. Point `portal` at Railway, then the website. Update the Google OAuth redirect address and Formaloo webhook only if the portal's address changes.
 10. Check sign-in, Google sign-in, a document, an upload, a form and the next morning's digest.
 

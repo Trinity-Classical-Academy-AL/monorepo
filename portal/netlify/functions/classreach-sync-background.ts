@@ -1,10 +1,13 @@
 // 15-minute paced ClassReach pull. Only the hourly function, which sends the shared token, may call it.
 import { classReachSyncAuthorized, logClassReach } from '../../../packages/school/src/classreach.ts';
 import { runClassReachSync } from '../../../packages/school/src/classreach-run.ts';
+import { netlifyScheduledOff } from '../../../packages/school/src/netlify-scheduled.ts';
 
 const SYNC_BUDGET_MS = 14 * 60 * 1000;
 
 export default async function classreachSyncBackground(req: Request) {
+	const off = netlifyScheduledOff('classreach-sync-background');
+	if (off) return off;
 	const secret = process.env['FAMILY_SESSION_SECRET'] || process.env['CLASSREACH_PASSWORD'] || '';
 	if (!classReachSyncAuthorized(secret, req.headers.get('x-classreach-sync'))) {
 		return new Response('Sign in required.', { status: 401 });
