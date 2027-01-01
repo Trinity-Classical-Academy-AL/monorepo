@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "node scripts/bundle-functions.mjs && astro build",
+    "start": "node railway/website/serve.mjs",
     "preview": "astro preview",
     "generate:og": "node scripts/generate-og.mjs",
     "astro": "astro",
