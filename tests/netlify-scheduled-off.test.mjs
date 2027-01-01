@@ -8,10 +8,21 @@ import { closeDb } from '../packages/school/src/db.ts';
 import { classReachSyncToken } from '../packages/school/src/classreach.ts';
 
 // NETLIFY_SCHEDULED_OFF (docs/railway-migration.md). The real functions run against a local port that
-// counts connections and hangs up, and a stand-in fetch, so no database or outside service is used.
+// counts connections and refuses them, and a stand-in fetch, so no database or outside service is used.
 
 const functionsDir = new URL('../portal/netlify/functions/', import.meta.url);
 const SECRET = 'test-family-secret';
+// Each test takes under a second. Without a limit, a job that never returns would hang CI.
+const LIMIT = { timeout: 30_000 };
+// What Postgres sends when it refuses a connection. Just closing the socket is not enough: Linux reports
+// that as a clean close, and postgres.js then reconnects forever without failing the query.
+const REFUSED = (() => {
+	const fields = Buffer.from('SFATAL\0VFATAL\0C57P03\0Mthe test server refuses connections\0\0');
+	const head = Buffer.alloc(5);
+	head.write('E');
+	head.writeUInt32BE(fields.length + 4, 1);
+	return Buffer.concat([head, fields]);
+})();
 // A winter Friday, at a minute each job is due. 13:00 UTC is 7:00 AM Central; 12:30 UTC is 6:30 AM.
 const DUE = {
 	'board-daily-summary': '2027-01-15T13:00:00Z',
@@ -23,7 +34,14 @@ const DUE = {
 
 async function setup(t) {
 	const seen = { connections: 0, fetches: 0 };
-	const server = createServer((socket) => { seen.connections++; socket.on('error', () => undefined); socket.destroy(); });
+	const sockets = new Set();
+	const server = createServer((socket) => {
+		seen.connections++;
+		sockets.add(socket);
+		socket.on('close', () => sockets.delete(socket));
+		socket.on('error', () => undefined);
+		socket.once('data', () => socket.end(REFUSED)); // The startup message, then the refusal.
+	});
 	server.listen(0, '127.0.0.1');
 	await once(server, 'listening');
 	const env = {
@@ -45,9 +63,13 @@ async function setup(t) {
 	for (const method of ['log', 'info', 'warn', 'error']) t.mock.method(console, method, (...args) => { lines.push(args.map(String).join(' ')); });
 	t.mock.method(globalThis, 'fetch', async () => { seen.fetches++; return new Response(null, { status: 202 }); });
 	t.after(async () => {
-		await closeDb();
-		apply(saved);
-		server.close();
+		try {
+			await closeDb();
+		} finally {
+			apply(saved);
+			server.close();
+			for (const socket of sockets) socket.destroy();
+		}
 	});
 	return { seen, lines };
 }
@@ -64,12 +86,12 @@ async function invoke(t, name) {
 	}
 }
 
-test('every function in portal/netlify/functions is covered here', () => {
+test('every function in portal/netlify/functions is covered here', LIMIT, () => {
 	assert.deepEqual(readdirSync(functionsDir).map((file) => file.replace(/\.ts$/, '')).sort(), Object.keys(DUE).sort());
 });
 
 for (const name of Object.keys(DUE)) {
-	test(`${name} does nothing while NETLIFY_SCHEDULED_OFF is on`, async (t) => {
+	test(`${name} does nothing while NETLIFY_SCHEDULED_OFF is on`, LIMIT, async (t) => {
 		const { seen, lines } = await setup(t);
 		for (const value of ['1', 'true', ' TRUE ']) {
 			process.env.NETLIFY_SCHEDULED_OFF = value;
@@ -85,11 +107,11 @@ for (const name of Object.keys(DUE)) {
 		}
 	});
 
-	test(`${name} still works when NETLIFY_SCHEDULED_OFF is unset or another value`, async (t) => {
+	test(`${name} still works when NETLIFY_SCHEDULED_OFF is unset or another value`, LIMIT, async (t) => {
 		const { seen, lines } = await setup(t);
 		for (const value of [undefined, '', '0', 'false', 'yes']) {
 			if (value === undefined) delete process.env.NETLIFY_SCHEDULED_OFF; else process.env.NETLIFY_SCHEDULED_OFF = value;
-			await closeDb(); // A fresh client, or the reconnect delay grows with every refused connection.
+			await closeDb(); // A fresh client for each value.
 			Object.assign(seen, { connections: 0, fetches: 0 });
 			await invoke(t, name);
 			assert.ok(seen.connections + seen.fetches > 0, `"${value}" should reach the database or the network`);
@@ -98,10 +120,11 @@ for (const name of Object.keys(DUE)) {
 	});
 }
 
-test('a Railway cron script runs even with NETLIFY_SCHEDULED_OFF set', async (t) => {
+test('a Railway cron script runs even with NETLIFY_SCHEDULED_OFF set', LIMIT, async (t) => {
 	const { seen } = await setup(t);
 	const script = new URL('../scripts/cron/board-daily-summary.mjs', import.meta.url).pathname;
-	const child = spawn(process.execPath, [script], { env: { ...process.env, NETLIFY_SCHEDULED_OFF: '1' }, stdio: 'ignore' });
-	await once(child, 'exit');
+	const child = spawn(process.execPath, [script], { env: { ...process.env, NETLIFY_SCHEDULED_OFF: '1' }, stdio: 'ignore', timeout: 20_000, killSignal: 'SIGKILL' });
+	const [, signal] = await once(child, 'exit');
+	assert.equal(signal, null, 'the script should finish by itself');
 	assert.ok(seen.connections > 0);
 });
