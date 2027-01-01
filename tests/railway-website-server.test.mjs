@@ -18,6 +18,8 @@ const script = join(root, 'railway/website/serve.mjs');
 const netlify = parse(readFileSync(join(root, 'netlify.toml'), 'utf8'));
 const REVALIDATE = 'public, max-age=0, must-revalidate';
 const IMMUTABLE = 'public, max-age=31536000, immutable';
+// Netlify adds HSTS to every response by itself, so it is not in netlify.toml.
+const HSTS = 'max-age=31536000';
 const SECURITY = Object.fromEntries(Object.entries(netlify.headers.find((rule) => rule.for === '/*').values).map(([name, value]) => [name.toLowerCase(), value]));
 const VIDEO = Buffer.from(Array.from({ length: 1000 }, (_, index) => index % 256));
 const PAGE = (name) => `<!doctype html><title>${name}</title>${'<p>Trinity Classical Academy</p>'.repeat(100)}`;
@@ -134,6 +136,43 @@ test('files carry their type, cache and security headers', async () => {
 		const res = await get(path);
 		assert.deepEqual([res.status, res.headers['content-type'], res.headers['cache-control']], [200, type, cache], path);
 		hasSecurity(res, path);
+	}
+});
+
+test('www goes to the bare domain in one hop, keeping the path and query exactly', async () => {
+	const www = { host: 'www.trinityclassical.academy' };
+	for (const path of ['/', '/tour?x=1&y=2', '/visit/?a=b%20c', '/nope-xyz', '/health', '/robots.txt', '/contact', '/%zz', '//evil.example/x', '/?to=https://evil.example']) {
+		const res = await get(path, { headers: www });
+		assert.deepEqual([res.status, res.location], [301, `https://trinityclassical.academy${path}`], path);
+		assert.equal(res.headers['strict-transport-security'], HSTS, path);
+	}
+	for (const host of ['WWW.TrinityClassical.Academy', 'www.trinityclassical.academy:443']) {
+		assert.equal((await get('/visit/', { headers: { host } })).location, 'https://trinityclassical.academy/visit/', host);
+	}
+	// A full URL as the request target must not be glued onto the domain name.
+	const absolute = await get('http://evil.example/x', { headers: www });
+	assert.deepEqual([absolute.status, absolute.location], [400, undefined]);
+});
+
+test('every other host is served normally', async () => {
+	for (const host of [
+		'trinityclassical.academy', 'website-production-a96ca7dc.up.railway.app', 'website-staging.up.railway.app', 'healthcheck.railway.app', 'localhost:8080',
+		'www.trinityclassical.academy.evil.example', 'evil-www.trinityclassical.academy', 'wwwxtrinityclassical.academy', 'www.evil.example',
+	]) {
+		const headers = { host };
+		assert.equal((await get('/', { headers })).status, 200, host);
+		assert.deepEqual([(await get('/health', { headers })).status, (await get('/nope-xyz', { headers })).status], [200, 404], host);
+		assert.equal((await get('/tour', { headers })).location, '/visit/', host);
+	}
+});
+
+test('every response carries HSTS exactly as Netlify sends it', async () => {
+	for (const [path, status] of [
+		['/', 200], ['/contact/', 200], ['/_astro/app.abc.js', 200], ['/videos/hero.mp4', 200], ['/robots.txt', 200], ['/health', 200],
+		['/tour', 301], ['/contact', 301], ['/nope-xyz', 404], ['/%zz', 400],
+	]) {
+		const res = await get(path);
+		assert.deepEqual([res.status, res.headers['strict-transport-security']], [status, HSTS], path);
 	}
 });
 
