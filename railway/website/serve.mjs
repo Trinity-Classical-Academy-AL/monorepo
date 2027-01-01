@@ -11,6 +11,10 @@ import { promisify } from 'node:util';
 import { brotliCompress, gzip } from 'node:zlib';
 
 const DEFAULT_CACHE = 'public, max-age=0, must-revalidate';
+// Netlify does these two by itself, so they are not in netlify.toml, _redirects or _headers.
+const HSTS = 'max-age=31536000';
+const WWW_HOST = /^www\.trinityclassical\.academy(:\d+)?$/i;
+const SITE = 'https://trinityclassical.academy';
 const TYPES = {
 	'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
 	'.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml',
@@ -139,13 +143,17 @@ export function createWebsiteServer(dir) {
 	if (!notFound) throw new Error(`No 404.html in ${dist}`);
 
 	async function answer(req, res) {
+		res.setHeader('Strict-Transport-Security', HSTS);
+		const text = (status, body, extra = {}) => res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', ...extra }).end(body);
+		// Only a target starting with "/" can be added to SITE without changing the domain.
+		if (WWW_HOST.test(req.headers.host ?? '') && req.url.startsWith('/')) return text(301, `Redirecting to ${SITE}${req.url}`, { Location: SITE + req.url });
+
 		const [, rawPath, query] = /^([^?]*)(.*)$/s.exec(req.url);
 		let asked;
 		try { asked = decodeURIComponent(rawPath); } catch { /* malformed */ }
 		const path = asked?.replace(/\/{2,}/g, '/');
 		const values = headers.find((rule) => rule.pattern.test(path ?? '/'))?.values ?? {};
 		for (const [name, value] of Object.entries({ 'Cache-Control': DEFAULT_CACHE, ...values })) res.setHeader(name, value);
-		const text = (status, body, extra = {}) => res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', ...extra }).end(body);
 
 		if (!path?.startsWith('/') || path.split(/[/\\]/).includes('..')) return text(400, 'Bad request');
 		if (path === '/health') return text(200, 'ok');
